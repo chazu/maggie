@@ -46,14 +46,14 @@ type MethodSig struct {
 // Untyped code implicitly uses Dynamic.
 type DynamicType struct{}
 
-func (t *DynamicType) String() string                { return "Dynamic" }
-func (t *DynamicType) Equals(other MaggieType) bool  { _, ok := other.(*DynamicType); return ok }
+func (t *DynamicType) String() string               { return "Dynamic" }
+func (t *DynamicType) Equals(other MaggieType) bool { _, ok := other.(*DynamicType); return ok }
 
 // SelfType represents the type of the receiver.
 type SelfType struct{}
 
-func (t *SelfType) String() string                { return "Self" }
-func (t *SelfType) Equals(other MaggieType) bool  { _, ok := other.(*SelfType); return ok }
+func (t *SelfType) String() string               { return "Self" }
+func (t *SelfType) Equals(other MaggieType) bool { _, ok := other.(*SelfType); return ok }
 
 // IsDynamic returns true if the type is Dynamic or nil (untyped).
 func IsDynamic(t MaggieType) bool {

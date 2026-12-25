@@ -1761,7 +1761,6 @@ func (i *Interpreter) primitiveTimes(a, b Value) Value {
 	return i.sendBinaryFallback(a, b, i.selectorTimes)
 }
 
-
 func (i *Interpreter) primitiveDiv(a, b Value) Value {
 	if a.IsSmallInt() && b.IsSmallInt() {
 		if b.SmallInt() == 0 {
@@ -1986,7 +1985,6 @@ func (i *Interpreter) primitiveValue2(rcvr, arg1, arg2 Value) Value {
 	}
 	return Nil
 }
-
 
 func (i *Interpreter) primitiveNew(rcvr Value) Value {
 	// Try VTable dispatch first — many classes (Set, Dictionary, etc.)

@@ -486,11 +486,6 @@ func TestSyncServe_ChunksInOrder(t *testing.T) {
 // Helpers
 // ---------------------------------------------------------------------------
 
-// marshalCBOR is a test helper that encodes a value to CBOR.
-func marshalCBOR(v interface{}) ([]byte, error) {
-	return dist.MarshalCapabilityManifest(v.(*dist.CapabilityManifest))
-}
-
 // testNodeID returns the NodeID that peerNodeIDFromRequest generates
 // for test HTTP clients (which have no headers → "ip:unknown").
 func testNodeID() dist.NodeID {

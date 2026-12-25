@@ -9,13 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/fxamacker/cbor/v2"
 )
-
-func cborUnmarshal(data []byte, v interface{}) error {
-	return cbor.Unmarshal(data, v)
-}
 
 func testKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()

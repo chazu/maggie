@@ -51,7 +51,7 @@ func WriteLock(path string, lf *LockFile) error {
 		return fmt.Errorf("cannot create %s: %w", path, err)
 	}
 	tmp := f.Name()
-	defer os.Remove(tmp) // no-op after a successful rename
+	defer os.Remove(tmp)                   // no-op after a successful rename
 	if err := f.Chmod(0o644); err != nil { // CreateTemp makes it 0600
 		f.Close()
 		return fmt.Errorf("cannot write %s: %w", path, err)

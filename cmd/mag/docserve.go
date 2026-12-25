@@ -30,10 +30,10 @@ const (
 var evalSlots = make(chan struct{}, maxConcurrentEvals)
 
 // errEvalBusy is returned when every evaluation slot is taken.
-var errEvalBusy = errors.New("Evaluator busy: too many evaluations in progress (a previous evaluation may still be running)")
+var errEvalBusy = errors.New("evaluator busy: too many evaluations in progress (a previous evaluation may still be running)")
 
 // errEvalTimeout is returned when an evaluation exceeds its timeout.
-var errEvalTimeout = errors.New("Evaluation timed out")
+var errEvalTimeout = errors.New("evaluation timed out")
 
 // handleDocServe starts an HTTP server that serves generated documentation
 // from docDir and provides an /api/eval endpoint for running Maggie expressions.
@@ -194,7 +194,7 @@ func evalWithTimeout(vmInst *vm.VM, expr string, timeout time.Duration) (string,
 func evalExpression(vmInst *vm.VM, expr string) (string, error) {
 	methods, err := compileEvalSource(vmInst, expr)
 	if err != nil {
-		return "", fmt.Errorf("Compile error: %v", err)
+		return "", fmt.Errorf("compile error: %v", err)
 	}
 	result := vm.Nil
 	for _, method := range methods {

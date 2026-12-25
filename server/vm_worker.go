@@ -17,14 +17,14 @@ import (
 // reader/writer gate:
 //
 //   - Do          — EXCLUSIVE (writer): serialized against every other caller.
-//                   For requests that mutate shared VM structure (define/modify
-//                   classes & methods, write globals, save the image).
+//     For requests that mutate shared VM structure (define/modify
+//     classes & methods, write globals, save the image).
 //   - DoConcurrent — SHARED (reader): many run in parallel, excluded only by an
-//                   in-flight exclusive Do. For read-only / inspect / eval
-//                   requests. Compilation of expression source is safe under a
-//                   read lock (proven race-clean in server/concurrent_eval_test.go);
-//                   the shared Selectors/Symbols/registry/ClassTable each carry
-//                   their own locks.
+//     in-flight exclusive Do. For read-only / inspect / eval
+//     requests. Compilation of expression source is safe under a
+//     read lock (proven race-clean in server/concurrent_eval_test.go);
+//     the shared Selectors/Symbols/registry/ClassTable each carry
+//     their own locks.
 //
 // Both paths recover panics (unhandled Maggie exceptions) into an error string
 // via VM.DescribePanic, exactly as the old single-goroutine path did.
@@ -62,7 +62,6 @@ type VMWorker struct {
 	// spawnResultFunc delivers the result of a forkOn: spawn back
 	// to the spawning node. Injected by the server wiring layer.
 	spawnResultFunc func(spawnerID dist.NodeID, futureID uint64, resultBytes []byte, errMsg error, exceptionBytes []byte)
-
 
 	// peerAddrs maps NodeID -> address for peers that have sent us
 	// requests. Used by code-on-demand to call back to the spawning

@@ -237,6 +237,7 @@ func (vm *VM) registerExecPrimitives() {
 		if p == nil {
 			return Nil
 		}
+		//lint:ignore SA1012 a nil ctx means run without cancellation
 		if c, stdout, stderr := p.begin(nil, nil); c != nil {
 			err := c.Wait()
 			p.finish(stdout.String(), stderr.String(), err, false)
@@ -273,6 +274,7 @@ func (vm *VM) registerExecPrimitives() {
 		if p == nil {
 			return Nil
 		}
+		//lint:ignore SA1012 a nil ctx means run without cancellation
 		if c, stdout, stderr := p.begin(nil, nil); c != nil {
 			// Wait in a goroutine to capture output
 			go func() {

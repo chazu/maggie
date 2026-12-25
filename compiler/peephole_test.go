@@ -131,7 +131,7 @@ func TestDeadCodeAfterReturn(t *testing.T) {
 		byte(vm.OpPushSelf),
 		byte(vm.OpReturnTop),
 		byte(vm.OpPushInt8), 42, // dead
-		byte(vm.OpPOP),          // dead
+		byte(vm.OpPOP), // dead
 	}
 	out, _ := Peephole(bc, nil)
 	if len(out) != 2 {
@@ -144,10 +144,10 @@ func TestSourceMapAdjusted(t *testing.T) {
 	// After optimization: PushInt8(5) ReturnTop
 	// Source map for PushInt8 was at offset 2, should become offset 0
 	bc := []byte{
-		byte(vm.OpPushNil),      // offset 0
-		byte(vm.OpPOP),          // offset 1
-		byte(vm.OpPushInt8), 5,  // offset 2
-		byte(vm.OpReturnTop),    // offset 4
+		byte(vm.OpPushNil),     // offset 0
+		byte(vm.OpPOP),         // offset 1
+		byte(vm.OpPushInt8), 5, // offset 2
+		byte(vm.OpReturnTop), // offset 4
 	}
 	sm := []vm.SourceLoc{
 		{Offset: 0, Line: 1, Column: 1},
@@ -195,10 +195,10 @@ func TestJumpTargetsPreserved(t *testing.T) {
 	// The JumpFalse skips to PushInt8(2).
 	// Dead code elimination should NOT remove PushInt8(2) because it's a jump target.
 	bc := []byte{
-		byte(vm.OpPushTrue),           // 0
-		byte(vm.OpJumpFalse), 2, 0,   // 1: jump +2 → offset 6
-		byte(vm.OpPushInt8), 1,        // 4
-		byte(vm.OpReturnTop),          // 6 — this is after the conditional path
+		byte(vm.OpPushTrue),        // 0
+		byte(vm.OpJumpFalse), 2, 0, // 1: jump +2 → offset 6
+		byte(vm.OpPushInt8), 1, // 4
+		byte(vm.OpReturnTop), // 6 — this is after the conditional path
 		// But wait, offset 1+3+2 = 6. At offset 6 is ReturnTop.
 	}
 	// No dead code here since after ReturnTop there's nothing
@@ -217,7 +217,7 @@ func TestConstantFoldNotAcrossJumpTarget(t *testing.T) {
 	bc := []byte{
 		byte(vm.OpPushInt8), 5, // 0: first push
 		byte(vm.OpPushInt8), 3, // 2: second push — jump target below
-		byte(vm.OpSendPlus),    // 4
+		byte(vm.OpSendPlus),         // 4
 		byte(vm.OpJump), 0xFA, 0xFF, // 5: jump -6 → target = 5+3-6 = 2
 	}
 	out, _ := Peephole(bc, nil)
@@ -234,14 +234,14 @@ func TestConstantFoldNotAcrossJumpTarget(t *testing.T) {
 // merge-POP leaves the then-branch value orphaned on the operand stack.
 func TestPushPopNotAcrossJumpTarget(t *testing.T) {
 	bc := []byte{
-		byte(vm.OpPushTrue),         // 0: condition
-		byte(vm.OpJumpFalse), 5, 0,  // 1: false → else @ 9  (1+3+5)
-		byte(vm.OpPushInt8), 1,      // 4: then value
-		byte(vm.OpJump), 2, 0,       // 6: → merge POP @ 11  (6+3+2)
-		byte(vm.OpPushInt8), 2,      // 9: else value (pure push)
-		byte(vm.OpPOP),              // 11: merge point — jump target
-		byte(vm.OpPushInt8), 5,      // 12
-		byte(vm.OpReturnTop),        // 14
+		byte(vm.OpPushTrue),        // 0: condition
+		byte(vm.OpJumpFalse), 5, 0, // 1: false → else @ 9  (1+3+5)
+		byte(vm.OpPushInt8), 1, // 4: then value
+		byte(vm.OpJump), 2, 0, // 6: → merge POP @ 11  (6+3+2)
+		byte(vm.OpPushInt8), 2, // 9: else value (pure push)
+		byte(vm.OpPOP),         // 11: merge point — jump target
+		byte(vm.OpPushInt8), 5, // 12
+		byte(vm.OpReturnTop), // 14
 	}
 	out, _ := Peephole(bc, nil)
 	if len(out) != len(bc) {

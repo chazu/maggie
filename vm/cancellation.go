@@ -76,7 +76,6 @@ func createCancellationContextWithTimeout(parent *CancellationContextObject, tim
 	}
 }
 
-
 // ---------------------------------------------------------------------------
 // CancellationContext methods
 // ---------------------------------------------------------------------------
@@ -202,7 +201,6 @@ func (vm *VM) registerCancellationContextPrimitives() {
 		}
 		return False
 	})
-
 
 	// CancellationContext>>deadline - returns deadline as milliseconds since epoch, or nil
 	c.AddMethod0(vm.Selectors, "deadline", func(v *VM, recv Value) Value {

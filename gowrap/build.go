@@ -37,8 +37,8 @@ type EmbeddedBuildOptions struct {
 	Namespace      string // e.g. "ProcyonPark" — from maggie.toml [project] namespace
 	WrapDir        string // optional: directory containing gowrap packages
 	WrapperPkgs    []WrapperPackageInfo
-	ProjectDir     string // project root (must have go.mod if WrapperPkgs non-empty)
-	MaggieDir      string // path to maggie repo (for go.mod replace)
+	ProjectDir     string   // project root (must have go.mod if WrapperPkgs non-empty)
+	MaggieDir      string   // path to maggie repo (for go.mod replace)
 	ExtraGoModDirs []string // additional dirs whose go.mod should be merged (e.g., deps with go-wrap)
 	Verbose        bool
 }
@@ -637,4 +637,3 @@ func copyDir(src, dst string) error {
 		return os.WriteFile(target, data, info.Mode())
 	})
 }
-

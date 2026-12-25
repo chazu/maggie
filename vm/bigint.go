@@ -90,4 +90,3 @@ func (vm *VM) integerFromFloat(selector string, f float64) Value {
 func BigIntFromSmallInt(v Value) *big.Int {
 	return big.NewInt(v.SmallInt())
 }
-

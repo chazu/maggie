@@ -30,9 +30,9 @@ import (
 
 // CBOR tags for Maggie-specific types (private range 27000-27099)
 const (
-	cborTagSymbol         = 27001
-	cborTagObject         = 27002
-	cborTagRemoteProcess  = 27003
+	cborTagSymbol        = 27001
+	cborTagObject        = 27002
+	cborTagRemoteProcess = 27003
 	// 27004 was the CUE plugin's value tag. Do not reuse.
 	cborTagDictionary     = 27005
 	cborTagCharacter      = 27006

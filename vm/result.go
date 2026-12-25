@@ -1,6 +1,5 @@
 package vm
 
-
 // ---------------------------------------------------------------------------
 // Result: Functional error handling pattern
 // Result is the abstract base. Success wraps a value, Failure wraps an error.
@@ -33,7 +32,6 @@ func createResult(rtype ResultType, val Value) *ResultObject {
 		value:      val,
 	}
 }
-
 
 func isResultValue(v Value) bool {
 	return v.ptr != nil && v.hi == kindResult

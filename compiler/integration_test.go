@@ -404,9 +404,9 @@ func TestIntegrationLargeIntLiterals(t *testing.T) {
 		want   string
 	}{
 		{"200000000000000", "200000000000000"},           // exceeds SmallInt, fits int64
-		{"200000000000000 + 1", "200000000000001"},        // exact arithmetic
-		{"9007199254740993", "9007199254740993"},          // would lose low bit as float64
-		{"99999999999999999999", "99999999999999999999"},  // exceeds int64
+		{"200000000000000 + 1", "200000000000001"},       // exact arithmetic
+		{"9007199254740993", "9007199254740993"},         // would lose low bit as float64
+		{"99999999999999999999", "99999999999999999999"}, // exceeds int64
 		{"99999999999999999999 + 1", "100000000000000000000"},
 	}
 	for _, tc := range cases {

@@ -550,9 +550,9 @@ func TestCompileTailCallEmitsTailSend(t *testing.T) {
 			}},
 			// ^self factorial: n - 1 acc: acc * n
 			&Return{Value: &KeywordMessage{
-				Receiver:  &Self{},
-				Selector:  "factorial:acc:",
-				Keywords:  []string{"factorial:", "acc:"},
+				Receiver: &Self{},
+				Selector: "factorial:acc:",
+				Keywords: []string{"factorial:", "acc:"},
 				Arguments: []Expr{
 					&BinaryMessage{
 						Receiver: &Variable{Name: "n"},

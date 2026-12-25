@@ -379,17 +379,17 @@ func TestBuildIncrementMethod(t *testing.T) {
 	localIdx := b.AddLocal() // newValue
 
 	bc := b.Bytecode()
-	b.MarkSource(3, 2) // newValue := value + 1
-	bc.EmitByte(OpPushIvar, 0)    // push 'value' (assuming it's ivar 0)
-	bc.EmitInt8(OpPushInt8, 1)    // push 1
-	bc.Emit(OpSendPlus)           // value + 1
+	b.MarkSource(3, 2)                       // newValue := value + 1
+	bc.EmitByte(OpPushIvar, 0)               // push 'value' (assuming it's ivar 0)
+	bc.EmitInt8(OpPushInt8, 1)               // push 1
+	bc.Emit(OpSendPlus)                      // value + 1
 	bc.EmitByte(OpStoreTemp, byte(localIdx)) // newValue := ...
 
-	b.MarkSource(4, 2) // value := newValue
+	b.MarkSource(4, 2)                      // value := newValue
 	bc.EmitByte(OpPushTemp, byte(localIdx)) // push newValue
 	bc.EmitByte(OpStoreIvar, 0)             // value := newValue
 
-	b.MarkSource(5, 2) // ^newValue
+	b.MarkSource(5, 2)                      // ^newValue
 	bc.EmitByte(OpPushTemp, byte(localIdx)) // push newValue
 	bc.Emit(OpReturnTop)                    // ^newValue
 

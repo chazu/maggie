@@ -39,6 +39,7 @@ type ChannelObject struct {
 
 // safeSend sends val, blocking until sent or the channel closes.
 func (co *ChannelObject) safeSend(val Value) bool {
+	//lint:ignore SA1012 a nil ctx means block without cancellation
 	sent, _ := co.sendCtx(nil, val)
 	return sent
 }

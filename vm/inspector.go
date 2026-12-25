@@ -247,7 +247,7 @@ func (i *Inspector) inspectChannel(v Value, depth int) *InspectionResult {
 	} else if capacity > 0 {
 		result.Value = fmt.Sprintf("a Channel (buffered, size: %d, capacity: %d)", size, capacity)
 	} else {
-		result.Value = fmt.Sprintf("a Channel (unbuffered)")
+		result.Value = "a Channel (unbuffered)"
 	}
 
 	result.Size = size

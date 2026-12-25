@@ -327,10 +327,7 @@ func hasMethodTypes(n *hMethodDef) bool {
 			return true
 		}
 	}
-	if len(n.Effects) > 0 {
-		return true
-	}
-	return false
+	return len(n.Effects) > 0
 }
 
 // hasBlockTypes returns true if the block has any type annotations.

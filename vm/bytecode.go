@@ -153,9 +153,9 @@ var opcodeTable = map[Opcode]OpcodeInfo{
 	OpStoreCaptured: {"STORE_CAPTURED", 1, 0},
 	OpPushHomeTemp:  {"PUSH_HOME_TEMP", 1, 1},
 	OpStoreHomeTemp: {"STORE_HOME_TEMP", 1, 0},
-	OpMakeCell:      {"MAKE_CELL", 0, 0},  // pops value, pushes cell (net 0)
-	OpCellGet:       {"CELL_GET", 0, 0},   // pops cell, pushes value (net 0)
-	OpCellSet:       {"CELL_SET", 0, -1},  // pops value, pops cell, stores, pushes value (net -1)
+	OpMakeCell:      {"MAKE_CELL", 0, 0},      // pops value, pushes cell (net 0)
+	OpCellGet:       {"CELL_GET", 0, 0},       // pops cell, pushes value (net 0)
+	OpCellSet:       {"CELL_SET", 0, -1},      // pops value, pops cell, stores, pushes value (net -1)
 	OpPushClassVar:  {"PUSH_CLASSVAR", 2, 1},  // pushes class variable value
 	OpStoreClassVar: {"STORE_CLASSVAR", 2, 0}, // pops value, stores in class var
 
@@ -322,8 +322,8 @@ func (b *BytecodeBuilder) EmitCreateObject(classIndex uint16, nSlots uint8) {
 // Label represents a forward reference in bytecode.
 type Label struct {
 	resolved bool
-	position int    // position to patch (if unresolved) or target (if resolved)
-	refs     []int  // positions that reference this label
+	position int   // position to patch (if unresolved) or target (if resolved)
+	refs     []int // positions that reference this label
 }
 
 // NewLabel creates an unresolved label.

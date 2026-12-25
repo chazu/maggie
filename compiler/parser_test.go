@@ -42,11 +42,11 @@ func TestParserVariables(t *testing.T) {
 		name  string
 	}{
 		{"foo", "foo"},
-		{"self", ""},    // Self is its own type
-		{"super", ""},   // Super is its own type
-		{"nil", ""},     // NilLiteral is its own type
-		{"true", ""},    // TrueLiteral is its own type
-		{"false", ""},   // FalseLiteral is its own type
+		{"self", ""},  // Self is its own type
+		{"super", ""}, // Super is its own type
+		{"nil", ""},   // NilLiteral is its own type
+		{"true", ""},  // TrueLiteral is its own type
+		{"false", ""}, // FalseLiteral is its own type
 	}
 
 	for _, tc := range tests {

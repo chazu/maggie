@@ -1,4 +1,4 @@
-.PHONY: all bootstrap mag install clean test proto serve
+.PHONY: all bootstrap mag install clean test check fuzz proto serve deploy-docs
 
 # Default target builds everything
 all: mag
@@ -33,6 +33,23 @@ deploy-docs: mag
 test:
 	go test ./...
 
+# Everything CI runs. Run it before pushing.
+check:
+	@test -z "$$(gofmt -l $$(git ls-files '*.go'))" || { gofmt -l $$(git ls-files '*.go'); echo 'run gofmt -w'; exit 1; }
+	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+	go test -race ./...
+	go run ./cmd/mag doctest lib/
+
+# Fuzz the lexer, parser, image and wire decoders
+FUZZTIME ?= 1m
+fuzz:
+	@for pkg in ./compiler/ ./vm/ ./vm/dist/; do \
+	  for t in $$(grep -rhoE '^func Fuzz[A-Za-z0-9_]+' $$pkg*_test.go | sed 's/func //'); do \
+	    go test -run='^$$' -fuzz="^$$t\$$" -fuzztime=$(FUZZTIME) $$pkg || exit 1; \
+	  done; \
+	done
+
 # Clean build artifacts
 clean:
-	rm -f mag maggie.image cmd/mag/maggie.image
+	rm -f mag

@@ -407,9 +407,10 @@ func TestClassForException(t *testing.T) {
 // forwards the exception to the next outer handler.
 //
 // Equivalent Smalltalk:
-//   [[Error signal]
-//       on: Error do: [:ex | ex pass]]
-//       on: Error do: [:ex | 99]
+//
+//	[[Error signal]
+//	    on: Error do: [:ex | ex pass]]
+//	    on: Error do: [:ex | 99]
 //
 // The inner handler passes, so the outer handler should return 99.
 func TestPassForwardsToOuterHandler(t *testing.T) {
@@ -507,9 +508,10 @@ func TestPassForwardsToOuterHandler(t *testing.T) {
 // with multiple levels of nesting.
 //
 // Equivalent Smalltalk:
-//   [[[signaler trigger] on: Error do: [:e | e pass]]
-//       on: Error do: [:e | e pass]]
-//       on: Error do: [:e | 42]
+//
+//	[[[signaler trigger] on: Error do: [:e | e pass]]
+//	    on: Error do: [:e | e pass]]
+//	    on: Error do: [:e | 42]
 //
 // Both inner handlers pass, so the outermost handler returns 42.
 func TestNestedExceptionHandlersWithPass(t *testing.T) {
@@ -631,10 +633,11 @@ func TestNestedExceptionHandlersWithPass(t *testing.T) {
 // a handler re-executes the protected block from the beginning.
 //
 // Equivalent Smalltalk:
-//   | count |
-//   count := 0.
-//   [count := count + 1.
-//    count < 3 ifTrue: [Error signal]] on: Error do: [:ex | ex retry].
+//
+//	| count |
+//	count := 0.
+//	[count := count + 1.
+//	 count < 3 ifTrue: [Error signal]] on: Error do: [:ex | ex retry].
 //
 // After retry, count should be 3 (block executes 3 times: signals at 1, 2, succeeds at 3).
 func TestRetryReexecutesProtectedBlock(t *testing.T) {
@@ -667,8 +670,8 @@ func TestRetryReexecutesProtectedBlock(t *testing.T) {
 		Arity: 0, NumTemps: 0, NumCaptures: 1,
 		Bytecode: func() []byte {
 			bb := NewBytecodeBuilder()
-			bb.EmitByte(OpPushCaptured, 0)                    // push counter
-			bb.EmitSend(OpSend, uint16(checkSelID), 0)        // counter check
+			bb.EmitByte(OpPushCaptured, 0)             // push counter
+			bb.EmitSend(OpSend, uint16(checkSelID), 0) // counter check
 			bb.Emit(OpBlockReturn)
 			return bb.Bytes()
 		}(),
@@ -1037,4 +1040,3 @@ func TestCaptureTraceRespectsMaxDepth(t *testing.T) {
 		t.Errorf("expected innermost-first ordering (IP=%d), got IP=%d", depth-1, frames[0].IP)
 	}
 }
-

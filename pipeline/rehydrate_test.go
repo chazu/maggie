@@ -35,30 +35,6 @@ func makeMethodStub(t *testing.T, store *vm.ContentStore, source string, vmInst 
 	return h
 }
 
-// makeMethodStubWithIvars is like makeMethodStub but with instance variable context.
-func makeMethodStubWithIvars(t *testing.T, store *vm.ContentStore, source string, ivars []string, vmInst *vm.VM) [32]byte {
-	t.Helper()
-
-	methodDef, err := compiler.ParseMethodDef(source)
-	if err != nil {
-		t.Fatalf("ParseMethodDef(%q): %v", source, err)
-	}
-
-	ivarMap := make(map[string]int, len(ivars))
-	for i, name := range ivars {
-		ivarMap[name] = i
-	}
-
-	h := hash.HashMethod(methodDef, ivarMap, func(name string) string { return name })
-
-	stub := vm.NewCompiledMethod(methodDef.Selector, len(methodDef.Parameters))
-	stub.Source = source
-	stub.SetContentHash(h)
-
-	store.IndexMethod(stub)
-	return h
-}
-
 // ---------------------------------------------------------------------------
 // Test: Basic rehydration
 // ---------------------------------------------------------------------------

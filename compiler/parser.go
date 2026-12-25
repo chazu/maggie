@@ -506,22 +506,6 @@ func (p *Parser) parseKeywordMessage(receiver Expr) Expr {
 	}
 }
 
-// parseBinarySend parses binary message sends (middle precedence).
-// This version includes cascade handling for standalone expressions.
-func (p *Parser) parseBinarySend() Expr {
-	left := p.parseBinarySendNoCascade()
-	if left == nil {
-		return nil
-	}
-
-	// Check for cascades
-	if p.curTokenIs(TokenSemicolon) {
-		return p.parseCascade(left)
-	}
-
-	return left
-}
-
 // parseBinarySendNoCascade parses binary message sends without cascade handling.
 // Used when parsing keyword message arguments where cascades shouldn't be triggered.
 func (p *Parser) parseBinarySendNoCascade() Expr {

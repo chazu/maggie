@@ -474,7 +474,6 @@ func (vm *VM) bootstrap() {
 	vm.SuccessClass = vm.createClass("Success", vm.ResultClass)
 	vm.FailureClass = vm.createClass("Failure", vm.ResultClass)
 
-
 	// Phase 5e: Create Context class for thisContext
 	vm.ContextClass = vm.createClass("Context", vm.ObjectClass)
 
@@ -622,7 +621,6 @@ func (vm *VM) registerSymbolDispatch() {
 	// Concurrency primitives. Process is still a symbol-encoded id (its Values
 	// are constructed by-id in monitor/link/distribution paths); the rest are
 	// pointer-carrying heap kinds resolved via classForHeap.
-
 
 	// WeakReference is a pointer-carrying kindWeakRef Value resolved via classForHeap.
 

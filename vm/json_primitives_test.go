@@ -272,7 +272,7 @@ func TestJsonDecodeDictionary(t *testing.T) {
 	}
 	// Check name
 	nameKey := vm.registry.NewStringValue("name")
-		nameVal, ok := dict.Get(vm.registry, nameKey)
+	nameVal, ok := dict.Get(vm.registry, nameKey)
 	if !ok {
 		t.Fatal("Missing 'name' key")
 	}
@@ -280,7 +280,7 @@ func TestJsonDecodeDictionary(t *testing.T) {
 
 	// Check age
 	ageKey := vm.registry.NewStringValue("age")
-		ageVal, ok := dict.Get(vm.registry, ageKey)
+	ageVal, ok := dict.Get(vm.registry, ageKey)
 	if !ok {
 		t.Fatal("Missing 'age' key")
 	}
@@ -299,7 +299,7 @@ func TestJsonDecodeNested(t *testing.T) {
 	}
 	dict := vm.registry.GetDictionaryObject(result)
 	itemsKey := vm.registry.NewStringValue("items")
-		items, ok := dict.Get(vm.registry, itemsKey)
+	items, ok := dict.Get(vm.registry, itemsKey)
 	if !ok {
 		t.Fatal("Missing 'items' key")
 	}

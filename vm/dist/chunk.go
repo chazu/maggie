@@ -34,9 +34,9 @@ type Chunk struct {
 
 // SyncAnnouncement is sent by a peer to advertise what it has available.
 type SyncAnnouncement struct {
-	RootHash    [32]byte            `cbor:"1,keyasint"`
-	AllHashes   [][32]byte          `cbor:"2,keyasint"`
-	Capability  *CapabilityManifest `cbor:"3,keyasint,omitempty"`
+	RootHash   [32]byte            `cbor:"1,keyasint"`
+	AllHashes  [][32]byte          `cbor:"2,keyasint"`
+	Capability *CapabilityManifest `cbor:"3,keyasint,omitempty"`
 	// HashVersion is reserved for announce-time hash-version skew detection —
 	// currently neither set nor read (the wire slot is kept for forward compat).
 	HashVersion byte `cbor:"4,keyasint"`

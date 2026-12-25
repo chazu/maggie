@@ -122,7 +122,7 @@ func TestDocServe_EvalExamples(t *testing.T) {
 		})
 	}
 
-	if _, err := evalWithTimeout(v, "3 +", 5*time.Second); err == nil || !strings.Contains(err.Error(), "Compile error") {
+	if _, err := evalWithTimeout(v, "3 +", 5*time.Second); err == nil || !strings.Contains(err.Error(), "compile error") {
 		t.Errorf("eval of bad source: err = %v, want a compile error", err)
 	}
 }

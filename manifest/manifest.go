@@ -22,18 +22,18 @@ type RuntimeConfig struct {
 
 // Manifest represents a maggie.toml project configuration.
 type Manifest struct {
-	Project         Project                `toml:"project"`
-	Source          Source                 `toml:"source"`
-	Dependencies    map[string]Dependency  `toml:"dependencies"`
-	DevDependencies map[string]Dependency  `toml:"dev-dependencies"`
-	Image           ImageConfig            `toml:"image"`
-	GoWrap          GoWrapConfig           `toml:"go-wrap"`
-	Sync            SyncConfig             `toml:"sync"`
-	Trust           TrustConfig            `toml:"trust"`
-	Test            TestConfig             `toml:"test"`
-	Scripts         ScriptsConfig          `toml:"scripts"`
-	Targets         []TargetConfig         `toml:"target"`
-	Runtime         RuntimeConfig          `toml:"runtime"`
+	Project         Project               `toml:"project"`
+	Source          Source                `toml:"source"`
+	Dependencies    map[string]Dependency `toml:"dependencies"`
+	DevDependencies map[string]Dependency `toml:"dev-dependencies"`
+	Image           ImageConfig           `toml:"image"`
+	GoWrap          GoWrapConfig          `toml:"go-wrap"`
+	Sync            SyncConfig            `toml:"sync"`
+	Trust           TrustConfig           `toml:"trust"`
+	Test            TestConfig            `toml:"test"`
+	Scripts         ScriptsConfig         `toml:"scripts"`
+	Targets         []TargetConfig        `toml:"target"`
+	Runtime         RuntimeConfig         `toml:"runtime"`
 
 	// Dir is the directory containing the maggie.toml file (set at load time).
 	Dir string `toml:"-"`
@@ -70,7 +70,7 @@ type Dependency struct {
 
 // ImageConfig configures image output.
 type ImageConfig struct {
-	Output        string `toml:"output"`
+	Output string `toml:"output"`
 	// IncludeSource is nil when unset: source is kept by default, and a
 	// [[target]] inherits the top-level value unless it sets its own.
 	IncludeSource *bool `toml:"include-source"`
@@ -84,7 +84,7 @@ func (c ImageConfig) KeepsSource() bool {
 
 // GoWrapConfig configures Go package wrapping.
 type GoWrapConfig struct {
-	Output   string         `toml:"output"`
+	Output   string          `toml:"output"`
 	Packages []GoWrapPackage `toml:"packages"`
 }
 

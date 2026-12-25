@@ -447,4 +447,3 @@ func (vm *VM) cliResolveWriter(v Value) (io.Writer, bool) {
 	w, ok := goVal.(io.Writer)
 	return w, ok
 }
-

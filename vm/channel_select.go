@@ -66,7 +66,7 @@ func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Val
 
 	for {
 		reflectCases := make([]reflect.SelectCase, 0, 2*len(cases)+1)
-		slotCase := make([]int, 0, 2*len(cases))   // reflect idx -> case idx
+		slotCase := make([]int, 0, 2*len(cases))    // reflect idx -> case idx
 		slotIsDone := make([]bool, 0, 2*len(cases)) // true for done-watch slots
 		var registered []*ChannelObject
 

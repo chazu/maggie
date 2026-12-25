@@ -27,4 +27,3 @@ func MarshalEnvelope(m *MessageEnvelope) ([]byte, error) {
 func UnmarshalEnvelope(data []byte) (*MessageEnvelope, error) {
 	return wire.Unmarshal(data)
 }
-

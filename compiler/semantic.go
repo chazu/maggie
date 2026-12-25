@@ -98,18 +98,6 @@ func (s *SemanticAnalyzer) Warnings() []string {
 	return s.warnings
 }
 
-// errorf records an error without position.
-func (s *SemanticAnalyzer) errorf(format string, args ...interface{}) {
-	s.errors = append(s.errors, fmt.Sprintf(format, args...))
-}
-
-// errorAt records an error with position information.
-func (s *SemanticAnalyzer) errorAt(node Node, format string, args ...interface{}) {
-	pos := node.Span().Start
-	msg := fmt.Sprintf("line %d, column %d: %s", pos.Line, pos.Column, fmt.Sprintf(format, args...))
-	s.errors = append(s.errors, msg)
-}
-
 // warnAt records a warning with position information. Warnings live in
 // their own slice — mixing them into errors made every consumer either
 // fail on advice or discard both.

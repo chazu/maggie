@@ -159,7 +159,7 @@ func (vm *VM) RegisterGoObject(goValue interface{}) (Value, error) {
 	goType := reflect.TypeOf(goValue)
 	info := vm.goTypeRegistry.LookupByType(goType)
 	if info == nil {
-		return Nil, fmt.Errorf("Go type %s not registered", goType)
+		return Nil, fmt.Errorf("type %s is not registered", goType)
 	}
 
 	wrapper := &GoObjectWrapper{

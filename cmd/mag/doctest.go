@@ -348,10 +348,7 @@ func extractTempDecl(line string) (names []string, rest string) {
 		}
 		inner = inner[:lt] + " " + inner[lt+gt+1:]
 	}
-	for _, tok := range strings.Fields(inner) {
-		names = append(names, tok)
-	}
-	return names, rest
+	return append(names, strings.Fields(inner)...), rest
 }
 
 // runDoctestBlockSharedScope runs a test block by compiling all lines into

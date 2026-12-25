@@ -14,14 +14,6 @@ func benchmarkVM() *VM {
 	return NewVM()
 }
 
-// compileMethod compiles a method string for benchmarking
-func compileMethod(vm *VM, source string) *CompiledMethod {
-	// Use the builder directly to avoid import cycles
-	b := NewCompiledMethodBuilder("benchmark", 0)
-	// For simple benchmarks, we'll construct methods programmatically
-	return b.Build()
-}
-
 // =============================================================================
 // Interpreter Dispatch Overhead (maggie-iwt)
 // =============================================================================

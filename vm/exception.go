@@ -852,7 +852,7 @@ func (vm *VM) evaluateHandlerBlock(hbv *BlockValue, sigEx SignaledException) han
 					// pass: signal back to evaluateBlockWithHandler
 					outcome = handlerOutcome{
 						action:  handlerPass,
-						passExc: SignaledException{Exception: pe.Exception, Object: pe.Object},
+						passExc: SignaledException(pe),
 					}
 					return
 				case RetryException:
