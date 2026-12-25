@@ -144,11 +144,6 @@ func (vm *VM) registerSemaphorePrimitives() {
 			return Nil
 		}
 
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
-			return Nil
-		}
-
 		// Acquire permit
 		v.waitPermit(sem)
 		defer func() {
@@ -160,10 +155,7 @@ func (vm *VM) registerSemaphorePrimitives() {
 		}()
 
 		// Execute the block
-		return v.currentInterpreter().ExecuteBlock(
-			bv.Block, bv.Captures, nil,
-			bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-		)
+		return v.valueOf(block, nil)
 	}
 	s.AddMethod1(vm.Selectors, "critical:", semCriticalFn)
 	s.AddMethod1(vm.Selectors, "primCritical:", semCriticalFn)

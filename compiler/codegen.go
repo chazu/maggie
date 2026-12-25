@@ -39,8 +39,6 @@ type compilationFrame struct {
 	numArgs            int
 	numTemps           int
 	inBlock            bool
-	outerTemps         map[string]int
-	outerArgs          map[string]int
 	enclosingBlockVars map[string]int
 	capturedVars       map[string]int
 	blockNestingDepth  int
@@ -606,20 +604,6 @@ func (c *Compiler) compileVariable(name string) {
 			return
 		}
 	}
-	// In a block: check outer METHOD scope temps/args (use home frame access)
-	// HomeBP is propagated to all nested blocks, so they can also access method temps
-	if c.frame.inBlock {
-		if idx, ok := c.frame.outerTemps[name]; ok {
-			c.checkSlotIndex(idx, "outer temp", name)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
-			return
-		}
-		if idx, ok := c.frame.outerArgs[name]; ok {
-			c.checkSlotIndex(idx, "outer arg", name)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
-			return
-		}
-	}
 	// Instance variables come after every lexical scope, so a temp or arg
 	// shadows an ivar of the same name inside blocks just as at method level.
 	if idx, ok := c.instVars[name]; ok {
@@ -703,16 +687,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 			c.frame.builder.EmitByte(vm.OpStoreCaptured, byte(idx))
 			return
 		}
-	}
-
-	// In a block: check outer scope temps (use home frame access)
-	if c.frame.inBlock {
-		if idx, ok := c.frame.outerTemps[name]; ok {
-			c.checkSlotIndex(idx, "outer temp", name)
-			c.frame.builder.EmitByte(vm.OpStoreHomeTemp, byte(idx))
-			return
-		}
-		// Note: we don't allow assigning to outer args, treat as global
 	}
 
 	// Instance variables come after every lexical scope (same order as
@@ -955,8 +929,6 @@ func (c *Compiler) compileBlock(block *Block) {
 		numArgs:            len(block.Parameters),
 		numTemps:           len(block.Parameters) + len(block.Temps),
 		inBlock:            true,
-		outerTemps:         make(map[string]int),
-		outerArgs:          make(map[string]int),
 		enclosingBlockVars: newEnclosingBlockVars,
 		capturedVars:       newCapturedVars,
 		blockNestingDepth:  newNestingDepth,
@@ -1047,12 +1019,6 @@ func (c *Compiler) compileBlock(block *Block) {
 			}
 			c.checkSlotIndex(idx, "block variable", varName)
 			c.frame.builder.EmitByte(vm.OpPushTemp, byte(idx))
-		} else if idx, ok := c.frame.outerTemps[varName]; ok {
-			c.checkSlotIndex(idx, "outer temp", varName)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
-		} else if idx, ok := c.frame.outerArgs[varName]; ok {
-			c.checkSlotIndex(idx, "outer arg", varName)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
 		}
 	}
 

@@ -184,7 +184,7 @@ func (vm *VM) registerWaitGroupPrimitives() {
 			interp := v.newForkedInterpreter(hidden)
 			interp.bindProcess(proc)
 			v.registerInterpreter(interp)
-			result := interp.ExecuteBlockDetached(bv.Block, bv.Captures, nil, bv.HomeSelf, bv.HomeMethod)
+			result := interp.ExecuteBlockDetached(bv, nil)
 			// FinishProcess (not markDone) so the live-process index and name
 			// registry are cleaned up and links/monitors are notified.
 			v.FinishProcess(proc, ExitNormal(result))

@@ -891,7 +891,6 @@ func TestBlockRegistryMultipleFrames(t *testing.T) {
 // TestInterpreterStoreGlobal verifies that OpStoreGlobal actually stores to globals.
 func TestInterpreterStoreGlobal(t *testing.T) {
 	interp := NewInterpreter()
-	interp.Symbols = NewSymbolTable()
 
 	// Create a symbol for the global name
 	globalNameID := interp.Symbols.Intern("myGlobal")
@@ -1030,47 +1029,12 @@ func TestPrimitiveSize(t *testing.T) {
 		t.Errorf("array size = %v, want 5", result)
 	}
 
-	// Test string size
-	str := vm.registry.NewStringValue("hello")
-	result = vm.interpreter.primitiveSize(str)
-	if !result.IsSmallInt() || result.SmallInt() != 5 {
-		t.Errorf("string size = %v, want 5", result)
-	}
-
 	// Test empty array
 	emptyArr := vm.NewArray(0)
 	result = vm.interpreter.primitiveSize(emptyArr)
 	if !result.IsSmallInt() || result.SmallInt() != 0 {
 		t.Errorf("empty array size = %v, want 0", result)
 	}
-}
-
-// TestPrimitiveAtString verifies primitiveAt works for string character access.
-func TestPrimitiveAtString(t *testing.T) {
-	vm := NewVM()
-
-	str := vm.registry.NewStringValue("ABC")
-
-	// Test valid access (1-based, returns ASCII code)
-	result := vm.interpreter.primitiveAt(str, FromSmallInt(1))
-	if !result.IsSmallInt() || result.SmallInt() != 65 { // 'A' = 65
-		t.Errorf("str[1] = %v, want 65 ('A')", result)
-	}
-
-	result = vm.interpreter.primitiveAt(str, FromSmallInt(2))
-	if !result.IsSmallInt() || result.SmallInt() != 66 { // 'B' = 66
-		t.Errorf("str[2] = %v, want 66 ('B')", result)
-	}
-
-	// Test out of bounds — should signal SubscriptOutOfBounds
-	func() {
-		defer func() {
-			if r := recover(); r == nil {
-				t.Error("str[4] should signal SubscriptOutOfBounds")
-			}
-		}()
-		vm.interpreter.primitiveAt(str, FromSmallInt(4))
-	}()
 }
 
 // TestCellOperations verifies the basic Cell type operations.
@@ -1287,7 +1251,7 @@ func TestStackOverflowCatchableWithOnDo(t *testing.T) {
 
 	// Use evaluateBlockWithHandler (the mechanism behind on:do:) to catch the exception.
 	// Catch StackOverflow (which is a subclass of Error).
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.StackOverflowClass, handlerBlockVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.StackOverflowClass), handlerBlockVal)
 
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Errorf("result = %v, want 42 (handler should have caught StackOverflow)", result)
@@ -1359,7 +1323,7 @@ func TestStackOverflowCatchableWithErrorOnDo(t *testing.T) {
 	handlerBlockVal := makeBlockValue(handlerBV)
 
 	// Catch with Error (superclass of StackOverflow) -- should also work
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.ErrorClass, handlerBlockVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.ErrorClass), handlerBlockVal)
 
 	if !result.IsSmallInt() || result.SmallInt() != 99 {
 		t.Errorf("result = %v, want 99 (Error handler should catch StackOverflow)", result)

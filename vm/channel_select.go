@@ -49,19 +49,11 @@ func (vm *VM) primitiveSelect(cases []SelectCase, defaultHandler Value) Value {
 // case whose channel closes is disabled and the select retries with the
 // remaining cases; when no case can ever proceed the select answers nil.
 func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Value {
-	interp := vm.currentInterpreter()
 	hasDefault := defaultHandler != Nil
 	disabled := make([]bool, len(cases))
 
 	runDefault := func() Value {
-		bv := interp.getBlockValue(defaultHandler)
-		if bv == nil {
-			return Nil
-		}
-		return interp.ExecuteBlock(
-			bv.Block, bv.Captures, nil,
-			bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-		)
+		return vm.valueOf(defaultHandler, nil)
 	}
 
 	for {
@@ -156,7 +148,7 @@ func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Val
 			disabled[caseIdx] = true
 			continue
 		}
-		return vm.executeSelectHandler(interp, cases, caseIdx, recv, recvOK)
+		return vm.executeSelectHandler(cases, caseIdx, recv, recvOK)
 	}
 }
 
@@ -164,7 +156,6 @@ func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Val
 // Uses a polling strategy: try non-blocking ops on all channels in a loop
 // with exponential backoff.
 func (vm *VM) primitiveSelectMixed(cases []SelectCase, defaultHandler Value) Value {
-	interp := vm.currentInterpreter()
 
 	// If we have a default, try once non-blocking then return default
 	hasDefault := defaultHandler != Nil
@@ -182,7 +173,7 @@ func (vm *VM) primitiveSelectMixed(cases []SelectCase, defaultHandler Value) Val
 			if c.Dir == reflect.SelectRecv {
 				val, gotValue, closed := vm.tryReceiveAny(c)
 				if gotValue {
-					return vm.executeSelectHandlerWithValue(interp, cases[i], val)
+					return vm.executeSelectHandlerWithValue(cases[i], val)
 				}
 				if !closed {
 					anyLive = true
@@ -193,21 +184,14 @@ func (vm *VM) primitiveSelectMixed(cases []SelectCase, defaultHandler Value) Val
 				}
 				anyLive = true
 				if vm.trySendAny(c) {
-					return vm.executeSelectHandlerNoValue(interp, cases[i])
+					return vm.executeSelectHandlerNoValue(cases[i])
 				}
 			}
 		}
 
 		// No case ready
 		if hasDefault {
-			bv := interp.getBlockValue(defaultHandler)
-			if bv == nil {
-				return Nil
-			}
-			return interp.ExecuteBlock(
-				bv.Block, bv.Captures, nil,
-				bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-			)
+			return vm.valueOf(defaultHandler, nil)
 		}
 
 		if !anyLive {
@@ -284,16 +268,11 @@ func (vm *VM) trySendAny(c SelectCase) bool {
 }
 
 // executeSelectHandler handles the result of a chosen case from reflect.Select.
-func (vm *VM) executeSelectHandler(interp *Interpreter, cases []SelectCase, chosen int, recv reflect.Value, recvOK bool) Value {
+func (vm *VM) executeSelectHandler(cases []SelectCase, chosen int, recv reflect.Value, recvOK bool) Value {
 	if chosen >= len(cases) {
 		return Nil
 	}
 	handler := cases[chosen].Handler
-
-	bv := interp.getBlockValue(handler)
-	if bv == nil {
-		return Nil
-	}
 
 	var args []Value
 	if cases[chosen].Dir == reflect.SelectRecv {
@@ -304,34 +283,26 @@ func (vm *VM) executeSelectHandler(interp *Interpreter, cases []SelectCase, chos
 		}
 	}
 
-	return interp.ExecuteBlock(
-		bv.Block, bv.Captures, args,
-		bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-	)
+	return vm.runSelectHandler(handler, args)
+}
+
+// runSelectHandler evaluates the handler of the case that won. A case without
+// one just answers nil.
+func (vm *VM) runSelectHandler(handler Value, args []Value) Value {
+	if handler == Nil {
+		return Nil
+	}
+	return vm.valueOf(handler, args)
 }
 
 // executeSelectHandlerWithValue executes a receive handler with the given value.
-func (vm *VM) executeSelectHandlerWithValue(interp *Interpreter, c SelectCase, val Value) Value {
-	bv := interp.getBlockValue(c.Handler)
-	if bv == nil {
-		return Nil
-	}
-	return interp.ExecuteBlock(
-		bv.Block, bv.Captures, []Value{val},
-		bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-	)
+func (vm *VM) executeSelectHandlerWithValue(c SelectCase, val Value) Value {
+	return vm.runSelectHandler(c.Handler, []Value{val})
 }
 
 // executeSelectHandlerNoValue executes a send handler (no value argument).
-func (vm *VM) executeSelectHandlerNoValue(interp *Interpreter, c SelectCase) Value {
-	bv := interp.getBlockValue(c.Handler)
-	if bv == nil {
-		return Nil
-	}
-	return interp.ExecuteBlock(
-		bv.Block, bv.Captures, nil,
-		bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-	)
+func (vm *VM) executeSelectHandlerNoValue(c SelectCase) Value {
+	return vm.runSelectHandler(c.Handler, nil)
 }
 
 // ---------------------------------------------------------------------------

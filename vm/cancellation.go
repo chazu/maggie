@@ -264,18 +264,10 @@ func (vm *VM) registerCancellationContextPrimitives() {
 			return Nil
 		}
 
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
-			return Nil
-		}
-
 		// Execute the block, always cancel context when done
 		defer ctx.Cancel()
 
-		return v.currentInterpreter().ExecuteBlock(
-			bv.Block, bv.Captures, nil,
-			bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-		)
+		return v.valueOf(block, nil)
 	})
 
 	// CancellationContext>>ifCancelled: aBlock - execute block if context is cancelled
@@ -285,15 +277,7 @@ func (vm *VM) registerCancellationContextPrimitives() {
 			return recv
 		}
 
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
-			return recv
-		}
-
-		return v.currentInterpreter().ExecuteBlock(
-			bv.Block, bv.Captures, nil,
-			bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-		)
+		return v.valueOf(block, nil)
 	})
 
 	// CancellationContext>>parent - returns parent context or nil

@@ -297,7 +297,7 @@ func isPurePush(op vm.Opcode) bool {
 	switch op {
 	case vm.OpPushNil, vm.OpPushTrue, vm.OpPushFalse, vm.OpPushSelf,
 		vm.OpPushInt8, vm.OpPushInt32, vm.OpPushFloat, vm.OpPushLiteral,
-		vm.OpPushTemp, vm.OpPushIvar, vm.OpPushCaptured, vm.OpPushHomeTemp,
+		vm.OpPushTemp, vm.OpPushIvar, vm.OpPushCaptured,
 		vm.OpPushClassVar, vm.OpDUP:
 		return true
 	}

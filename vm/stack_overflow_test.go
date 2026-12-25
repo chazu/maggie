@@ -267,7 +267,7 @@ func TestStackOverflowCatchableInSmalltalk(t *testing.T) {
 	handlerBlockVal := makeBlockValue(handlerBV)
 
 	// Catch StackOverflow via on:do:
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.StackOverflowClass, handlerBlockVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.StackOverflowClass), handlerBlockVal)
 
 	if !result.IsSmallInt() || result.SmallInt() != 77 {
 		t.Errorf("result = %v, want 77 (handler should have caught StackOverflow)", result)
@@ -340,7 +340,7 @@ func TestStackOverflowCatchableViaErrorSuperclass(t *testing.T) {
 	handlerBlockVal := makeBlockValue(handlerBV)
 
 	// Catch with Error (superclass of StackOverflow)
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.ErrorClass, handlerBlockVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.ErrorClass), handlerBlockVal)
 
 	if !result.IsSmallInt() || result.SmallInt() != 33 {
 		t.Errorf("result = %v, want 33 (Error handler should catch StackOverflow)", result)
@@ -550,7 +550,7 @@ func TestDeeplyNestedBlockEvaluationCatchable(t *testing.T) {
 	protectedBlockVal := makeBlockValue(protectedBV)
 	handlerBlockVal := makeBlockValue(handlerBV)
 
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.StackOverflowClass, handlerBlockVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.StackOverflowClass), handlerBlockVal)
 	if !result.IsSmallInt() || result.SmallInt() != 55 {
 		t.Errorf("result = %v, want 55 (handler should catch StackOverflow from nested calls)", result)
 	}
@@ -815,7 +815,7 @@ func TestStackOverflowRecoveryAllowsSubsequentExecution(t *testing.T) {
 	handlerBlockVal := makeBlockValue(handlerBV)
 
 	// First: catch the overflow
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.StackOverflowClass, handlerBlockVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.StackOverflowClass), handlerBlockVal)
 	if !result.IsSmallInt() || result.SmallInt() != 0 {
 		t.Errorf("overflow handler result = %v, want 0", result)
 	}

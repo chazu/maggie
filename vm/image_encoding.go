@@ -1,6 +1,10 @@
 package vm
 
-import "github.com/fxamacker/cbor/v2"
+import (
+	"unsafe"
+
+	"github.com/fxamacker/cbor/v2"
+)
 
 // ---------------------------------------------------------------------------
 // CBOR tag constants for image format serialization (27100-27115 range).
@@ -133,7 +137,7 @@ type classVarPair struct {
 // It tracks mappings from runtime objects/symbols/classes to indices.
 type ImageEncoder struct {
 	// Object mappings: pointer -> index
-	objectIndex map[uintptr]uint32
+	objectIndex map[unsafe.Pointer]uint32
 	nextObject  uint32
 
 	// Symbol mappings: symbol ID -> image index
@@ -159,7 +163,7 @@ type ImageEncoder struct {
 // NewImageEncoder creates a new encoder for image serialization.
 func NewImageEncoder() *ImageEncoder {
 	return &ImageEncoder{
-		objectIndex: make(map[uintptr]uint32),
+		objectIndex: make(map[unsafe.Pointer]uint32),
 		symbolIndex: make(map[uint32]uint32),
 		stringIndex: make(map[string]uint32),
 		classIndex:  make(map[*Class]uint32),
@@ -169,7 +173,7 @@ func NewImageEncoder() *ImageEncoder {
 
 // RegisterObject assigns an index to an object pointer.
 // Returns the assigned index.
-func (e *ImageEncoder) RegisterObject(ptr uintptr) uint32 {
+func (e *ImageEncoder) RegisterObject(ptr unsafe.Pointer) uint32 {
 	if idx, ok := e.objectIndex[ptr]; ok {
 		return idx
 	}
@@ -180,7 +184,7 @@ func (e *ImageEncoder) RegisterObject(ptr uintptr) uint32 {
 }
 
 // LookupObject returns the index for an object pointer, or 0 and false if not found.
-func (e *ImageEncoder) LookupObject(ptr uintptr) (uint32, bool) {
+func (e *ImageEncoder) LookupObject(ptr unsafe.Pointer) (uint32, bool) {
 	idx, ok := e.objectIndex[ptr]
 	return idx, ok
 }

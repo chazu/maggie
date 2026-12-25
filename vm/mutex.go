@@ -125,11 +125,6 @@ func (vm *VM) registerMutexPrimitives() {
 			return Nil
 		}
 
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
-			return Nil
-		}
-
 		v.lockKillable(&mu.mu)
 		tok := mu.acquired()
 		defer func() {
@@ -143,13 +138,7 @@ func (vm *VM) registerMutexPrimitives() {
 			}
 		}()
 
-		// Execute the block using ExecuteBlockDetached to avoid stale
-		// HomeFrame references. Blocks passed to critical: should not
-		// use non-local returns (^) anyway, so detached mode is safe.
-		result := v.currentInterpreter().ExecuteBlockDetached(
-			bv.Block, bv.Captures, nil, bv.HomeSelf, bv.HomeMethod,
-		)
-		return result
+		return v.valueOf(block, nil)
 	}
 	m.AddMethod1(vm.Selectors, "critical:", criticalFn)
 	m.AddMethod1(vm.Selectors, "primCritical:", criticalFn)

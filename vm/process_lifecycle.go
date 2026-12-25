@@ -155,9 +155,7 @@ func (vm *VM) lockKillable(mu *sync.Mutex) {
 }
 
 // HandleForkedPanic is the standard recover() handler for goroutines spawned
-// by fork primitives. If r is nil it is a no-op. NonLocalReturn panics are
-// converted to ExitNormal (matching ExecuteBlockDetached semantics). Any
-// other panic is logged to stderr (with stack trace if MAGGIE_DEBUG=1) and
+// by fork primitives. If r is nil it is a no-op. Any other panic is logged to stderr (with stack trace if MAGGIE_DEBUG=1) and
 // converted to ExitError so callers of primExitReason can observe it.
 func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	if r == nil {
@@ -165,10 +163,6 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	}
 	if _, ok := r.(processKilled); ok {
 		return // already finished by whoever killed it
-	}
-	if nlr, ok := r.(NonLocalReturn); ok {
-		vm.FinishProcess(proc, ExitNormal(nlr.Value))
-		return
 	}
 	// An uncaught Maggie exception (signaled, no on:do: handler in the
 	// forked process) terminates the process with a readable error.

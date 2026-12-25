@@ -525,7 +525,7 @@ func TestDetachedBlockNormalReturn(t *testing.T) {
 	}
 
 	// Execute in detached mode
-	result := interp.ExecuteBlockDetached(blockMethod, nil, nil, Nil, nil)
+	result := interp.ExecuteBlockDetached(&BlockValue{Block: blockMethod, HomeSelf: Nil}, nil)
 
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Errorf("Detached block normal return = %v, want 42", result)
@@ -550,7 +550,7 @@ func TestDetachedBlockNonLocalReturn(t *testing.T) {
 	}
 
 	// Execute in detached mode - should NOT panic
-	result := interp.ExecuteBlockDetached(blockMethod, nil, nil, Nil, nil)
+	result := interp.ExecuteBlockDetached(&BlockValue{Block: blockMethod, HomeSelf: Nil}, nil)
 
 	if !result.IsSmallInt() || result.SmallInt() != 99 {
 		t.Errorf("Detached block NLR return = %v, want 99", result)
@@ -583,7 +583,8 @@ func TestAttachedBlockNonLocalReturn(t *testing.T) {
 	}
 
 	// Execute in attached mode - should set unwinding flag for NLR
-	interp.ExecuteBlock(blockMethod, nil, nil, homeFrame, Nil, m)
+	interp.ExecuteBlock(&BlockValue{Block: blockMethod, HomeFrame: homeFrame,
+		HomeSerial: interp.frames[homeFrame].serial, HomeSelf: Nil, HomeMethod: m}, nil)
 
 	if !interp.unwinding {
 		t.Error("Attached block NLR should have set unwinding flag")
@@ -652,7 +653,7 @@ func TestNestedDetachedBlockNLR(t *testing.T) {
 
 	// Execute multiple times to ensure no state corruption
 	for i := 0; i < 10; i++ {
-		result := interp.ExecuteBlockDetached(blockMethod, nil, nil, Nil, nil)
+		result := interp.ExecuteBlockDetached(&BlockValue{Block: blockMethod, HomeSelf: Nil}, nil)
 		if !result.IsSmallInt() || result.SmallInt() != 123 {
 			t.Errorf("Iteration %d: result = %v, want 123", i, result)
 		}

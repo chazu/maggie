@@ -945,7 +945,7 @@ func BenchmarkHotPath_ExceptionSignalCatch(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		vm.evaluateBlockWithHandler(protectedBlockVal, vm.ErrorClass, handlerBlockVal)
+		vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.ErrorClass), handlerBlockVal)
 	}
 }
 

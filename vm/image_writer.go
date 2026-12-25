@@ -134,7 +134,7 @@ func (vm *VM) SaveImageBytes() ([]byte, error) {
 // Iteration order is deterministic: globals are visited in sorted key order,
 // classes in sorted full-name order, and class variables in sorted name order.
 func (vm *VM) CollectAllObjects() []*Object {
-	visited := make(map[uintptr]bool)
+	visited := make(map[unsafe.Pointer]bool)
 	var objects []*Object
 
 	var visit func(v Value)
@@ -143,7 +143,7 @@ func (vm *VM) CollectAllObjects() []*Object {
 			return
 		}
 
-		ptr := uintptr(v.ObjectPtr())
+		ptr := v.ObjectPtr()
 		if visited[ptr] {
 			return
 		}
@@ -283,7 +283,7 @@ func encodeImageValue(enc *ImageEncoder, v Value) (cbor.RawMessage, error) {
 		})
 
 	case v.IsObject():
-		ptr := uintptr(v.ObjectPtr())
+		ptr := v.ObjectPtr()
 		idx, ok := enc.LookupObject(ptr)
 		if !ok {
 			return nil, fmt.Errorf("encodeImageValue: object pointer not registered")
@@ -450,7 +450,7 @@ func (w *ImageWriter) collectFromVM(vm *VM) {
 	// Collect objects
 	w.objects = vm.CollectAllObjects()
 	for _, obj := range w.objects {
-		w.encoder.RegisterObject(uintptr(unsafe.Pointer(obj)))
+		w.encoder.RegisterObject(unsafe.Pointer(obj))
 	}
 
 	// Build resolved name tables

@@ -154,12 +154,12 @@ func (vm *VM) registerObjectPrimitives() {
 
 	// ifNotNil: - for non-nil objects, evaluate block with receiver as argument
 	c.AddMethod1(vm.Selectors, "ifNotNil:", func(v *VM, recv Value, block Value) Value {
-		return v.valueOf(block, []Value{recv})
+		return v.evaluateBlockCull(block, []Value{recv})
 	})
 
 	// ifNil:ifNotNil: - for non-nil objects, evaluate second block with receiver
 	c.AddMethod2(vm.Selectors, "ifNil:ifNotNil:", func(v *VM, recv Value, nilBlock, notNilBlock Value) Value {
-		return v.valueOf(notNilBlock, []Value{recv})
+		return v.evaluateBlockCull(notNilBlock, []Value{recv})
 	})
 
 	// perform: family - send a message by selector. The selector must be a
@@ -208,36 +208,12 @@ func (vm *VM) registerObjectPrimitives() {
 		return False
 	})
 
-	// doesNotUnderstand: - default error handler.
-	// Receives a Message object with selector and arguments.
-	// Panics with a "Maggie error: Message not understood: X" message
-	// which is caught by ExecuteSafe.
+	// doesNotUnderstand: - signal MessageNotUnderstood.
 	c.AddMethod1(vm.Selectors, "doesNotUnderstand:", func(v *VM, recv Value, message Value) Value {
-		selectorName := "<unknown>"
-
-		// Extract selector name from the Message object
-		if message.IsObject() {
-			obj := ObjectFromValue(message)
-			if obj != nil && obj.NumSlots() > 0 {
-				selectorSym := obj.GetSlot(0)
-				if selectorSym.IsSymbol() {
-					selectorName = v.Symbols.Name(selectorSym.SymbolID())
-				}
-			}
-		} else if IsStringValue(message) {
-			// Backward compat: if a bare string is passed (old-style)
-			selectorName = v.registry.GetStringContent(message)
-		} else if message.IsSymbol() {
-			selectorName = v.Symbols.Name(message.SymbolID())
+		if obj := ObjectFromValue(message); obj == nil || obj.NumSlots() < 2 {
+			return v.SignalTypeError("doesNotUnderstand:", 1, "Message", message)
 		}
-		if selectorName == "" {
-			selectorName = "<unknown>"
-		}
-
-		// Signal a proper MessageNotUnderstood exception (catchable by on:do:)
-		msgText := "Message not understood: " + selectorName
-		v.signalException(v.MessageNotUnderstoodClass, v.registry.NewStringValue(msgText))
-		return Nil // unreachable — signalException always panics
+		return v.signalNotUnderstood(recv, message)
 	})
 
 	// = - value equality (default to identity). Floats (which inherit this)

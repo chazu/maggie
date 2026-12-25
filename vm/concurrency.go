@@ -239,7 +239,7 @@ func (v *VM) runForkedBlock(proc *ProcessObject, hidden map[string]bool, bv *Blo
 		interp := v.newForkedInterpreter(hidden)
 		interp.bindProcess(proc)
 		v.registerInterpreter(interp)
-		result := interp.ExecuteBlockDetached(bv.Block, bv.Captures, args, bv.HomeSelf, bv.HomeMethod)
+		result := interp.ExecuteBlockDetached(bv, args)
 		v.FinishProcess(proc, ExitNormal(result))
 	}()
 }

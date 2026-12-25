@@ -1,0 +1,92 @@
+'hello' size ==> 5
+'hello' at: 1 ==> $h
+'hello' at: 9 ==> !SubscriptOutOfBounds
+'hello' first ==> $h
+'hello' last ==> $o
+'hello' , ' ' , 'world' ==> 'hello world'
+'hello' reversed ==> 'olleh'
+'hello' reverse ==> 'olleh'
+'hello' asUppercase ==> 'HELLO'
+'hello' asSymbol ==> #hello
+#hello asString ==> 'hello'
+'hello' copyFrom: 2 to: 3 ==> 'el'
+'hello' copyFrom: 4 to: 9 ==> !SubscriptOutOfBounds
+'hello' copyFrom: 3 to: 2 ==> ''
+'hello' indexOf: $l ==> 3
+'hello' includes: $l ==> true
+'hello' includesSubstring: 'ell' ==> true
+'hello' occurrencesOf: $l ==> 2
+'hello' copyReplaceAll: 'l' with: 'L' ==> 'heLLo'
+'hello' copyWithout: $l ==> 'heo'
+'hello' select: [:c | c isVowel] ==> 'eo'
+'hello' reject: [:c | c isVowel] ==> 'hll'
+'hello' collect: [:c | c asUppercase] ==> 'HELLO'
+'hello' detect: [:c | c > $h] ==> $l
+'hello' inject: 0 into: [:n :c | n + 1] ==> 5
+'hello' asSet size ==> 4
+'hello' startsWith: 'he' ==> true
+'hello' beginsWith: 'he' ==> true
+'hello' endsWith: 'lo' ==> true
+'hello' < 'help' ==> true
+'abc' max: 'abd' ==> 'abd'
+'hello world  again' substrings ==> #('hello' 'world' 'again')
+'a,b,,c' substrings: ',' ==> #('a' 'b' 'c')
+'a,b,,c' subStrings: ',' ==> #('a' 'b' 'c')
+'a,b,,c' split: ',' ==> #('a' 'b' '' 'c')
+', ' join: #('a' 'b') ==> 'a, b'
+'  hi ' trimSeparators ==> 'hi'
+'hello' asUppercase asLowercase = 'hello' ==> true
+'42' asInteger ==> 42
+'42' asNumber ==> 42
+'3.5' asNumber ==> 3.5
+'x' asInteger ==> !Error
+'hello' hash = 'hello' copy hash ==> true
+'hello' isString ==> true
+#hello isString ==> true
+#hello isSymbol ==> true
+'hello' isSymbol ==> false
+'hello' = 3 ==> false
+'hello' = nil ==> false
+"A Symbol is not equal to a String with the same letters (either way round)"
+'hello' = #hello ==> false
+#hello = 'hello' ==> false
+'' isEmpty ==> true
+'hello' asLowercase first isVowel ==> false
+'hello' first asUppercase ==> $H
+'hello world' capitalized ==> 'Hello world'
+'hello' first: 2 ==> 'he'
+'hello' last: 2 ==> 'lo'
+'hello' allButFirst ==> 'ello'
+'hello' lines ==> #('hello')
+'hello' , 3 ==> !Error
+(String new: 3) size ==> 3
+String new ==> ''
+'%1 is %2' bindWith: 1 with: 2 ==> '1 is 2'
+"Characters, not bytes"
+'héllo' size ==> 5
+'héllo' at: 2 ==> $é
+'héllo' reversed ==> 'olléh'
+'héllo' copyFrom: 2 to: 3 ==> 'él'
+'héllo' indexOf: $l ==> 3
+'héllo' first: 2 ==> 'hé'
+'日本語' size ==> 3
+'日本語' last ==> $語
+'日本語' asArray ==> #($日 $本 $語)
+'ÉA' asLowercase ==> 'éa'
+"Characters"
+$a < $b ==> true
+$a asInteger ==> 97
+$a value ==> 97
+$a codePoint ==> 97
+$a asString ==> 'a'
+$a asSymbol ==> #a
+$a isLetter ==> true
+$5 digitValue ==> 5
+$  isSeparator ==> true
+$a asUppercase ==> $A
+$a = $a ==> true
+$a == $a ==> true
+Character cr asInteger ==> 13
+Character space ==> $ 
+Character value: 65 ==> $A
+$a isCharacter ==> true

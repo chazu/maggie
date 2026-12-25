@@ -439,8 +439,6 @@ func (vm *VM) ExecuteSpawnBlock(sb *SpawnBlock, restrictions []string, pullFunc 
 		defer func() {
 			if r := recover(); r != nil {
 				switch ex := r.(type) {
-				case NonLocalReturn:
-					vm.FinishProcess(proc, ExitNormal(ex.Value))
 				case SignaledException:
 					vm.FinishProcess(proc, ExitException(
 						fmt.Errorf("spawn exception: %v", r),
@@ -457,12 +455,12 @@ func (vm *VM) ExecuteSpawnBlock(sb *SpawnBlock, restrictions []string, pullFunc 
 		interp.bindProcess(proc)
 		vm.registerInterpreter(interp)
 
-		var result Value
-		if arg.IsNil() || len(sb.Arg) == 0 {
-			result = interp.ExecuteBlockDetached(block, captures, nil, Nil, homeMethod)
-		} else {
-			result = interp.ExecuteBlockDetached(block, captures, []Value{arg}, Nil, homeMethod)
+		var args []Value
+		if len(sb.Arg) > 0 {
+			args = []Value{arg}
 		}
+		body := &BlockValue{Block: block, Captures: captures, HomeSelf: Nil, HomeMethod: homeMethod}
+		result := interp.ExecuteBlockDetached(body, args)
 		vm.FinishProcess(proc, ExitNormal(result))
 	}()
 

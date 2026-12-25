@@ -156,7 +156,7 @@ func TestEncodeImageValue(t *testing.T) {
 
 	t.Run("object_ref", func(t *testing.T) {
 		obj := NewObject(vm.ObjectClass.VTable, 0)
-		ptr := uintptr(unsafe.Pointer(obj))
+		ptr := unsafe.Pointer(obj)
 		enc.RegisterObject(ptr)
 		val := obj.ToValue()
 

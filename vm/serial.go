@@ -3,6 +3,7 @@ package vm
 import (
 	"fmt"
 	"math/big"
+	"unsafe"
 
 	"github.com/fxamacker/cbor/v2"
 
@@ -97,7 +98,7 @@ func init() {
 
 type valueSerializer struct {
 	vm    *VM
-	seen  map[uintptr]uint32 // object/dictionary pointer → backreference index
+	seen  map[unsafe.Pointer]uint32 // object/dictionary pointer → backreference index
 	next  uint32
 	depth int
 }
@@ -108,7 +109,7 @@ type valueSerializer struct {
 func (vm *VM) SerializeValue(v Value) ([]byte, error) {
 	s := &valueSerializer{
 		vm:   vm,
-		seen: make(map[uintptr]uint32),
+		seen: make(map[unsafe.Pointer]uint32),
 	}
 	return s.serialize(v)
 }
@@ -318,7 +319,7 @@ func (s *valueSerializer) serializeDictionary(v Value) ([]byte, error) {
 	// Backref check: shared and cyclic dictionaries encode as backreferences,
 	// exactly like objects — this is also the cycle guard that keeps a
 	// self-containing Dictionary from recursing forever.
-	ptr := uintptr(v.ptr)
+	ptr := v.ptr
 	if idx, ok := s.seen[ptr]; ok {
 		return cborSerialEncMode.Marshal(cbor.Tag{Number: cborTagBackref, Content: idx})
 	}
@@ -419,8 +420,8 @@ func (s *valueSerializer) serializeException(v Value) ([]byte, error) {
 }
 
 // objectPointer returns a stable identity for an Object (for cycle detection).
-func objectPointer(obj *Object) uintptr {
-	return uintptr(obj.ToValue().ObjectPtr())
+func objectPointer(obj *Object) unsafe.Pointer {
+	return obj.ToValue().ObjectPtr()
 }
 
 // ---------------------------------------------------------------------------
@@ -838,14 +839,9 @@ func (d *valueDeserializer) deserializeException(tag cbor.Tag) (Value, error) {
 		}
 	}
 
-	// Create and register the exception object
-	exObj := &ExceptionObject{
-		ExceptionClass: exClass,
-		MessageText:    messageText,
-		Tag:            tagVal,
-		Resumable:      false, // remote exceptions are not resumable
-	}
-	return d.vm.registry.RegisterExceptionValue(exObj), nil
+	exVal, exObj := d.vm.newException(exClass, messageText)
+	exObj.Tag = tagVal
+	return exVal, nil
 }
 
 // lookupExceptionClass finds an exception class by name. Returns nil if the

@@ -122,17 +122,23 @@ type VM struct {
 	ExceptionClass            *Class
 	ErrorClass                *Class
 	MessageNotUnderstoodClass *Class
-	ZeroDivideClass           *Class
-	SubscriptOutOfBoundsClass *Class
-	PrimitiveErrorClass       *Class
-	TypeErrorClass            *Class
-	StackOverflowClass        *Class
-	RestrictedGlobalClass     *Class
-	NotFoundClass             *Class
-	KeyNotFoundClass          *Class
-	WarningClass              *Class
-	HaltClass                 *Class
-	NotificationClass         *Class
+
+	WrongArgumentCountClass     *Class
+	UndefinedVariableClass      *Class
+	BlockCannotReturnClass      *Class
+	IllegalResumeAttemptClass   *Class
+	SubclassResponsibilityClass *Class
+	ZeroDivideClass             *Class
+	SubscriptOutOfBoundsClass   *Class
+	PrimitiveErrorClass         *Class
+	TypeErrorClass              *Class
+	StackOverflowClass          *Class
+	RestrictedGlobalClass       *Class
+	NotFoundClass               *Class
+	KeyNotFoundClass            *Class
+	WarningClass                *Class
+	HaltClass                   *Class
+	NotificationClass           *Class
 
 	// Interpreter
 	interpreter *Interpreter
@@ -1189,6 +1195,9 @@ func (vm *VM) EnableProfiler() {
 
 // Send sends a message to a receiver.
 func (vm *VM) Send(receiver Value, selector string, args []Value) Value {
+	if vm.currentInterpreter().unwinding {
+		return Nil // a ^ is on its way out through Go code; see evaluateBlock
+	}
 	selectorID := vm.Selectors.Intern(selector)
 
 	// Determine the class for method dispatch
@@ -1241,24 +1250,23 @@ func (vm *VM) Send(receiver Value, selector string, args []Value) Value {
 // If doesNotUnderstand: is not defined (e.g. before .mag libraries are loaded),
 // falls back to returning Nil for backward compatibility.
 func (vm *VM) sendDoesNotUnderstand(receiver Value, selector string, args []Value) Value {
-	dnuSelectorID := vm.Selectors.Intern("doesNotUnderstand:")
-	class := vm.ClassFor(receiver)
-	if class == nil {
-		return Nil
-	}
+	return vm.currentInterpreter().sendDoesNotUnderstand(receiver, vm.Selectors.Intern(selector), args)
+}
 
-	dnuMethod := class.VTable.Lookup(dnuSelectorID)
-	if dnuMethod == nil {
-		return Nil
-	}
+// respondsTo reports whether receiver has a method for selector.
+func (vm *VM) respondsTo(receiver Value, selector string) bool {
+	vt := vm.currentInterpreter().vtableFor(receiver)
+	return vt != nil && vt.Lookup(vm.Selectors.Intern(selector)) != nil
+}
 
-	// If the doesNotUnderstand: method is a primitive (Go function), pass a Message.
-	// If it's a compiled method (from .mag files), also pass a Message — but the
-	// compiled method must expect a Message object (not a bare selector string).
-	selectorSym := vm.Symbols.SymbolValue(selector)
-	msg := vm.createMessage(selectorSym, args)
-
-	return dnuMethod.Invoke(vm, receiver, []Value{msg})
+// signalNotUnderstood signals MessageNotUnderstood. A handler may resume it
+// with a value for the send.
+func (vm *VM) signalNotUnderstood(receiver, message Value) Value {
+	exVal, ex := vm.newException(vm.MessageNotUnderstoodClass, Nil)
+	ex.Receiver, ex.Message = receiver, message
+	ex.MessageText = vm.registry.NewStringValue(vm.describeForError(receiver) +
+		" does not understand #" + vm.getStringLike(ObjectFromValue(message).GetSlot(0)))
+	return vm.signalExceptionObject(exVal, ex)
 }
 
 // Intern returns the symbol ID for a name.

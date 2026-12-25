@@ -1,0 +1,160 @@
+"Array"
+(Array new: 3) ==> #(nil nil nil)
+Array with: 1 with: 2 with: 3 with: 4 ==> #(1 2 3 4)
+(Array new: 2 withAll: 7) ==> #(7 7)
+#(1 2 3) first ==> 1
+#(1 2 3) last ==> 3
+#(1 2 3) first: 2 ==> #(1 2)
+#(1 2 3) last: 2 ==> #(2 3)
+#(1 2 3) allButFirst ==> #(2 3)
+#(1 2 3) allButLast ==> #(1 2)
+#(1 2 3) at: 0 ==> !SubscriptOutOfBounds
+#(1 2 3) at: 4 ==> !SubscriptOutOfBounds
+#(1 2 3) at: 4 ifAbsent: [0] ==> 0
+#() first ==> !Error
+#(1 2 3) reverse ==> #(3 2 1)
+#(1 2 3) reversed ==> #(3 2 1)
+#(1 2) , #(3) ==> #(1 2 3)
+#(1 2 3 4) copyFrom: 2 to: 3 ==> #(2 3)
+#(1 2 3) copyWith: 4 ==> #(1 2 3 4)
+#(1 2 3 2) copyWithout: 2 ==> #(1 3)
+#(1 2 3 2) copyReplaceAll: #(2) with: #(9 9) ==> #(1 9 9 3 9 9)
+#(5 6 7) indexOf: 6 ==> 2
+#(5 6 7) indexOf: 9 ==> 0
+#(1 2 3) isEmpty ==> false
+#(1 2 3) notEmpty ==> true
+#(3 1 2) asSortedCollection ==> a SortedCollection(1 2 3)
+#(3 1 2) asSortedCollection asArray ==> #(1 2 3)
+(#(3 1 2) asSortedCollection: [:a :b | a > b]) asArray ==> #(3 2 1)
+#(3 1 2) copy sort ==> #(1 2 3)
+#(3 1 2) copy sort: [:a :b | a > b] ==> #(3 2 1)
+#(3 1 2) sorted: [:a :b | a >= b] ==> #(3 2 1)
+#('bb' 'a' 'ccc') sorted: [:a :b | a size < b size] ==> #('a' 'bb' 'ccc')
+#(1 2 3) isArray ==> true
+#(1 $a) includes: $a ==> true
+"Enumeration"
+| s | s := 0. #(1 2 3) do: [:x | s := s + x]. s ==> 6
+#(1 2 3) collect: [:x | x * x] ==> #(1 4 9)
+#(1 2 3 4) select: [:x | x even] ==> #(2 4)
+#(1 2 3 4) reject: [:x | x even] ==> #(1 3)
+#(1 2 3) detect: [:x | x > 1] ==> 2
+#(1 2 3) detect: [:x | x > 5] ifNone: [0] ==> 0
+#(1 2 3) detect: [:x | x > 5] ==> !NotFound
+#(1 2 3) inject: 0 into: [:a :b | a + b] ==> 6
+#(1 2 3) anySatisfy: [:x | x > 2] ==> true
+#(1 2 3) allSatisfy: [:x | x > 2] ==> false
+| s | s := OrderedCollection new. #(1 2) with: #(3 4) do: [:a :b | s add: a * b]. s ==> an OrderedCollection(3 8)
+#(1 2) with: #(3 4) collect: [:a :b | a + b] ==> #(4 6)
+| s | s := ''. #(1 2 3) do: [:x | s := s , x printString] separatedBy: [s := s , '-']. s ==> '1-2-3'
+| s | s := OrderedCollection new. #(1 2 3) reverseDo: [:x | s add: x]. s ==> an OrderedCollection(3 2 1)
+| s | s := 0. #(5 6) doWithIndex: [:x :i | s := s + (x * i)]. s ==> 17
+| s | s := 0. #(5 6) keysAndValuesDo: [:i :x | s := s + (x * i)]. s ==> 17
+#(1 2 3) max ==> 3
+#(1 2 3 4) count: [:x | x odd] ==> 2
+#(3 1 2) asOrderedCollection ==> an OrderedCollection(3 1 2)
+"OrderedCollection"
+OrderedCollection new ==> an OrderedCollection()
+| c | c := OrderedCollection new. c add: 5 ==> 5
+| c | c := OrderedCollection new. c add: 1; add: 2; addFirst: 0. c ==> an OrderedCollection(0 1 2)
+| c | c := OrderedCollection withAll: #(1 2 3). c removeFirst. c removeLast. c ==> an OrderedCollection(2)
+| c | c := OrderedCollection withAll: #(1 2 3). {c removeFirst. c removeLast} ==> #(1 3)
+OrderedCollection new removeFirst ==> !Error
+OrderedCollection new first ==> !Error
+| c | c := OrderedCollection withAll: #(1 2 3). c remove: 2. c ==> an OrderedCollection(1 3)
+| c | c := OrderedCollection withAll: #(1 2 3). c remove: 9 ==> !NotFound
+| c | c := OrderedCollection withAll: #(1 2 3). c remove: 9 ifAbsent: [#gone] ==> #gone
+| c | c := OrderedCollection withAll: #(1 3). c add: 2 beforeIndex: 2. c ==> an OrderedCollection(1 2 3)
+| c | c := OrderedCollection withAll: #(1 2). c addAll: #(3 4). c ==> an OrderedCollection(1 2 3 4)
+| c | c := OrderedCollection withAll: #(1 2 3 4). c removeAll: #(1 3). c ==> an OrderedCollection(2 4)
+| c | c := OrderedCollection withAll: #(1 2 3 4). c removeAllSuchThat: [:x | x even]. c ==> an OrderedCollection(1 3)
+| c | c := OrderedCollection withAll: #(1 2). c at: 2 put: 9. c ==> an OrderedCollection(1 9)
+| c | c := OrderedCollection withAll: #(1 2). c at: 3 ==> !SubscriptOutOfBounds
+(OrderedCollection withAll: #(1 2 3)) collect: [:x | x + 1] ==> an OrderedCollection(2 3 4)
+(OrderedCollection withAll: #(1 2 3)) select: [:x | x > 1] ==> an OrderedCollection(2 3)
+(OrderedCollection withAll: #(1 2 3)) = (OrderedCollection withAll: #(1 2 3)) ==> true
+(OrderedCollection withAll: #(1 2 3)) reverse ==> an OrderedCollection(3 2 1)
+(OrderedCollection withAll: #(1 2)) , #(3) ==> an OrderedCollection(1 2 3)
+(OrderedCollection withAll: #(3 1 2)) sort ==> an OrderedCollection(1 2 3)
+"Dictionary"
+| d | d := Dictionary new. d at: #a put: 1 ==> 1
+| d | d := Dictionary new. d at: #a put: 1. d at: #a ==> 1
+Dictionary new at: #z ==> !KeyNotFound
+Dictionary new at: #z ifAbsent: [0] ==> 0
+| d | d := Dictionary new. d at: #a put: 1. d ==> a Dictionary(#a->1)
+| d | d := Dictionary new. d at: #a put: 1; at: #b put: 2. d keys asSortedCollection asArray ==> #(#a #b)
+| d | d := Dictionary new. d at: #a put: 1; at: #b put: 2. d values asSortedCollection asArray ==> #(1 2)
+| d | d := Dictionary new. d at: #a put: 1. d includesKey: #a ==> true
+| d | d := Dictionary new. d at: #a put: 1. d includes: 1 ==> true
+| d | d := Dictionary new. d at: #a put: 1. d keyAtValue: 1 ==> #a
+| d | d := Dictionary new. d at: #a put: 1. d keyAtValue: 2 ==> nil
+| d | d := Dictionary new. d add: #a -> 1. d at: #a ==> 1
+| d | d := Dictionary new. d at: #a put: 1. d removeKey: #a. d isEmpty ==> true
+Dictionary new removeKey: #a ==> !KeyNotFound
+| d | d := Dictionary new. d at: #a ifAbsentPut: [5]. d at: #a ==> 5
+| d | d := Dictionary new. d at: #a put: 1; at: #b put: 2. (d inject: 0 into: [:a :b | a + b]) ==> 3
+| d | d := Dictionary new. d at: #a put: 1; at: #b put: 2. (d select: [:v | v > 1]) ==> a Dictionary(#b->2)
+| d | d := Dictionary new. d at: #a put: 1. (d collect: [:v | v + 1]) ==> a Dictionary(#a->2)
+| d | d := Dictionary new. d at: #a put: 1. d associations ==> #(#a->1)
+| d s | d := Dictionary new. d at: #a put: 1. d keysAndValuesDo: [:k :v | s := k -> v]. s ==> #a->1
+| d s | d := Dictionary new. d at: #a put: 1. d associationsDo: [:a | s := a value]. s ==> 1
+| d | d := Dictionary new. d at: 'k' put: 1. d at: 'k' copy ==> 1
+| d | d := Dictionary new. d at: (Point2 x: 1 y: 2) put: 1. d at: (Point2 x: 1 y: 2) ==> 1
+| d | d := Dictionary new. d at: 1 put: #int. d at: 1.0 ==> #int
+| d | d := Dictionary new. d at: #(1 2) put: 1. d at: (Array with: 1 with: 2) ==> 1
+| d e | d := Dictionary new. d at: 1 put: 2. e := d copy. e at: 1 put: 3. d at: 1 ==> 2
+| d e | d := Dictionary new. d at: 1 put: 2. e := Dictionary new. e at: 1 put: 2. d = e ==> true
+"Set, Bag, IdentityDictionary"
+#(1 2 2 3) asSet size ==> 3
+(Set withAll: #(1)) ==> a Set(1)
+(#(1 2 3) asSet collect: [:x | x \\ 2]) size ==> 2
+(#(1 2 3) asSet collect: [:x | x \\ 2]) class ==> Set
+| s | s := Set new. s add: 3 ==> 3
+| s | s := Set new. s add: 1; add: 1. s size ==> 1
+Set new remove: 1 ==> !NotFound
+| s | s := Set new. s add: 'a'; add: 'a' copy. s size ==> 1
+#(1 2 2 3) asBag occurrencesOf: 2 ==> 2
+#(1 2 2 3) asBag size ==> 4
+#(1 2 2 3) asBag asSet size ==> 3
+| d | d := IdentityDictionary new. d at: #a put: 1. d at: #a ==> 1
+"Interval"
+(1 to: 5) ==> (1 to: 5)
+(1 to: 5) asArray ==> #(1 2 3 4 5)
+(1 to: 10 by: 3) asArray ==> #(1 4 7 10)
+(5 to: 1 by: -2) asArray ==> #(5 3 1)
+(1 to: 5) size ==> 5
+(5 to: 1) size ==> 0
+(1 to: 5) collect: [:x | x * x] ==> #(1 4 9 16 25)
+(1 to: 5) select: [:x | x even] ==> #(2 4)
+(1 to: 5) inject: 0 into: [:a :b | a + b] ==> 15
+(1 to: 5) reverse asArray ==> #(5 4 3 2 1)
+(1 to: 5) includes: 3 ==> true
+(1 to: 5) at: 2 ==> 2
+(1 to: 2 by: 1/2) asArray ==> #(1 (3/2) 2)
+(1 to: 3) asOrderedCollection ==> an OrderedCollection(1 2 3)
+"SortedCollection"
+| c | c := SortedCollection new. c add: 3; add: 1; add: 2. c asArray ==> #(1 2 3)
+| c | c := SortedCollection sortBlock: [:a :b | a > b]. c add: 3; add: 1; add: 2. c first ==> 3
+| c | c := #(3 1 2) asSortedCollection. c removeFirst ==> 1
+| c | c := #(3 1 2) asSortedCollection. c at: 1 put: 4 ==> !Error
+"Association"
+(1 -> 2) key ==> 1
+(1 -> 2) value ==> 2
+(1 -> 2) = (1 -> 2) ==> true
+"Changing a collection while using do: on it does not crash"
+| c | c := OrderedCollection withAll: #(1 2 3). c copy do: [:x | c remove: x]. c isEmpty ==> true
+"Conversions"
+#(1 2 3) asOrderedCollection asArray ==> #(1 2 3)
+#($a $b) asString ==> 'ab'
+'ab' asArray ==> #($a $b)
+'ab' asOrderedCollection ==> an OrderedCollection($a $b)
+'cab' asSet size ==> 3
+'cab' asSortedCollection asArray ==> #($a $b $c)
+'cab' asBag size ==> 3
+"ByteArray"
+(ByteArray new: 2) ==> #[0 0]
+#[1 2 3] size ==> 3
+#[1 2 3] at: 2 ==> 2
+| b | b := ByteArray new: 2. b at: 1 put: 255. b ==> #[255 0]
+| b | b := ByteArray new: 2. b at: 1 put: 256 ==> !Error
+#[104 105] asString ==> 'hi'
+'hi' asByteArray ==> #[104 105]

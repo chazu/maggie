@@ -282,10 +282,6 @@ func (vm *VM) registerHttpPrimitives() {
 		// The handler block is retained for the server's lifetime inside the
 		// net/http closure below, which is itself a strong (Go-GC-traced)
 		// reference to the block Value — no pinning needed.
-		block := bv.Block
-		captures := bv.Captures
-		homeSelf := bv.HomeSelf
-		homeMethod := bv.HomeMethod
 
 		srv.mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet {
@@ -323,7 +319,7 @@ func (vm *VM) registerHttpPrimitives() {
 				connVal := v.vmRegisterSSEConnection(conn)
 				reqObj := &HttpRequestObject{request: r}
 				reqVal := v.vmRegisterHttpRequest(reqObj)
-				interp.ExecuteBlockDetached(block, captures, []Value{connVal, reqVal}, homeSelf, homeMethod)
+				interp.ExecuteBlockDetached(bv, []Value{connVal, reqVal})
 			}()
 
 			// SSE event loop — runs on the HTTP handler goroutine.
@@ -367,10 +363,6 @@ func (vm *VM) registerHttpPrimitives() {
 		// The handler block is retained for the server's lifetime inside the
 		// net/http closure below, which is itself a strong (Go-GC-traced)
 		// reference to the block Value — no pinning needed.
-		block := bv.Block
-		captures := bv.Captures
-		homeSelf := bv.HomeSelf
-		homeMethod := bv.HomeMethod
 		srv.mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			if httpMethod != "" && r.Method != httpMethod {
 				http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -393,7 +385,7 @@ func (vm *VM) registerHttpPrimitives() {
 				reqObj := &HttpRequestObject{request: r}
 				reqVal := v.vmRegisterHttpRequest(reqObj)
 				defer v.vmUnregisterHttpRequest(reqVal)
-				result := interp.ExecuteBlockDetached(block, captures, []Value{reqVal}, homeSelf, homeMethod)
+				result := interp.ExecuteBlockDetached(bv, []Value{reqVal})
 				hr = v.extractHTTPResult(result)
 			}()
 

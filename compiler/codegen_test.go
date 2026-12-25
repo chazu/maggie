@@ -902,7 +902,7 @@ func TestCompileExprRunsCellAnalysis(t *testing.T) {
 	hasCellOp := func(bc []byte) bool {
 		for i := 0; i < len(bc); {
 			switch vm.Opcode(bc[i]) {
-			case vm.OpPushCaptured, vm.OpStoreCaptured, vm.OpPushHomeTemp, vm.OpStoreHomeTemp:
+			case vm.OpPushCaptured, vm.OpStoreCaptured:
 				return true
 			}
 			i += 1 + vm.Opcode(bc[i]).Info().OperandBytes

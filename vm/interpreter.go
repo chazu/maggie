@@ -18,12 +18,13 @@ type CallFrame struct {
 	Receiver Value           // the object receiving the message
 	IP       int             // instruction pointer (offset into bytecode)
 	BP       int             // base pointer (start of this frame's temps on stack)
+	serial   uint64          // unique to this activation; 0 when the slot is free
 
 	// For block frames
 	Block      *BlockMethod    // nil for regular methods
 	Captures   []Value         // captured variables for blocks
-	HomeFrame  int             // frame pointer of enclosing method (for home temp access)
-	HomeBP     int             // base pointer of home frame (for OpPushHomeTemp/OpStoreHomeTemp)
+	HomeFrame  int             // index of the enclosing method's frame, -1 if detached
+	HomeSerial uint64          // serial that frame had; see frameAlive
 	HomeSelf   Value           // self from enclosing method (for ivar access in blocks)
 	HomeMethod *CompiledMethod // method containing nested blocks (for cross-interpreter block execution)
 }
@@ -106,6 +107,7 @@ type Interpreter struct {
 	sp     int         // stack pointer (points to next free slot)
 	frames []CallFrame // call stack (value-type pool, no heap alloc per frame)
 	fp     int         // frame pointer (current frame index)
+	serial uint64      // last frame serial handed out; see newSerial
 
 	// Configurable limits (0 means use defaults)
 	MaxStackDepth int // Maximum operand stack depth before overflow
@@ -120,6 +122,7 @@ type Interpreter struct {
 
 	// Exception handling
 	exceptionHandlers *ExceptionHandler // Stack of installed exception handlers
+	handlingOverflow  bool              // a StackOverflow handler is running
 
 	// Well-known selector IDs (cached for fast dispatch)
 	selectorPlus   int
@@ -371,59 +374,54 @@ func (i *Interpreter) checkFrameOverflow() {
 	if i.fp+1 < maxFrames {
 		return // no overflow
 	}
-
-	// Build a useful error message
 	msg := fmt.Sprintf("Stack overflow: frame depth exceeded limit of %d", maxFrames)
-
-	if i.vm != nil && i.vm.StackOverflowClass != nil {
-		// Signal a Maggie-level StackOverflow exception (catchable with on:do:)
-		exObj := &ExceptionObject{
-			ExceptionClass: i.vm.StackOverflowClass,
-			MessageText:    i.vm.registry.NewStringValue(msg),
-			Resumable:      false,
-		}
-		// Capture the (overflowing) call stack for diagnostic value.
-		exObj.CapturedFrames = i.CaptureTrace(MaxCapturedTraceDepth)
-		exVal := i.vm.registry.RegisterExceptionValue(exObj)
-		panic(SignaledException{
-			Exception: exVal,
-			Object:    exObj,
-		})
+	if i.vm == nil || i.vm.StackOverflowClass == nil {
+		panic(msg)
 	}
-
-	// No VM or no StackOverflow class available (e.g. standalone interpreter
-	// in tests): panic with a descriptive string so it doesn't become an
-	// opaque Go index-out-of-range.
-	panic(msg)
+	exVal, ex := i.vm.newException(i.vm.StackOverflowClass, i.vm.registry.NewStringValue(msg))
+	if i.handlingOverflow {
+		// The handler itself ran out of the extra room. Give up on it.
+		panic(SignaledException{Exception: exVal, Object: ex})
+	}
+	// The handler runs on top of the stack that is full, so give it room.
+	i.MaxFrameDepth = maxFrames + overflowHeadroom
+	i.handlingOverflow = true
+	defer func() {
+		i.MaxFrameDepth = maxFrames
+		i.handlingOverflow = false
+	}()
+	i.vm.signalExceptionObject(exVal, ex)
+	panic(SignaledException{Exception: exVal, Object: ex}) // not resumable
 }
 
-// signalMustBeBoolean raises a catchable Error when an inlined conditional
-// jump (OpJumpTrue/OpJumpFalse) pops a non-boolean value — the bytecode
-// analog of the doesNotUnderstand a real ifTrue:/whileTrue:/and: send would
-// raise on a non-boolean receiver.
-func (i *Interpreter) signalMustBeBoolean(cond Value) {
-	className := "an object"
-	if i.vm != nil {
-		if cls := i.vm.ClassFor(cond); cls != nil {
-			className = cls.Name
-		}
-	}
-	msg := fmt.Sprintf("mustBeBoolean: conditional expected true or false, got %s", className)
+// overflowHeadroom is how many frames a StackOverflow handler may use.
+const overflowHeadroom = 1024
 
-	if i.vm != nil && i.vm.ErrorClass != nil {
-		exObj := &ExceptionObject{
-			ExceptionClass: i.vm.ErrorClass,
-			MessageText:    i.vm.registry.NewStringValue(msg),
-			Resumable:      false,
-		}
-		exObj.CapturedFrames = i.CaptureTrace(MaxCapturedTraceDepth)
-		exVal := i.vm.registry.RegisterExceptionValue(exObj)
-		panic(SignaledException{
-			Exception: exVal,
-			Object:    exObj,
-		})
+// signalMustBeBoolean signals an Error when a conditional or loop condition is
+// neither true nor false.
+func (i *Interpreter) signalMustBeBoolean(cond Value) {
+	i.vm.signalException(i.vm.ErrorClass, i.vm.registry.NewStringValue(
+		"mustBeBoolean: conditional expected true or false, got "+i.vm.describeForError(cond)))
+}
+
+// newSerial answers a number no other activation in this process has had.
+// Interpreters take blocks of them from a shared counter.
+func (i *Interpreter) newSerial() uint64 {
+	const block = 1 << 20
+	if i.serial%block == 0 {
+		i.serial = serialBlocks.Add(1) * block
 	}
-	panic(msg)
+	i.serial++
+	return i.serial
+}
+
+var serialBlocks atomic.Uint64
+
+// frameAlive reports whether the frame at index fp is still the activation
+// that had the given serial. It is not once that method has returned, nor in
+// a process other than the one it ran in.
+func (i *Interpreter) frameAlive(fp int, serial uint64) bool {
+	return fp >= 0 && fp <= i.fp && i.frames[fp].serial == serial
 }
 
 func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []Value) {
@@ -456,8 +454,9 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	f.BP = bp
 	f.Block = nil
 	f.Captures = nil
+	f.serial = i.newSerial()
 	f.HomeFrame = 0
-	f.HomeBP = 0
+	f.HomeSerial = 0
 	f.HomeSelf = Nil
 	f.HomeMethod = nil
 
@@ -467,7 +466,8 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	}
 }
 
-func (i *Interpreter) pushBlockFrame(block *BlockMethod, captures []Value, args []Value, homeFrame int, homeBP int, homeSelf Value, homeMethod *CompiledMethod) {
+func (i *Interpreter) pushBlockFrame(bv *BlockValue, args []Value) {
+	block, homeFrame := bv.Block, bv.HomeFrame
 	i.checkFrameOverflow()
 	i.checkKilled()
 
@@ -495,11 +495,12 @@ func (i *Interpreter) pushBlockFrame(block *BlockMethod, captures []Value, args 
 	f.IP = 0
 	f.BP = bp
 	f.Block = block
-	f.Captures = captures
+	f.serial = i.newSerial()
+	f.Captures = bv.Captures
 	f.HomeFrame = homeFrame
-	f.HomeBP = homeBP
-	f.HomeSelf = homeSelf
-	f.HomeMethod = homeMethod // method containing nested blocks
+	f.HomeSerial = bv.HomeSerial
+	f.HomeSelf = bv.HomeSelf
+	f.HomeMethod = bv.HomeMethod // method containing nested blocks
 
 	// Profile block invocation
 	if i.Profiler != nil {
@@ -578,33 +579,35 @@ func (i *Interpreter) Execute(method *CompiledMethod, receiver Value, args []Val
 			i.unwindValue = Nil
 			return result
 		}
-		// NLR targeting a frame below us — should not happen in normal usage.
-		// Convert to panic as safety valve.
-		panic(NonLocalReturn{Value: i.unwindValue, HomeFrame: i.unwindTarget})
+		// A ^ on its way to a method below us: leave i.unwinding set, so that
+		// whoever called us keeps unwinding.
+		return Nil
 	}
 	return result
 }
 
-// ExecuteBlock runs a block with captured variables and arguments.
-func (i *Interpreter) ExecuteBlock(block *BlockMethod, captures []Value, args []Value, homeFrame int, homeSelf Value, homeMethod *CompiledMethod) Value {
-	// Get the home frame's BP for OpPushHomeTemp/OpStoreHomeTemp
-	homeBP := 0
-	if homeFrame >= 0 && homeFrame <= i.fp {
-		homeBP = i.frames[homeFrame].BP
-	}
-	i.pushBlockFrame(block, captures, args, homeFrame, homeBP, homeSelf, homeMethod)
+// ExecuteBlock evaluates a block with exactly the arguments it expects.
+func (i *Interpreter) ExecuteBlock(bv *BlockValue, args []Value) Value {
+	i.pushBlockFrame(bv, args)
 	return i.runFrame()
 }
 
-// ExecuteBlockDetached runs a block in "detached" mode where non-local returns (^)
-// become local returns instead of attempting to return from the home frame.
-// This is used for forked blocks where the home frame is in a different goroutine.
-// When HomeFrame is -1, OpReturnTop treats ^ as a local return.
-func (i *Interpreter) ExecuteBlockDetached(block *BlockMethod, captures []Value, args []Value, homeSelf Value, homeMethod *CompiledMethod) Value {
-	// HomeFrame = -1 signals detached mode
-	// HomeBP = 0 since we can't access the home frame's stack
-	i.pushBlockFrame(block, captures, args, -1, 0, homeSelf, homeMethod)
-	return i.runFrame()
+// ExecuteBlockDetached evaluates a block as the body of a process or handler
+// of its own, where the method it was written in is not running: a ^ in it, or
+// in blocks inside it, ends the body with that value.
+func (i *Interpreter) ExecuteBlockDetached(bv *BlockValue, args []Value) Value {
+	if len(args) != bv.Block.Arity {
+		return i.vm.signalWrongArgumentCount(bv.Block.Arity, len(args))
+	}
+	detached := *bv
+	detached.HomeFrame = -1
+	i.pushBlockFrame(&detached, args)
+	homeFrame := i.fp
+	result := i.runFrame()
+	if v, handled := i.handleNLR(homeFrame, result); handled {
+		return v
+	}
+	return result
 }
 
 // runFrame is the unified interpreter loop for both methods and blocks.
@@ -728,22 +731,10 @@ func (i *Interpreter) runFrame() Value {
 			frame.IP++
 			i.setTemp(int(idx), i.top())
 
-		case OpPushHomeTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			// Access temp from home frame using HomeBP
-			i.push(i.stack[frame.HomeBP+int(idx)])
-
-		case OpStoreHomeTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			// Store into temp in home frame using HomeBP
-			i.stack[frame.HomeBP+int(idx)] = i.top()
-
 		case OpPushIvar:
 			idx := bc[frame.IP]
 			frame.IP++
-			obj := ObjectFromValue(frame.Self())
+			obj := instanceVars(frame.Self())
 			if obj != nil && int(idx) < obj.NumSlots() {
 				i.push(obj.GetSlot(int(idx)))
 			} else {
@@ -753,7 +744,7 @@ func (i *Interpreter) runFrame() Value {
 		case OpStoreIvar:
 			idx := bc[frame.IP]
 			frame.IP++
-			obj := ObjectFromValue(frame.Self())
+			obj := instanceVars(frame.Self())
 			if obj != nil && int(idx) < obj.NumSlots() {
 				obj.SetSlot(int(idx), i.top())
 			}
@@ -1067,7 +1058,7 @@ func (i *Interpreter) runFrame() Value {
 		case OpCaptureIvar:
 			idx := bc[frame.IP]
 			frame.IP++
-			obj := ObjectFromValue(frame.Self())
+			obj := instanceVars(frame.Self())
 			if obj != nil {
 				i.push(obj.GetSlot(int(idx)))
 			} else {
@@ -1270,8 +1261,8 @@ func (i *Interpreter) sendDoesNotUnderstand(receiver Value, selectorID int, args
 
 	dnuMethod := vt.Lookup(dnuSelectorID)
 	if dnuMethod == nil {
-		// doesNotUnderstand: not yet installed — fall back to Nil
-		return Nil
+		return i.vm.signalNotUnderstood(receiver, i.vm.createMessage(
+			i.vm.Symbols.SymbolValue(i.vm.Selectors.Name(selectorID)), args))
 	}
 
 	// Create a Message object with the original selector and arguments.
@@ -1300,7 +1291,7 @@ func (i *Interpreter) sendSuper(selector int, argc int, callingMethod *CompiledM
 
 	// Start lookup from superclass
 	if definingClass == nil || definingClass.Superclass == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
 	// For class methods, use ClassVTable; for instance methods, use VTable
@@ -1310,13 +1301,12 @@ func (i *Interpreter) sendSuper(selector int, argc int, callingMethod *CompiledM
 	} else {
 		vt = definingClass.Superclass.VTable
 	}
-	if vt == nil {
-		return Nil
+	var method Method
+	if vt != nil {
+		method = vt.Lookup(selector)
 	}
-
-	method := vt.Lookup(selector)
 	if method == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
 	if cm, ok := method.(*CompiledMethod); ok {
@@ -1545,62 +1535,39 @@ func (i *Interpreter) createContextForFrame(frameIdx int) *ContextValue {
 // This is a simplified representation; a full implementation would
 // use a proper Block class.
 type BlockValue struct {
-	Block      *BlockMethod
-	Captures   []Value
-	HomeFrame  int             // frame pointer of the method that created this block
-	HomeSelf   Value           // self from the enclosing method context
-	HomeMethod *CompiledMethod // the method containing nested blocks (needed for cross-interpreter execution)
-}
+	Block    *BlockMethod
+	Captures []Value
 
-// NonLocalReturn is used to propagate non-local returns from blocks.
-// When a block executes ^value, it needs to return from the enclosing method,
-// not just from the block itself.
-type NonLocalReturn struct {
-	Value     Value
-	HomeFrame int // target frame to return to
+	// HomeFrame is the frame index of the method activation the block belongs
+	// to, or -1 if there is none. The frame may be gone, and its slot reused,
+	// by the time the block runs: HomeSerial tells (see frameAlive).
+	HomeFrame  int
+	HomeSerial uint64
+	HomeSelf   Value           // self in that method
+	HomeMethod *CompiledMethod // that method
 }
 
 func (i *Interpreter) createBlockValue(block *BlockMethod, captures []Value) Value {
-	// Determine the home frame (the enclosing method's frame)
-	// If we're in a block, propagate its HomeFrame; otherwise use current frame
-	homeFrame := i.fp
-	var homeSelf Value = Nil
-	var homeMethod *CompiledMethod
-	if i.fp >= 0 {
-		frame := &i.frames[i.fp]
-		homeMethod = frame.Method // capture the method (may be nil for block frames)
-		if frame.Block != nil {
-			// We're inside a block. Use HomeSelf which was captured when
-			// this block was created (correct for both same-interpreter
-			// and detached/forked blocks).
-			homeSelf = frame.HomeSelf
-			if frame.HomeFrame >= 0 {
-				homeFrame = frame.HomeFrame
-				// Also get homeMethod from the actual home frame
-				if homeFrame <= i.fp {
-					homeMethod = i.frames[homeFrame].Method
-				}
-			}
-		} else {
-			// We're in a method frame. The receiver is self.
-			homeSelf = frame.Receiver
-		}
-		// If frame has a HomeMethod set (e.g., from ExecuteBlock), use that
-		if frame.HomeMethod != nil {
-			homeMethod = frame.HomeMethod
-		}
+	if i.fp < 0 {
+		return makeBlockValue(&BlockValue{Block: block, Captures: captures, HomeFrame: -1, HomeSelf: Nil})
 	}
-
+	frame := &i.frames[i.fp]
 	bv := &BlockValue{
 		Block:      block,
 		Captures:   captures,
-		HomeFrame:  homeFrame,  // remember the enclosing method's frame
-		HomeSelf:   homeSelf,   // capture self from enclosing method
-		HomeMethod: homeMethod, // capture the method containing nested blocks
+		HomeFrame:  i.fp,
+		HomeSerial: frame.serial,
+		HomeSelf:   frame.Self(),
+		HomeMethod: frame.Method,
 	}
-
-	// The block is a pointer-carrying kindBlock Value traced by Go's GC — no
-	// registry, slot, or generation needed.
+	if frame.Block != nil {
+		bv.HomeMethod = frame.HomeMethod
+		if frame.HomeFrame >= 0 {
+			// A block inside a block has the same home. (Inside a detached
+			// block, home is the detached block itself.)
+			bv.HomeFrame, bv.HomeSerial = frame.HomeFrame, frame.HomeSerial
+		}
+	}
 	return makeBlockValue(bv)
 }
 
@@ -1617,13 +1584,12 @@ func (i *Interpreter) getBlockValue(v Value) *BlockValue {
 // implementations (e.g., Set>>size, class-side new) to be dispatched correctly
 // by the optimized unary opcodes (OpSendSize, OpSendNew, etc.).
 func (i *Interpreter) sendUnaryFallback(rcvr Value, selectorID int) (result Value) {
-	vt := i.vtableFor(rcvr)
-	if vt == nil {
-		return Nil
+	var method Method
+	if vt := i.vtableFor(rcvr); vt != nil {
+		method = vt.Lookup(selectorID)
 	}
-	method := vt.Lookup(selectorID)
 	if method == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selectorID, nil)
 	}
 	if cm, ok := method.(*CompiledMethod); ok {
 		i.pushFrame(cm, rcvr, nil)
@@ -1650,13 +1616,12 @@ func (i *Interpreter) sendUnaryFallback(rcvr Value, selectorID int) (result Valu
 // loaded from .mag files (e.g., String comparison operators) to be dispatched
 // correctly by the optimized binary opcodes (OpSendLT, OpSendGT, etc.).
 func (i *Interpreter) sendBinaryFallback(rcvr, arg Value, selectorID int) (result Value) {
-	vt := i.vtableFor(rcvr)
-	if vt == nil {
-		return Nil
+	var method Method
+	if vt := i.vtableFor(rcvr); vt != nil {
+		method = vt.Lookup(selectorID)
 	}
-	method := vt.Lookup(selectorID)
 	if method == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selectorID, []Value{arg})
 	}
 	// Stack-local buffer avoids heap allocation for the single-arg slice.
 	// pushFrame iterates args individually, so this is safe.
@@ -1886,122 +1851,31 @@ func (i *Interpreter) primitiveNE(a, b Value) Value {
 }
 
 func (i *Interpreter) primitiveAt(rcvr, idx Value) Value {
-	if !idx.IsSmallInt() {
-		return i.vm.SignalPrimitiveError("at:", "index must be an integer")
-	}
-	index := idx.SmallInt()
-
-	// Handle arrays/objects (1-based indexing)
-	if rcvr.IsObject() {
-		obj := ObjectFromValue(rcvr)
-		if obj != nil {
-			if index < 1 || index > int64(obj.NumSlots()) {
-				return i.vm.SignalSubscriptOutOfBounds("at:", index, obj.NumSlots())
-			}
-			return obj.GetSlot(int(index - 1))
-		}
-	}
-
-	// Handle strings (1-based indexing)
-	if IsStringValue(rcvr) {
-		str := i.vm.registry.GetStringContent(rcvr)
-		if index < 1 || index > int64(len(str)) {
-			return i.vm.SignalSubscriptOutOfBounds("at:", index, len(str))
-		}
-		// Return character as small integer (ASCII/Unicode code point)
-		return FromSmallInt(int64(str[index-1]))
-	}
-
-	return i.vm.SignalPrimitiveError("at:", "receiver must be an indexable object")
+	return i.sendBinaryFallback(rcvr, idx, i.selectorAt)
 }
 
 func (i *Interpreter) primitiveAtPut(rcvr, idx, val Value) Value {
-	if !idx.IsSmallInt() {
-		return i.vm.SignalPrimitiveError("at:put:", "index must be an integer")
-	}
-	index := idx.SmallInt()
-
-	// Handle arrays/objects (1-based indexing)
-	if rcvr.IsObject() {
-		obj := ObjectFromValue(rcvr)
-		if obj != nil {
-			if index < 1 || index > int64(obj.NumSlots()) {
-				return i.vm.SignalSubscriptOutOfBounds("at:put:", index, obj.NumSlots())
-			}
-			obj.SetSlot(int(index-1), val)
-		}
-	}
-
-	// Strings are immutable, so at:put: on strings is a no-op
-	return val
+	return i.vm.Send(rcvr, "at:put:", []Value{idx, val})
 }
 
 func (i *Interpreter) primitiveSize(rcvr Value) Value {
-	// Handle arrays: NumSlots is the array length
-	if rcvr.IsObject() {
-		obj := ObjectFromValue(rcvr)
-		if obj != nil {
-			cls := obj.VTablePtr().Class()
-			// Only use NumSlots for Array (and its subclasses).
-			// Other classes (Set, Dictionary, etc.) may define their own
-			// size method that differs from the number of instance variable slots.
-			if cls != nil && (cls == i.vm.ArrayClass || cls.Superclass == i.vm.ArrayClass) {
-				return FromSmallInt(int64(obj.NumSlots()))
-			}
-			// Fall back to VTable dispatch for all other object types
-			return i.sendUnaryFallback(rcvr, i.selectorSize)
-		}
-	}
-
-	// Handle strings
-	if IsStringValue(rcvr) {
-		str := i.vm.registry.GetStringContent(rcvr)
-		return FromSmallInt(int64(len(str)))
-	}
-
-	// Fall back to VTable dispatch for other types
 	return i.sendUnaryFallback(rcvr, i.selectorSize)
 }
 
 func (i *Interpreter) primitiveValue(rcvr Value) Value {
-	// Execute block with no arguments
-	if bv := i.getBlockValue(rcvr); bv != nil {
-		return i.ExecuteBlock(bv.Block, bv.Captures, nil, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}
-	return Nil
+	return i.vm.valueOf(rcvr, nil)
 }
 
 func (i *Interpreter) primitiveValue1(rcvr Value, arg Value) Value {
-	bv := i.getBlockValue(rcvr)
-	if bv != nil {
-		return i.ExecuteBlock(bv.Block, bv.Captures, []Value{arg}, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}
-	return Nil
+	return i.vm.valueOf(rcvr, []Value{arg})
 }
 
 func (i *Interpreter) primitiveValue2(rcvr, arg1, arg2 Value) Value {
-	if bv := i.getBlockValue(rcvr); bv != nil {
-		return i.ExecuteBlock(bv.Block, bv.Captures, []Value{arg1, arg2}, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}
-	return Nil
+	return i.vm.valueOf(rcvr, []Value{arg1, arg2})
 }
 
 func (i *Interpreter) primitiveNew(rcvr Value) Value {
-	// Try VTable dispatch first — many classes (Set, Dictionary, etc.)
-	// define custom new that initializes instance variables.
-	result := i.sendUnaryFallback(rcvr, i.selectorNew)
-	if result != Nil {
-		return result
-	}
-	// Fallback: create a basic instance (for classes without custom new)
-	if rcvr.IsObject() {
-		cls := i.vm.classFromValue(rcvr)
-		if cls != nil {
-			obj := cls.NewInstance()
-			return obj.ToValue()
-		}
-	}
-	return Nil
+	return i.sendUnaryFallback(rcvr, i.selectorNew)
 }
 
 func (i *Interpreter) primitiveClass(rcvr Value) Value {

@@ -141,30 +141,22 @@ func (vm *VM) registerFuturePrimitives() {
 // remote typed exception or raising a catchable Error for plain remote
 // errors (failure doctrine: await signals, it never answers nil-for-error).
 func (vm *VM) futureResolvedValue(f *FutureObject) Value {
+	// Copy, then signal without the lock: a handler may use the Future.
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.exceptionValue != Nil && f.exceptionValue.IsException() {
-		// Re-signal the typed exception from the remote node
-		if exObj := vm.registry.GetExceptionFromValue(f.exceptionValue); exObj != nil {
-			vm.signalExceptionObject(f.exceptionValue, exObj)
-			return Nil // unreachable — signalExceptionObject always panics
-		}
+	exVal, errText, result := f.exceptionValue, f.err, f.result
+	f.mu.Unlock()
+	if exObj := vm.registry.GetExceptionFromValue(exVal); exObj != nil {
+		return vm.signalExceptionObject(exVal, exObj)
 	}
-	if f.err != "" {
-		return vm.signalRemoteError(f.err)
+	if errText != "" {
+		return vm.signalRemoteError(errText)
 	}
-	return f.result
+	return result
 }
 
 // signalRemoteError raises a catchable Error carrying the remote failure
 // message (the side-channel `error` accessor remains for non-blocking
 // inspection, but await never smuggles errors through nil).
 func (vm *VM) signalRemoteError(msg string) Value {
-	exObj := &ExceptionObject{
-		ExceptionClass: vm.ErrorClass,
-		MessageText:    vm.registry.NewStringValue(msg),
-		Resumable:      false,
-	}
-	exVal := vm.registry.RegisterExceptionValue(exObj)
-	return vm.signalExceptionObject(exVal, exObj)
+	return vm.signalException(vm.ErrorClass, vm.registry.NewStringValue(msg))
 }

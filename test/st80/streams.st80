@@ -1,0 +1,39 @@
+"ReadStream"
+(ReadStream on: #(1 2 3)) next ==> 1
+| s | s := ReadStream on: #(1 2 3). s next. s next. s next. s atEnd ==> true
+| s | s := ReadStream on: #(1 2 3). s next; next; next; next ==> nil
+| s | s := ReadStream on: #(1 2 3). s next. s upToEnd ==> #(2 3)
+| s | s := ReadStream on: 'hello world'. s upTo: $  ==> 'hello'
+| s | s := ReadStream on: 'hello world'. s upTo: $ . s upToEnd ==> 'world'
+| s | s := ReadStream on: 'hello'. s next: 3 ==> 'hel'
+| s | s := ReadStream on: 'hello'. s peek ==> $h
+| s | s := ReadStream on: 'hello'. s peek. s next ==> $h
+| s | s := ReadStream on: 'hello'. s peekFor: $h ==> true
+| s | s := ReadStream on: 'hello'. s peekFor: $x ==> false
+| s | s := ReadStream on: 'hello'. s skip: 2. s next ==> $l
+| s | s := ReadStream on: 'a  b'. s next. s skipSeparators. s next ==> $b
+| s | s := ReadStream on: 'hello'. s next: 2. s position ==> 2
+| s | s := ReadStream on: 'hello'. s next: 2. s reset. s next ==> $h
+| s | s := ReadStream on: 'hello'. s position: 4. s next ==> $o
+| s n | n := 0. s := ReadStream on: #(1 2 3). s do: [:x | n := n + x]. n ==> 6
+'hello' readStream next ==> $h
+| s | s := ReadStream on: 'one
+two'. s nextLine. s nextLine ==> 'two'
+"WriteStream"
+| s | s := WriteStream on: String new. s nextPutAll: 'ab'; nextPut: $c. s contents ==> 'abc'
+| s | s := WriteStream on: (Array new: 0). s nextPut: 1; nextPut: 2. s contents ==> #(1 2)
+| s | s := WriteStream on: String new. s print: 3; space; print: 'x'; tab; nl. s contents size ==> 7
+| s | s := WriteStream on: String new. s << 'a' << 3. s contents ==> 'a3'
+| s | s := WriteStream on: String new. s nextPutAll: 'abc'. s contents size ==> 3
+| s | s := WriteStream on: String new. s nextPut: 'abc' ==> !Error
+String streamContents: [:s | s nextPutAll: 'x'; print: 5] ==> 'x5'
+String streamContents: [:s | #(1 2 3) do: [:x | s print: x] separatedBy: [s nextPutAll: ', ']] ==> '1, 2, 3'
+Array streamContents: [:s | s nextPut: 1; nextPut: 2] ==> #(1 2)
+"ReadWriteStream"
+| s | s := ReadWriteStream on: String new. s nextPutAll: 'hello'. s reset. s next: 2 ==> 'he'
+"printOn:"
+| s | s := WriteStream on: String new. (Point2 x: 1 y: 2) printOn: s. s contents ==> '1@2'
+| s | s := WriteStream on: String new. #(1 2) printOn: s. s contents ==> '#(1 2)'
+| s | s := WriteStream on: String new. 3 printOn: s. s contents ==> '3'
+| s | s := WriteStream on: String new. 'a' displayOn: s. s contents ==> 'a'
+| s | s := WriteStream on: String new. Object printOn: s. s contents ==> 'Object'

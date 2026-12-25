@@ -118,7 +118,7 @@ func stackUse(op Opcode, operands []byte) (pops, pushes int) {
 		return 1, 0
 	case OpDUP:
 		return 1, 2
-	case OpStoreTemp, OpStoreIvar, OpStoreGlobal, OpStoreCaptured, OpStoreHomeTemp, OpStoreClassVar,
+	case OpStoreTemp, OpStoreIvar, OpStoreGlobal, OpStoreCaptured, OpStoreClassVar,
 		OpMakeCell, OpCellGet, OpSendSize, OpSendValue, OpSendNew, OpSendClass:
 		return 1, 1
 	case OpCellSet, OpSendValue1:

@@ -1,0 +1,61 @@
+[1/0] on: ZeroDivide do: [:e | 'caught'] ==> 'caught'
+[1/0] on: ZeroDivide do: ['no arg needed'] ==> 'no arg needed'
+[1/0] on: Error do: [:e | e class] ==> ZeroDivide
+[Error signal: 'x'] on: Error do: [:e | e messageText] ==> 'x'
+[Error new signal: 'x'] on: Error do: [:e | e messageText] ==> 'x'
+[Error new messageText: 'x'; signal] on: Error do: [:e | e messageText] ==> 'x'
+[Error signal] on: Error do: [:e | e messageText] ==> nil
+[Error signal: 'x'] on: Error do: [:e | e description] ==> 'Error: x'
+[Error signal: 'x'. 1] on: ZeroDivide do: [:e | 2] ==> !Error
+[self error: 'bad'] on: Error do: [:e | e messageText] ==> 'bad'
+Error new class ==> Error
+Error new messageText ==> nil
+[#(1 2) at: 5] on: SubscriptOutOfBounds do: [:e | #oob] ==> #oob
+"Exception sets"
+[1/0] on: ZeroDivide, MessageNotUnderstood do: [:e | 1] ==> 1
+[nil foo] on: ZeroDivide, MessageNotUnderstood do: [:e | 2] ==> 2
+[Warning signal] on: ZeroDivide, MessageNotUnderstood, Warning do: [:e | 3] ==> 3
+"Leaving the handler"
+[1/0. 5] on: ZeroDivide do: [:e | e return: 7] ==> 7
+[1/0. 5] on: ZeroDivide do: [:e | e return: 7. 9] ==> 7
+[1/0. 5] on: ZeroDivide do: [:e | e return. 9] ==> nil
+| n | n := 0. [n := n + 1. n < 3 ifTrue: [Error signal]. n] on: Error do: [:e | e retry] ==> 3
+[1/0] on: ZeroDivide do: [:e | e retryUsing: ['other']] ==> 'other'
+"resume: goes on from the point of the signal"
+[(Warning signal: 'w') + 1] on: Warning do: [:e | e resume: 5] ==> 6
+| log | log := OrderedCollection new. [log add: 1. Warning signal. log add: 2] on: Warning do: [:e | e resume]. log ==> an OrderedCollection(1 2)
+[(3 zork) + 1] on: MessageNotUnderstood do: [:e | e resume: 9] ==> 10
+[(Notification signal: 'n') isNil] value ==> true
+[Error signal. 5] on: Error do: [:e | e resume: 5] ==> !IllegalResumeAttempt
+Error new isResumable ==> false
+Warning new isResumable ==> true
+"Handlers run before the stack unwinds"
+| log | log := OrderedCollection new. [[Error signal] ensure: [log add: #ensure]] on: Error do: [:e | log add: #handler]. log ==> an OrderedCollection(#handler #ensure)
+"Nesting"
+[[1/0] on: MessageNotUnderstood do: [:e | 1]] on: ZeroDivide do: [:e | 2] ==> 2
+[[1/0] on: ZeroDivide do: [:e | e signal]] on: ZeroDivide do: [:e | 2] ==> 2
+[[1/0] on: ZeroDivide do: [:e | e pass]] on: ZeroDivide do: [:e | 3] ==> 3
+[[1/0] on: ZeroDivide do: [:e | e outer. 5]] on: ZeroDivide do: [:e | e return: 3] ==> 3
+[([Warning signal. 1] on: Warning do: [:e | (e outer) + 1])] on: Warning do: [:e | e resume: 4] ==> 5
+[[1/0] on: ZeroDivide do: [:e | nil foo]] on: MessageNotUnderstood do: [:e | 4] ==> 4
+[[1/0] on: ZeroDivide do: [:e | 1/0]] on: ZeroDivide do: [:e | 5] ==> 5
+[[Error signal: 'a'] on: Error do: [:e | Error signal: 'b']] on: Error do: [:e | e messageText] ==> 'b'
+[[Error signal: 'a'] on: Error do: [:e | e resignalAs: Warning new]] on: Warning do: [:e | #w] ==> #w
+"ensure: and ifCurtailed:"
+[3] ensure: [4] ==> 3
+| a | a := 1. [a := 2] ensure: [a := a + 10]. a ==> 12
+| a | a := 0. [[1/0] ensure: [a := 1]] on: ZeroDivide do: [:e | 0]. a ==> 1
+| a | a := 0. [[1/0] ifCurtailed: [a := 1]] on: ZeroDivide do: [:e | 0]. a ==> 1
+| a | a := 0. [3] ifCurtailed: [a := 1]. a ==> 0
+"An ensure: block that has run does not run again"
+| n | n := 0. [[Error signal] ensure: [n := n + 1]] on: Error do: [:e | 0]. n ==> 1
+"Exceptions carry their own state"
+[(Account owner: 'a') withdraw: 5] on: InsufficientFunds do: [:e | e amount] ==> 5
+[(Account owner: 'a') withdraw: 5] on: Error do: [:e | e messageText] ==> 'short'
+[(Account owner: 'a') withdraw: 5] on: Error do: [:e | e class] ==> InsufficientFunds
+InsufficientFunds new amount: 3; amount ==> 3
+"Selecting"
+[1/0] on: ZeroDivide do: [:e | e selector] ==> #/
+[Error signal: 'x'] on: Error do: [:e | e signalerContext class] ==> Context
+"Runaway recursion is an ordinary error"
+| b | b := nil. b := [:x | (b value: x) + 1]. [b value: 1] on: StackOverflow do: [:e | #deep] ==> #deep

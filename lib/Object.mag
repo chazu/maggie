@@ -198,12 +198,12 @@ Object subclass: nil
   the unrecognized selector.
 
   ```test
-  ([3 frobnicate] on: MessageNotUnderstood do: [:e | e messageText]) >>> 'Message not understood: frobnicate'
+  ([3 frobnicate] on: MessageNotUnderstood do: [:e | e messageText]) >>> '3 does not understand #frobnicate'
   ```
 
   ```example
   "Typically not called directly -- triggered by the VM"
-  3 frobnicate   "=> MessageNotUnderstood: Message not understood: frobnicate"
+  3 frobnicate   "=> MessageNotUnderstood: 3 does not understand #frobnicate"
   ```
   """
   method: doesNotUnderstand: aMessage <Message> [ <primitive> ]

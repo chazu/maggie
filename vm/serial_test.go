@@ -714,7 +714,6 @@ func TestSerial_Exception_Error(t *testing.T) {
 	exObj := &ExceptionObject{
 		ExceptionClass: v.ErrorClass,
 		MessageText:    v.registry.NewStringValue("something went wrong"),
-		Resumable:      false,
 	}
 	exVal := v.registry.RegisterExceptionValue(exObj)
 
