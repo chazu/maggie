@@ -291,13 +291,14 @@ func instrSize(bc []byte, offset int) int {
 }
 
 // isPurePush returns true if the opcode is a push with no side effects
-// (safe to eliminate if immediately followed by Pop).
+// (safe to eliminate if immediately followed by Pop). OpPushGlobal is not one:
+// reading a restricted global signals, so dropping the read hides the error.
 func isPurePush(op vm.Opcode) bool {
 	switch op {
 	case vm.OpPushNil, vm.OpPushTrue, vm.OpPushFalse, vm.OpPushSelf,
 		vm.OpPushInt8, vm.OpPushInt32, vm.OpPushFloat, vm.OpPushLiteral,
 		vm.OpPushTemp, vm.OpPushIvar, vm.OpPushCaptured, vm.OpPushHomeTemp,
-		vm.OpPushGlobal, vm.OpPushClassVar, vm.OpDUP:
+		vm.OpPushClassVar, vm.OpDUP:
 		return true
 	}
 	return false

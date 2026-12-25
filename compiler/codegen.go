@@ -278,8 +278,20 @@ func (c *Compiler) CompileMethod(method *MethodDef) *vm.CompiledMethod {
 
 	// Peephole optimize bytecode (constant folding, push-pop elimination, dead code)
 	result.Bytecode, result.SourceMap = Peephole(result.Bytecode, result.SourceMap)
+	c.verifyStack(result.Bytecode, method.Selector)
 
 	return result
+}
+
+// verifyStack reports a compiler bug as a compile error instead of emitting
+// code that leaks or underflows the operand stack.
+func (c *Compiler) verifyStack(bytecode []byte, where string) {
+	if len(c.errors) > 0 {
+		return // already failing; the bytecode may be incomplete
+	}
+	if err := vm.VerifyStack(bytecode); err != nil {
+		c.errorf("internal compiler error in %s: %v", where, err)
+	}
 }
 
 // CompileExpression compiles an expression for REPL/eval. It delegates to
@@ -641,9 +653,8 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 				// First assignment: create the cell
 				c.compileExpr(assign.Value)
 				c.frame.builder.Emit(vm.OpMakeCell)
-				c.frame.builder.EmitByte(vm.OpStoreTemp, byte(localIdx))
-				c.frame.builder.EmitByte(vm.OpPushTemp, byte(localIdx))
-				c.frame.builder.Emit(vm.OpCellGet) // Leave the VALUE on stack
+				c.frame.builder.EmitByte(vm.OpStoreTemp, byte(localIdx)) // Leaves the cell on stack
+				c.frame.builder.Emit(vm.OpCellGet)                       // Replace it with the value
 				c.frame.cellInitialized[name] = true
 			} else {
 				// Subsequent assignment: store into existing cell
@@ -665,14 +676,16 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 		}
 	}
 
-	// Compile value (for non-cell variables)
+	// Compile value (for non-cell variables). The OpStore* opcodes peek: they
+	// leave the stored value on the stack, which is the expression's value.
+	// Never follow one with a push: the extra slot is not popped until the
+	// method returns, so a loop would leak one per iteration.
 	c.compileExpr(assign.Value)
 
 	// Check if it's a temp
 	if idx, ok := c.frame.temps[name]; ok {
 		c.checkSlotIndex(idx, "temp", name)
 		c.frame.builder.EmitByte(vm.OpStoreTemp, byte(idx))
-		c.frame.builder.EmitByte(vm.OpPushTemp, byte(idx)) // Leave value on stack
 		return
 	}
 
@@ -680,7 +693,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 	if idx, ok := c.frame.args[name]; ok {
 		c.checkSlotIndex(idx, "argument", name)
 		c.frame.builder.EmitByte(vm.OpStoreTemp, byte(idx))
-		c.frame.builder.EmitByte(vm.OpPushTemp, byte(idx))
 		return
 	}
 
@@ -689,7 +701,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 		if idx, ok := c.frame.capturedVars[name]; ok {
 			c.checkSlotIndex(idx, "captured variable", name)
 			c.frame.builder.EmitByte(vm.OpStoreCaptured, byte(idx))
-			c.frame.builder.EmitByte(vm.OpPushCaptured, byte(idx)) // Leave value on stack
 			return
 		}
 	}
@@ -699,7 +710,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 		if idx, ok := c.frame.outerTemps[name]; ok {
 			c.checkSlotIndex(idx, "outer temp", name)
 			c.frame.builder.EmitByte(vm.OpStoreHomeTemp, byte(idx))
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx)) // Leave value on stack
 			return
 		}
 		// Note: we don't allow assigning to outer args, treat as global
@@ -710,7 +720,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 	if idx, ok := c.instVars[name]; ok {
 		c.checkSlotIndex(idx, "instance variable", name)
 		c.frame.builder.EmitByte(vm.OpStoreIvar, byte(idx))
-		c.frame.builder.EmitByte(vm.OpPushIvar, byte(idx)) // Leave value on stack
 		return
 	}
 
@@ -718,7 +727,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 	resolved := c.resolveGlobalName(name)
 	idx := c.addLiteral(c.symbols.SymbolValue(resolved))
 	c.frame.builder.EmitUint16(vm.OpStoreGlobal, uint16(idx))
-	c.frame.builder.EmitUint16(vm.OpPushGlobal, uint16(idx))
 }
 
 // ---------------------------------------------------------------------------
@@ -1003,14 +1011,17 @@ func (c *Compiler) compileBlock(block *Block) {
 	}
 	c.frame.builder.Emit(vm.OpBlockReturn)
 
+	bytecode, sourceMap := Peephole(c.frame.builder.Bytes(), c.frame.sourceMap)
+	c.verifyStack(bytecode, "block")
+
 	// Create BlockMethod with its own literals
 	blockMethod := &vm.BlockMethod{
 		Arity:       c.frame.numArgs,
 		NumTemps:    c.frame.numTemps,
 		NumCaptures: numCaptures,
-		Bytecode:    c.frame.builder.Bytes(),
+		Bytecode:    bytecode,
 		Literals:    c.frame.literals,
-		SourceMap:   c.frame.sourceMap,
+		SourceMap:   sourceMap,
 	}
 
 	// Pop back to outer frame
