@@ -105,3 +105,8 @@ Two processes on one machine with 4 cores:
 | a value through a channel without capacity | 0.16 ms |
 | one of many `send:` | 2 µs |
 
+The soak of `TestNodeChaos` ran for 20 minutes: eight processes computed, asked,
+watched and used channels on nodes of which 3765 were killed. Of their 1.6 million
+operations, 1.52 million gave the right answer, 0.11 million an error that said the
+node was lost, and none a wrong answer. Memory stayed at 40 MB, and at 33 MB in a
+node that served a new client every two seconds meanwhile.
