@@ -52,23 +52,8 @@ func TestPrimIdenticalExists(t *testing.T) {
 }
 
 // TestMarkerNoCollision tests that the marker bytes for different value types
-// don't collide with each other. Previous bug: grpcStreamMarker (8 << 24)
-// collided with exceptionMarker (8 << 24), causing streams to be misidentified.
+// don't collide with each other.
 func TestMarkerNoCollision(t *testing.T) {
-	// Verify all markers are unique
-	markers := map[string]uint32{
-		"grpcClient": grpcClientMarker,
-		"grpcStream": grpcStreamMarker,
-	}
-
-	seen := make(map[uint32]string)
-	for name, marker := range markers {
-		if existing, found := seen[marker]; found {
-			t.Errorf("Marker collision: %s and %s both use %#x", name, existing, marker)
-		}
-		seen[marker] = name
-	}
-
 	// Verify detection functions work correctly
 	vm := NewVM()
 
@@ -82,9 +67,6 @@ func TestMarkerNoCollision(t *testing.T) {
 	}
 	if isResultValue(ch) {
 		t.Error("Channel should not be identified as result")
-	}
-	if isExtensionValue(ch, GrpcStreamMarker) {
-		t.Error("Channel should not be identified as grpc stream")
 	}
 }
 

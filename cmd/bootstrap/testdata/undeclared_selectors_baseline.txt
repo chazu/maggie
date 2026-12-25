@@ -60,49 +60,9 @@ Channel>>primReceive
 Channel>>primSend:
 Channel>>primTryReceive
 Channel>>primTrySend:
-ConstraintStore class>>new
-ConstraintStore>>primAsk:
-ConstraintStore>>primIsConsistent
-ConstraintStore>>primPrintString
-ConstraintStore>>primTell:
-ConstraintStore>>primTryAsk:
-ConstraintStore>>primValue
-ConstraintStore>>primWatch:do:
-CueContext class>>new
-CueContext>>primCompileString:
-CueContext>>primInject:into:
-CueContext>>primLoadDir:
-CueContext>>primLoadFile:
-CueContext>>primValidate:against:
-CueValue>>primError
-CueValue>>primExists
-CueValue>>primFields
-CueValue>>primFillPath:with:
-CueValue>>primIsConcrete
-CueValue>>primKind
-CueValue>>primLookup:
-CueValue>>primMatchesObject:
-CueValue>>primPrintString
-CueValue>>primSubsumedBy:
-CueValue>>primSubsumes:
-CueValue>>primToJSON
-CueValue>>primToMaggie
-CueValue>>primUnify:
-CueValue>>primValidate
 DateTime class>>fromEpoch:
 DateTime class>>now
 DateTime class>>parse:format:
-DuckAppender>>appendRow:
-DuckAppender>>close
-DuckAppender>>flush
-DuckAppender>>isClosed
-DuckDatabase class>>new
-DuckDatabase class>>open:
-DuckDatabase>>appender:
-DuckDatabase>>close
-DuckDatabase>>execute:
-DuckDatabase>>isClosed
-DuckDatabase>>query:
 ExternalProcess class>>command:
 ExternalProcess class>>command:args:
 ExternalProcess class>>run:args:
@@ -226,7 +186,6 @@ Object>>instVarSize
 Object>>isFailure
 Object>>isForwarded
 Object>>isSuccess
-Object>>primAsCueValue
 Object>>primClass
 Object>>primError:
 Object>>primIdentical:
@@ -288,45 +247,6 @@ SocketConnection>>primReceiveLine
 SocketConnection>>primReceiveMax:
 SocketConnection>>primSend:
 SocketConnection>>primSendLine:
-SqliteDatabase class>>primOpen:
-SqliteDatabase class>>primOpenMemory
-SqliteDatabase>>primBeginTransaction
-SqliteDatabase>>primClose
-SqliteDatabase>>primCommitTransaction
-SqliteDatabase>>primEnableWAL
-SqliteDatabase>>primExecute:
-SqliteDatabase>>primExecuteWith:params:
-SqliteDatabase>>primIsClosed
-SqliteDatabase>>primLastInsertId
-SqliteDatabase>>primMigrate:version:
-SqliteDatabase>>primMigrationVersion
-SqliteDatabase>>primPath
-SqliteDatabase>>primPragma:
-SqliteDatabase>>primPragmaSet:value:
-SqliteDatabase>>primPrepare:
-SqliteDatabase>>primQuery:
-SqliteDatabase>>primQueryAll:
-SqliteDatabase>>primQueryAllWith:params:
-SqliteDatabase>>primQueryRow:
-SqliteDatabase>>primQueryRowWith:params:
-SqliteDatabase>>primQueryWith:params:
-SqliteDatabase>>primRollbackTransaction
-SqliteDatabase>>primTableExists:
-SqliteDatabase>>primTables
-SqliteDatabase>>primVersion
-SqliteRows>>primAsDict
-SqliteRows>>primClose
-SqliteRows>>primColumnAt:
-SqliteRows>>primColumnCount
-SqliteRows>>primColumnNamed:
-SqliteRows>>primColumns
-SqliteRows>>primNext
-SqliteStatement>>primClose
-SqliteStatement>>primExecute
-SqliteStatement>>primExecuteWith:
-SqliteStatement>>primQuery
-SqliteStatement>>primQueryWith:
-SqliteStatement>>primSql
 String class>>primLf
 String>>asHex
 String>>fromHex
@@ -363,20 +283,6 @@ Toml class>>decodeFile:
 Toml class>>encode:
 True>>&
 True>>|
-TupleSpace class>>new
-TupleSpace>>primIn:
-TupleSpace>>primInAll:
-TupleSpace>>primInAny:
-TupleSpace>>primIsEmpty
-TupleSpace>>primOut:
-TupleSpace>>primOut:withContext:
-TupleSpace>>primOutAffine:ttl:
-TupleSpace>>primOutPersistent:
-TupleSpace>>primPrintString
-TupleSpace>>primRead:
-TupleSpace>>primSize
-TupleSpace>>primTryIn:
-TupleSpace>>primTryRead:
 UndefinedObject>>ifNil:
 UndefinedObject>>ifNil:ifNotNil:
 UndefinedObject>>ifNotNil:

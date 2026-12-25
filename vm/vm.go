@@ -163,7 +163,6 @@ type VM struct {
 	FutureClass         *Class
 	NodeClass           *Class
 	RemoteProcessClass  *Class
-	ClusterMemberClass  *Class
 
 	RemoteChannelClass *Class
 
@@ -231,10 +230,6 @@ type VM struct {
 	// awaiting a reply. Keyed by the correlation id carried in the envelope's
 	// ReplyAddress; resolved by the inbound __reply__ handler.
 	pendingReplies *pendingReplyRegistry
-
-	// clusterCore is the membership handle the Cluster/ClusterMember primitives
-	// delegate to (set by the wiring layer; nil = no cluster configured).
-	clusterCore ClusterCore
 
 	// dependents maps objects to their dependent lists for the ST-80
 	// change/update notification protocol. Uses Value identity (==) as key.
@@ -479,7 +474,6 @@ func (vm *VM) bootstrap() {
 	vm.SuccessClass = vm.createClass("Success", vm.ResultClass)
 	vm.FailureClass = vm.createClass("Failure", vm.ResultClass)
 
-	// GrpcClient/GrpcStream classes are created by the gRPC contrib plugin.
 
 	// Phase 5e: Create Context class for thisContext
 	vm.ContextClass = vm.createClass("Context", vm.ObjectClass)
@@ -518,7 +512,6 @@ func (vm *VM) bootstrap() {
 	vm.registerNodePrimitives()
 	vm.registerRemoteProcessPrimitives()
 	vm.registerSpawnPrimitives()
-	vm.registerClusterPrimitives()
 	vm.registerRemoteChannelPrimitives()
 	vm.registerMutexPrimitives()
 	vm.registerWaitGroupPrimitives()
@@ -545,7 +538,6 @@ func (vm *VM) bootstrap() {
 	vm.registerExecPrimitives()
 	vm.registerUnixSocketPrimitives()
 	vm.registerJSONPrimitives()
-	// CUE, TupleSpace, ConstraintStore are registered via contrib plugins
 	initContribPlugins(vm)
 	vm.registerProquintPrimitives()
 	vm.registerCryptoPrimitives()
@@ -631,7 +623,6 @@ func (vm *VM) registerSymbolDispatch() {
 	// are constructed by-id in monitor/link/distribution paths); the rest are
 	// pointer-carrying heap kinds resolved via classForHeap.
 
-	// gRPC symbol dispatch is registered by the gRPC contrib plugin.
 
 	// WeakReference is a pointer-carrying kindWeakRef Value resolved via classForHeap.
 

@@ -1,4 +1,4 @@
-.PHONY: all bootstrap mag install clean test test-ide test-all proto serve
+.PHONY: all bootstrap mag install clean test proto serve
 
 # Default target builds everything
 all: mag
@@ -11,7 +11,7 @@ bootstrap:
 mag: bootstrap
 	cp maggie.image cmd/mag/
 	go build -o mag ./cmd/mag/
-	codesign -s - mag
+	@if command -v codesign >/dev/null; then codesign -s - mag; fi
 
 # Install the mag binary into GOBIN (or GOPATH/bin)
 install: mag
@@ -26,18 +26,12 @@ serve: mag
 	./mag --serve --port 4567
 
 # Push docs to pgs.sh
-deploy-docs:
+deploy-docs: mag
+	./mag doc --output site
 	rsync -rv site/ pgs.sh:/maggie/
 # Run Go unit tests
 test:
 	go test ./...
-
-# Run headless IDE integration tests (requires yutani binary in PATH)
-test-ide: mag
-	bash test/ide/run_all.sh
-
-# Run all tests (Go unit + IDE integration)
-test-all: test test-ide
 
 # Clean build artifacts
 clean:

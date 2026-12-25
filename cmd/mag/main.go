@@ -28,11 +28,6 @@ import (
 	"github.com/chazu/maggie/pipeline"
 	"github.com/chazu/maggie/server"
 	"github.com/chazu/maggie/vm"
-	_ "github.com/chazu/maggie/vm/contrib/cue"
-	_ "github.com/chazu/maggie/vm/contrib/duckdb"
-	_ "github.com/chazu/maggie/vm/contrib/ganso"
-	_ "github.com/chazu/maggie/vm/contrib/grpc"
-	_ "github.com/chazu/maggie/vm/contrib/sqlite"
 	"github.com/chazu/maggie/vm/dist"
 )
 
@@ -74,8 +69,6 @@ func reorderArgs(args []string) []string {
 		"-save-image": true, "--save-image": true,
 		"-image": true, "--image": true,
 		"-port": true, "--port": true,
-		"-yutani-addr": true, "--yutani-addr": true,
-		"-ide-tool": true, "--ide-tool": true,
 		"-profile-rate": true, "--profile-rate": true,
 		"-profile-output": true, "--profile-output": true,
 	}
@@ -118,9 +111,6 @@ func run() (exitCode int) {
 	interactive := flag.Bool("i", false, "Start interactive REPL")
 	mainEntry := flag.String("m", "", "Main entry point (e.g., 'Main.run' or just 'main')")
 	noRC := flag.Bool("no-rc", false, "Skip loading ~/.maggierc")
-	yutaniMode := flag.Bool("yutani", false, "Start Yutani IDE mode")
-	yutaniAddr := flag.String("yutani-addr", "localhost:7755", "Yutani server address")
-	yutaniTool := flag.String("ide-tool", "launcher", "IDE tool to start: launcher, inspector, repl")
 	saveImagePath := flag.String("save-image", "", "Save VM state to image file after loading sources")
 	customImagePath := flag.String("image", "", "Load custom image instead of embedded default")
 	serveMode := flag.Bool("serve", false, "Start language server (gRPC + Connect HTTP/JSON)")
@@ -156,9 +146,6 @@ func run() (exitCode int) {
 		fmt.Fprintf(os.Stderr, "  %s -i                 # Start REPL\n", p)
 		fmt.Fprintf(os.Stderr, "  %s ./src -m main      # Load src/, run 'main' method\n", p)
 		fmt.Fprintf(os.Stderr, "  %s ./... -m App.start # Load recursively, run App.start\n", p)
-		fmt.Fprintf(os.Stderr, "  %s --yutani           # Start Yutani IDE launcher (connects to localhost:7755)\n", p)
-		fmt.Fprintf(os.Stderr, "  %s --yutani --ide-tool inspector  # Start Inspector directly\n", p)
-		fmt.Fprintf(os.Stderr, "  %s --yutani --yutani-addr host:port  # Connect to specific server\n", p)
 		fmt.Fprintf(os.Stderr, "\nImages:\n")
 		fmt.Fprintf(os.Stderr, "  %s ./src/... --save-image app.image  # Compile sources, save image\n", p)
 		fmt.Fprintf(os.Stderr, "  %s --image app.image -m Main.start   # Run from custom image\n", p)
@@ -177,7 +164,7 @@ func run() (exitCode int) {
 		fmt.Fprintf(os.Stderr, "  %s help                       # List all classes\n", p)
 		fmt.Fprintf(os.Stderr, "  %s help Array                 # Show Array class help\n", p)
 		fmt.Fprintf(os.Stderr, "  %s help Array>>at:            # Show method docstring\n", p)
-		fmt.Fprintf(os.Stderr, "  %s help Yutani::Button        # Show FQN class help\n", p)
+		fmt.Fprintf(os.Stderr, "  %s help MyApp::Button         # Show FQN class help\n", p)
 		fmt.Fprintf(os.Stderr, "\nDocumentation:\n")
 		fmt.Fprintf(os.Stderr, "  %s doc                        # Generate HTML docs from image\n", p)
 		fmt.Fprintf(os.Stderr, "  %s doc --output ./site        # Generate to specific directory\n", p)
@@ -391,44 +378,6 @@ func run() (exitCode int) {
 		syncOpts = append(syncOpts, server.WithPullFunc(buildPullFunc(vmInst, peerAddrs)))
 		syncOpts = append(syncOpts, server.WithPeerAddrRegistry(peerAddrs))
 
-		// Cluster membership: gossip a shared liveness view among the configured
-		// seeds. Discovered/gossiped peers stay at the trust store's default
-		// perms — membership disseminates addresses and liveness, never trust.
-		var mship *dist.Membership
-		if selfID, ok := vmInst.LocalNodeID(); ok && len(loadedManifest.Sync.Peers) > 0 {
-			// JoinLazy by default: we connect to the operator-configured static
-			// seeds (via discovery), but do NOT auto-dial addresses learned from
-			// gossip — those are untrusted and auto-dialing them is an SSRF /
-			// amplification vector. Gossip still propagates the view; connecting
-			// to gossip-learned peers is an explicit opt-in (Phase 2 hook / config).
-			mship = dist.NewMembership(vmInst, trustStore, dist.NodeID(selfID), syncAddr,
-				dist.NewDirectHeartbeatDetector(vmInst), dist.MembershipConfig{JoinPolicy: dist.JoinLazy})
-			mship.AddDiscovery(dist.NewStaticDiscovery(loadedManifest.Sync.Peers))
-			syncOpts = append(syncOpts, server.WithMembership(mship))
-
-			// Bridge membership → Maggie: expose the core to the Cluster
-			// primitives and forward events to the __cluster__ event process
-			// (async, best-effort — the Cluster loop treats them as hints).
-			vmInst.SetClusterCore(mship)
-			mship.Subscribe(func(ev dist.MemberEvent) {
-				var sel string
-				switch ev.Kind {
-				case dist.EventDown:
-					sel = vm.SelectorMemberDown
-				case dist.EventDiscovered:
-					sel = vm.SelectorMemberDiscovered
-				default:
-					sel = vm.SelectorMemberUp
-				}
-				vmInst.DeliverClusterEvent(sel, vm.ClusterMemberInfo{
-					ID:       ev.Record.Peer,
-					Addr:     ev.Record.Addr,
-					Status:   uint8(ev.Record.Status),
-					Metadata: ev.Record.Metadata,
-				})
-			})
-		}
-
 		srv := server.New(vmInst, syncOpts...)
 		go func() {
 			if err := srv.ListenAndServe(syncAddr); err != nil {
@@ -436,12 +385,6 @@ func run() (exitCode int) {
 			}
 		}()
 		vmInst.SetLocalListenAddr(syncAddr)
-		if mship != nil {
-			mship.Start(context.Background())
-			if *verbose {
-				fmt.Printf("Cluster membership started (%d seed(s))\n", len(loadedManifest.Sync.Peers))
-			}
-		}
 		if *verbose {
 			fmt.Printf("Sync server listening on %s\n", syncAddr)
 		}
@@ -524,15 +467,6 @@ func run() (exitCode int) {
 		lsp := server.NewLSP(vmInst)
 		if err := lsp.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "LSP error: %v\n", err)
-			return 1
-		}
-		return 0
-	}
-
-	// Start Yutani IDE mode if requested
-	if *yutaniMode {
-		if err := runYutaniIDE(vmInst, *yutaniAddr, *yutaniTool, *verbose); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 			return 1
 		}
 		return 0

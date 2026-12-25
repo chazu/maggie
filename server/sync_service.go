@@ -542,9 +542,6 @@ func (s *SyncService) DeliverMessage(
 	if envelope.Selector == vm.SelectorReply {
 		return s.handleReply(envelope, peerID)
 	}
-	if envelope.Selector == dist.GossipSelector {
-		return s.handleGossip(envelope, peerID)
-	}
 
 	// User message delivery requires PermMessage. (Infrastructure selectors
 	// above — remote-down and spawn-result — are part of the monitor/spawn
@@ -633,39 +630,6 @@ func (s *SyncService) DeliverMessage(
 	return connect.NewResponse(&maggiev1.DeliverMessageResponse{
 		Success: true,
 	}), nil
-}
-
-// handleGossip merges an inbound membership digest into the membership view.
-// Gossip is gated on PermSync, not PermMessage: it disseminates addresses and
-// liveness (membership), never trust grants. A peer therefore needs only the
-// baseline sync permission to be heard — and even an unconfigured, signed peer
-// (which the trust store hands DefaultPerms = PermSync) can share its view
-// without ever being granted message/spawn rights.
-func (s *SyncService) handleGossip(envelope *dist.MessageEnvelope, peerID dist.NodeID) (*connect.Response[maggiev1.DeliverMessageResponse], error) {
-	if s.worker.membership == nil {
-		return connect.NewResponse(&maggiev1.DeliverMessageResponse{
-			Success:      false,
-			ErrorKind:    wire.ErrKindProcessNotFound,
-			ErrorMessage: "membership not enabled on this node",
-		}), nil
-	}
-	if !s.trust.Check(peerID, dist.PermSync) {
-		return connect.NewResponse(&maggiev1.DeliverMessageResponse{
-			Success:      false,
-			ErrorKind:    wire.ErrKindPermissionDenied,
-			ErrorMessage: "peer lacks sync permission",
-		}), nil
-	}
-
-	records, err := dist.DecodeGossip(envelope.Payload)
-	if err != nil {
-		return connect.NewResponse(&maggiev1.DeliverMessageResponse{
-			Success:   false,
-			ErrorKind: wire.ErrKindDeserialization,
-		}), nil
-	}
-	s.worker.membership.ApplyGossip(records, peerID)
-	return connect.NewResponse(&maggiev1.DeliverMessageResponse{Success: true}), nil
 }
 
 // handleReply resolves a pending asyncSend:with: Future from an inbound

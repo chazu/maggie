@@ -612,8 +612,7 @@ Guide15Distribution subclass: Object
 
   All message payloads are serialized with CBOR. Supported types:
   SmallInt, BigInteger, Float, Boolean, Nil, String, Symbol,
-  Character, Array, Dictionary, Object (with named ivars), and
-  CueValue. Circular and shared references -- including
+  Character, Array, Dictionary, and Object (with named ivars). Circular and shared references -- including
   self-referential Arrays and Dictionaries -- are handled via
   backreference tags and keep their identity across the wire.
   Nesting is bounded at 256 levels; deeper values are rejected with

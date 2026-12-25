@@ -7,10 +7,9 @@
 A Smalltalk dialect implemented in Go. Named for [Margaret Hamilton](https://en.wikipedia.org/wiki/Margaret_Hamilton_\(software_engineer\))
 
 **Documentation:**
-- **Language Guide** — Run `mag doc --serve` and open the Guide tab, or browse `lib/guide/` source files directly. 16 chapters from Getting Started through TupleSpace & Constraint Programming, with runnable examples validated by `mag doctest`.
+- **Language Guide** — Run `mag doc --serve` and open the Guide tab, or browse `lib/guide/` source files directly. chapters from Getting Started through Distribution, with runnable examples validated by `mag doctest`.
 - [Design Document](docs/MAGGIE_DESIGN.md) - Architecture and implementation details
 - [Language Server](docs/lsp.md) - LSP features and editor integration
-- [String & Dictionary GC](docs/string-gc.md) - Tracing collector, on by default (disable with `MAGGIE_GC=0`)
 
 
 ## Quick Start
@@ -257,52 +256,6 @@ mag --image my-app.image -m Main.start
 Compiler saveImage: 'my-app.image'.
 ```
 
-## CUE Integration
-
-Maggie integrates [CUE](https://cuelang.org) as a first-class citizen for constraint-based validation and pattern matching. Any object can be projected into the CUE value lattice, and CUE schemas can be used for structural template matching.
-
-```smalltalk
-"Project an object into CUE and check its kind"
-42 asCueValue kind          "=> 'int'"
-
-"Match objects against CUE schemas"
-ctx := CueContext new.
-schema := (ctx compileString: 'int & >0 & <100') value.
-schema matchesObject: 50    "=> true"
-schema matchesObject: 200   "=> false"
-
-"Validate data against a schema"
-ctx validate: 'name: "Alice", age: 30' against: 'name: string, age: int & >0'
-```
-
-See Guide 15 (CUE Integration) for full coverage, and [ROADMAP.md](ROADMAP.md) for planned layers (class schemas, method guards/predicate dispatch).
-
-## TupleSpace & Constraint Store
-
-Maggie provides Linda-style tuplespace coordination with linear logic semantics and a concurrent constraint programming (CCP) constraint store.
-
-```smalltalk
-"TupleSpace: publish, take, and match tuples via CUE templates"
-ts := TupleSpace new.
-ctx := CueContext new.
-ts out: 42.
-ts out: 'hello'.
-ts tryIn: (ctx compileString: 'int') value   "=> 42 (consumed)"
-
-"Persistent tuples (never consumed — shared facts)"
-ts outPersistent: 'config-value'.
-
-"Atomic multi-take (tensor product — all or nothing)"
-ts inAll: {intTemplate. stringTemplate}
-
-"Constraint Store: monotonic knowledge with ask/tell"
-store := ConstraintStore new.
-store tell: (ctx compileString: '{ready: true}') value.
-store tryAsk: (ctx compileString: '{ready: true}') value  "=> true"
-```
-
-See Guide 16 (TupleSpace & Constraint Programming) for full coverage.
-
 ## Adaptive Compilation
 
 The interpreter uses **inline caching** (monomorphic → polymorphic → megamorphic) on all call sites for faster method dispatch, and a **profiler** that tracks method/block invocation counts to identify hot code.
@@ -356,7 +309,7 @@ msg selector.                    "=> #increment:"
 msg payload.                     "=> 42"
 ```
 
-All message payloads are serialized with CBOR. Supported types include integers, floats, strings, symbols, arrays, dictionaries, objects (with circular reference support), and CUE values. Non-serializable types (Process, Channel, Mutex) raise errors at send time.
+All message payloads are serialized with CBOR. Supported types include integers, floats, strings, symbols, arrays, dictionaries, objects (with circular reference support). Non-serializable types (Process, Channel, Mutex) raise errors at send time.
 
 Process monitors and links work across nodes. A `NodeHealthMonitor` pings remote nodes with active watches and synthesizes `nodeDown` notifications on failure:
 

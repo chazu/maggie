@@ -22,7 +22,7 @@ import (
 //
 // Serializable types:
 //   SmallInt, BigInteger, Float, Boolean, Nil, String, Symbol, Character,
-//   Array, Dictionary, Object (with named ivars), CueValue
+//   Array, Dictionary, Object (with named ivars)
 //
 // Non-serializable types (raise error):
 //   Process, Channel, Mutex, Semaphore, WaitGroup, CancellationContext,
@@ -33,7 +33,7 @@ const (
 	cborTagSymbol         = 27001
 	cborTagObject         = 27002
 	cborTagRemoteProcess  = 27003
-	cborTagCueValue       = 27004
+	// 27004 was the CUE plugin's value tag. Do not reuse.
 	cborTagDictionary     = 27005
 	cborTagCharacter      = 27006
 	cborTagBackref        = 27010
@@ -198,11 +198,7 @@ func (s *valueSerializer) serializeHeap(v Value) ([]byte, error) {
 	case kindRemoteChannel:
 		return s.serializeRemoteChannel(v)
 	case kindExtension:
-		// Contrib plugins register serialize hooks (e.g. CueValue). Try them;
-		// unhandled extension kinds are non-serializable IO handles.
-		if data, handled, err := trySerializeHooks(s.vm, v); handled {
-			return data, err
-		}
+		// Extension kinds are IO handles.
 		return nil, fmt.Errorf("serial: cannot serialize extension (marker=%d) (non-serializable type)", extensionMarker(v)>>24)
 	default:
 		return nil, fmt.Errorf("serial: cannot serialize heap kind %d (non-serializable type)", v.heapKindOf())
@@ -217,11 +213,6 @@ func (s *valueSerializer) serializeSymbolEncoded(v Value) ([]byte, error) {
 	if IsCharacterValue(v) {
 		cp := GetCharacterCodePoint(v)
 		return cborSerialEncMode.Marshal(cbor.Tag{Number: cborTagCharacter, Content: uint32(cp)})
-	}
-
-	// Try contrib plugin serialization hooks
-	if data, handled, err := trySerializeHooks(s.vm, v); handled {
-		return data, err
 	}
 
 	id := v.SymbolID()
@@ -625,10 +616,6 @@ func (d *valueDeserializer) deserializeTag(tag cbor.Tag, rawData []byte) (Value,
 		return d.deserializeException(tag)
 
 	default:
-		// Try contrib plugin deserialization hooks
-		if val, handled, err := tryDeserializeHook(d.vm, tag); handled {
-			return val, err
-		}
 		// Unknown tag in the Maggie private range: version skew. A newer
 		// node's new type must fail loudly, not decay into a naked map/array
 		// with its semantics stripped (the transport-level guard is the wire

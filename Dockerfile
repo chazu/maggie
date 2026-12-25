@@ -2,7 +2,7 @@
 # The maggie.image is embedded via go:embed, so it is baked into the binary.
 
 # --- Builder stage ---
-FROM golang:1.24 AS builder
+FROM golang:1.26 AS builder
 
 WORKDIR /build
 

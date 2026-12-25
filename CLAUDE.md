@@ -15,13 +15,13 @@ pudl facts observe "<one-sentence description>" --kind <kind> --scope <repo:path
 Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 
 - **User Guide:** `docs/USER_GUIDE.md`
-- **Guided tutorials:** `lib/guide/Guide*.mag` (collections, concurrency, modules, distribution, clustering, etc.)
-- **Lib source:** `lib/*.mag` (ArrayList, Supervisor, Cluster, HashRing, etc.)
+- **Guided tutorials:** `lib/guide/Guide*.mag` (collections, concurrency, modules, distribution, etc.)
+- **Lib source:** `lib/*.mag` (ArrayList, Supervisor, etc.)
 
 ### Key Non-Obvious Facts
 
 - **1-based indexing** — Maggie uses 1-based indexing (Smalltalk-80 convention). `indexOf:` returns 0 for not-found. `copyFrom:to:` uses closed intervals `[from, to]`.
-- **NaN-boxed values** — all values are 64-bit NaN-boxed; markers defined in `vm/markers.go`
+- **Values** — `Value` is `{hi uint64; ptr unsafe.Pointer}` (`vm/value.go`): immediates are NaN-boxed in `hi`, heap objects are Go pointers traced by Go's GC. There is no custom collector
 - **`fork` NLR semantics** — `fork` treats non-local returns (^) as local within the forked process to prevent NLR crashes across goroutines (there is no `forkWithResult`; use `Process>>wait`/`result` or `forkOn:` futures)
 - **Process-level restriction** — `forkRestricted:` hides globals; touching a hidden global signals a catchable `RestrictedGlobal` error. Restrictions inherited by child forks. `Compiler evaluate:` and `Object allClasses` respect restrictions.
 - **Tail-call optimization** — compiler auto-detects `^self selector: args` in tail position → `OpTailSend`
@@ -39,7 +39,7 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 ### Module System Summary
 
 - `namespace:` / `import:` declarations before class definitions
-- `::` separator (e.g., `Yutani::Widgets::Button`)
+- `::` separator (e.g., `MyApp::Widgets::Button`)
 - Directory-as-namespace: `src/myapp/models/User.mag` → `MyApp::Models`
 - FQN resolution at compile time, no runtime cost
 - Project manifest: `maggie.toml` (see `docs/USER_GUIDE.md` or `lib/guide/Guide11Projects.mag`)
@@ -60,25 +60,10 @@ All primitives are fully implemented. See `lib/guide/Guide09Concurrency.mag` and
 | Remote Spawn (forkOn:/spawnOn:) | `vm/remote_spawn.go`, `lib/Block.mag` |
 | Distributed Channels | `vm/remote_channel.go` |
 | Supervisor Trees | `lib/Supervisor.mag` |
-| Cluster, HashRing | `lib/Cluster.mag`, `lib/HashRing.mag` |
 
 ### Trust Model
 
 Peer trust via `TrustStore` (`vm/dist/trust.go`). Ed25519 identity from `.maggie/node.key`. Configured in `maggie.toml` under `[trust]`. Permissions: `PermSync`, `PermMessage`, `PermSpawn`. Auto-ban after 3 hash mismatches.
-
----
-
-## Debugging Yutani TUI Applications
-
-Use Yutani's DebugService. Find session ID in output: `YutaniSession: session created with ID: ...`
-
-```bash
-yutani debug screen -s <session-id> --bounds --legend   # ASCII screen dump
-yutani debug widget -s <session-id> -w <widget-id>      # Widget state
-yutani debug bounds -s <session-id>                      # All widget positions
-```
-
-Full docs: `~/dev/go/yutani/DEBUG_GUIDE.md`
 
 ---
 
