@@ -6,8 +6,10 @@ The project is cut back to the language, and the language now behaves like
 Smalltalk-80 wherever `docs/CONVENTIONS.md` does not say otherwise. The suite
 in `test/st80/` pins that down with about 700 ordinary expressions.
 
-**Removed**: the AOT compiler, the TUI, CUE, DuckDB, gRPC, tuple space, web
-and Yutani parts. See the commit that cut scope for the full list.
+**Removed**: CUE, TupleSpace and ConstraintStore; the DuckDB, SQLite, Ganso
+and gRPC bindings; the Yutani IDE; the unfinished self-hosted compiler; gossip
+membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
+97 MB to 32 MB and builds without cgo. All of it is in the history at b461c77.
 
 **Exceptions**
 - A handler runs on top of the code that signalled, so `resume:`, `retry`,
@@ -36,8 +38,8 @@ and Yutani parts. See the commit that cut scope for the full list.
 - `max`, `min`, `detect:` and `removeFirst` signal when there is nothing to
   answer.
 - `ReadStream`, `WriteStream` and `ReadWriteStream` are the ST-80 streams.
-- A `^nil`-style literal array holds `true`, `false`, `nil`, nested arrays and
-  symbols without `#`: `#(1 $a foo (2 3))`.
+- Inside a literal array, `true`, `false` and `nil` are themselves, and symbols
+  and nested arrays need no `#`: `#(1 foo nil (2 3))`.
 
 **Objects**
 - `new` sends `initialize`. A `new` that did so itself now does it twice.

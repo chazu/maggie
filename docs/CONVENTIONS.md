@@ -1,10 +1,12 @@
 # Maggie Conventions Doctrine
 
 This document is the ruling on how Maggie's language surface behaves. It
-exists because inconsistency is a tax on every user: when File returns a
-Result, HttpClient returns nil-and-discards-the-reason, Sqlite raises, and
-Future stashes its error in a side channel, nobody can predict the failure
-mode of an API without reading its source.
+exists because inconsistency is a tax on every user: when one class answers a
+Result, the next answers nil and a third signals, nobody can predict the
+failure mode of an API without reading its source.
+
+Where this document says nothing, Maggie behaves like Smalltalk-80 (the Blue
+Book, and Pharo where the Blue Book is silent). `test/st80/` is the test.
 
 Where current code violates a ruling, the ruling wins: the code is the bug.
 CI enforcement lives in `cmd/bootstrap/conventions_test.go`.
@@ -19,34 +21,10 @@ CI enforcement lives in `cmd/bootstrap/conventions_test.go`.
   garbage.
 - **nil is never a failure signal.** An API that returns nil on error
   discards the reason and moves the crash to a distant nil-DNU.
-
-Migration schedule (worst offenders first) — **completed 2026-07-16**:
-- `HttpClient` — ~~returns nil on error and discards the reason~~ DONE: all
-  request methods return `Success` wrapping the response body or `Failure`
-  carrying the reason.
-- `Future` — ~~`await` returns nil on error with a side-channel `error`
-  accessor~~ DONE: `await` signals (typed remote exceptions re-signal;
-  plain remote errors raise a catchable `Error`); `await:ifTimeout:` added.
-  The `error`/`exception` accessors remain for non-blocking inspection.
-- `File readFileContents:` — ~~returns an untagged `String | Failure`
-  union~~ DONE: returns `Success with: contents`, matching
-  `writeFileContents:contents:`.
-- Untagged `X | Failure` unions — DONE 2026-09-29: `File listDirectory:`,
-  `size:`, `modificationTime:`, `glob:in:`, `readFrom:offset:`,
-  `workingDirectory`, `homeDirectory`; `DateTime parse:format:`; the Unix
-  socket surface (`listenAt:`, `listenAt:mode:`, `accept`,
-  `acceptToChannel:`, `connectTo:`, `send:`, `sendLine:`, `receive`,
-  `receive:`, `receiveLine`) all answer `Success`/`Failure`. `HttpServer
-  start` answers `Success`/`Failure` (was nil on listen error). Argument
-  and receiver errors (`HttpServer new:` non-Integer port, `DateTime
-  format:` bad layout, `fromEpoch:` non-number, socket mode/size/Channel
-  type errors) signal. `String>>fromHex` answers `Success`/`Failure`; `Ed25519`
-  bad seed/key lengths signal.
-- Conversions vs parsing — ruled 2026-09-29: an `as*` conversion asserts
+- Conversions vs parsing: an `as*` conversion asserts
   its receiver is well-formed and signals when it is not
   (`'oops' asInteger`, `asFloat`); parsing untrusted text is an expected
-  failure and answers a Result (`parseInteger`, `parseFloat`). Neither
-  answers nil (both did before).
+  failure and answers a Result (`parseInteger`, `parseFloat`).
 
 ## 2. nil semantics
 
@@ -54,31 +32,26 @@ nil is a value, not a signal. Absence, closure, and timeout get explicit
 variants or exceptions:
 
 - absence: `at:ifAbsent:`, `detect:ifNone:`, `remove:ifAbsent:`,
-  `removeKey:ifAbsent:`. The non-tolerant forms signal (2026-09-29):
-  `Set>>remove:`/`ArrayList>>remove:` raise `NotFound`,
-  `Dictionary>>removeKey:` raises `KeyNotFound` (a `NotFound`), and
-  `ArrayList>>removeAt:`/`removeFirst`/`removeLast` raise
-  `SubscriptOutOfBounds` like `at:`/`first`/`last`.
-- channels: `receiveIfClosed:`, `tryReceiveIfEmpty:` (added 2026-07-16 —
-  plain `receive`/`tryReceive` still answer nil for closed/empty, so use
+  `removeKey:ifAbsent:`. The plain forms signal: `remove:`, `detect:`, `max`
+  and `removeFirst` raise `NotFound`, `Dictionary>>at:` and `removeKey:`
+  raise `KeyNotFound` (a `NotFound`), and `at:` on a sequence raises
+  `SubscriptOutOfBounds`.
+- channels: `receiveIfClosed:`, `tryReceiveIfEmpty:` (plain `receive`/`tryReceive` still answer nil for closed/empty, so use
   the variants whenever a legitimately-sent nil must be distinguishable)
-- futures: signal on error; `await:ifTimeout:` for deadlines (both
-  implemented 2026-07-16)
+- futures: signal on error; `await:ifTimeout:` for deadlines
 
 **Sanctioned rule, no exceptions:** restricted globals (`forkRestricted:`)
 signal a catchable `RestrictedGlobal` error instead of silently resolving
-to nil (implemented 2026-07-16; Guide09 documents the pattern).
+to nil (Guide09 documents the pattern).
 
 ## 3. Naming
 
 - **One blessed selector per concept.** Aliases teach users the library has
   no doctrine. Deprecated aliases are removed after one release.
-- Conversions are `as*`: `asArray`, `asString`, `asStream`. (`toArray` is
-  deprecated.)
-- Smalltalk-80 conventions hold: `isEmpty`/`notEmpty`, `printString`,
-  `hash`/`=` contract (equal objects have equal hashes — `String>>hash`
-  is content-based as of 2026-07-16; `hashCode` is gone, `identityHash`
-  is the identity escape hatch).
+- Conversions are `as*`: `asArray`, `asString`, `asFloat`.
+- A class prints itself by overriding `printOn:`, not `printString`.
+- A class that defines `=` defines `hash`: equal objects have equal hashes,
+  and that is all a Set or a Dictionary goes by. `identityHash` goes with `==`.
 - Go primitives use the `prim` prefix when a lib `.mag` wrapper exists,
   else the wrapper overwrites the primitive on image load.
 
@@ -86,15 +59,10 @@ to nil (implemented 2026-07-16; Guide09 documents the pattern).
 
 Every selector in `lib/` must be backed by a real implementation; every
 VM-registered selector on a lib class must be declared in that class's
-`.mag` file (as a `<primitive>` stub or a wrapper). Violations in both
-directions shipped real lies:
-
-- `forkAt:` / `priority` / `priority:` — phantom API. `forkAt:` silently
-  returned nil (`Process fork:at:` never existed); the priority accessors
-  were stubs returning constants. Deleted 2026-07-16 — goroutines have no
-  priorities, and an honest surface beats a familiar one.
-- `Channel>>onSend:do:` — implemented in the VM but invisible: never
-  declared in Channel.mag, never documented. Declared 2026-07-16.
+`.mag` file (as a `<primitive>` stub or a wrapper). Selectors that start with
+`prim` or `set` plus a capital are the private parts of other methods and are
+exempt from documentation. An honest surface beats a familiar one: there is no
+`priority:`, because goroutines have no priorities.
 
 Enforcement (`cmd/bootstrap/conventions_test.go`):
 - **Hard gate:** every `<primitive>` stub in `lib/` resolves to a
@@ -102,12 +70,11 @@ Enforcement (`cmd/bootstrap/conventions_test.go`):
 - **Ratchet:** VM-registered selectors NOT declared in lib
   (`testdata/undeclared_selectors_baseline.txt`) may only shrink.
 - **Ratchet:** the count of lib methods without a doctest
-  (```example block) may only shrink
+  (a ```test or ```example block) may only shrink
   (`testdata/doctest_ratchet.txt`). New code ships with doctests.
 
 ## Amending this document
 
 Rulings change by editing this file in the same commit as the code that
-implements the change, with the reasoning captured here or in
-`docs/reviews/`. A ruling nobody enforces is a suggestion; keep the CI
+implements the change, with the reasoning captured here. A ruling nobody enforces is a suggestion; keep the CI
 checks in lockstep.

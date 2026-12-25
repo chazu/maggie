@@ -14,9 +14,9 @@ pudl facts observe "<one-sentence description>" --kind <kind> --scope <repo:path
 
 Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 
-- **User Guide:** `docs/USER_GUIDE.md`
-- **Guided tutorials:** `lib/guide/Guide*.mag` (collections, concurrency, modules, distribution, etc.)
-- **Lib source:** `lib/*.mag` (ArrayList, Supervisor, etc.)
+- **Guide:** `lib/guide/Guide*.mag` (collections, concurrency, modules, distribution, etc.), checked by `mag doctest`
+- **Lib source:** `lib/*.mag`; `mag api ClassName` lists a class's protocol
+- **What counts as correct:** Smalltalk-80, except where `docs/CONVENTIONS.md` rules otherwise. `test/st80/*.st80` is the conformance suite; add an entry for any language or core library behaviour you change
 
 ### Key Non-Obvious Facts
 
@@ -29,7 +29,9 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 - **Failure doctrine** (`docs/CONVENTIONS.md`) — expected failures return `Result`, programmer errors signal, nil never signals. File/HttpClient return Results; `Future>>await` signals on error; `Channel>>receiveIfClosed:`/`tryReceiveIfEmpty:` disambiguate nil.
 - **Serialization depth cap** — `maxSerialDepth` (256) bounds serializer AND deserializer recursion; Arrays/Dictionaries participate in backref identity across the wire.
 - **Stack overflow** at 8192 frames → catchable `StackOverflow` exception
-- **BigInteger** auto-promotion when SmallInteger overflows 48-bit range
+- **Numbers** — SmallInteger (48-bit) overflows to BigInteger; `/` is exact and answers a Fraction, `//` and `quo:` answer Integers; `1 = 1.0`
+- **`new` sends `initialize`**, `printString` goes through `printOn:`, and `add:` answers its argument
+- **Warnings at load** — `compiler.CheckSourceFile` reports undefined names and messages nothing implements
 - **Type annotations** are optional, Strongtalk-model — checked by `mag typecheck`, never affect runtime
 - **Image format** is CBOR-based (tagged envelope with string/symbol/class/method/object/trait tables; the trait table lets post-load code `include:` lib traits)
 - **`CompiledMethod.Source`** is the source text field (not `SourceText`)
@@ -42,7 +44,7 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 - `::` separator (e.g., `MyApp::Widgets::Button`)
 - Directory-as-namespace: `src/myapp/models/User.mag` → `MyApp::Models`
 - FQN resolution at compile time, no runtime cost
-- Project manifest: `maggie.toml` (see `docs/USER_GUIDE.md` or `lib/guide/Guide11Projects.mag`)
+- Project manifest: `maggie.toml` (see `lib/guide/Guide11Projects.mag`)
 - Two-pass loading: skeleton registration → superclass resolution → method compilation
 - Dep namespace resolution: consumer override > producer manifest > PascalCase fallback
 
