@@ -11,8 +11,8 @@ import (
 // as thin wrappers around the Go crypto standard library, plus hex helpers
 // on String.
 //
-// ByteArray semantics: Maggie strings are used as raw byte buffers. String
-// values (NewStringValue / GetStringContent) preserve arbitrary bytes.
+// Binary results are ByteArrays. Arguments may be a ByteArray or a String,
+// which stands for its UTF-8 bytes.
 func (vm *VM) registerCryptoPrimitives() {
 	vm.registerSha256Primitives()
 	vm.registerEd25519Primitives()
@@ -25,16 +25,14 @@ func (vm *VM) registerSha256Primitives() {
 
 	// Sha256 hash: aByteArrayOrString — returns lowercase hex string
 	c.AddClassMethod1(vm.Selectors, "hash:", func(v *VM, recv Value, arg Value) Value {
-		data := v.valueToString(arg)
-		sum := sha256.Sum256([]byte(data))
+		sum := sha256.Sum256(v.binaryArgument(arg))
 		return v.registry.NewStringValue(hex.EncodeToString(sum[:]))
 	})
 
-	// Sha256 hashBytes: aByteArrayOrString — returns byte array (as string)
+	// Sha256 hashBytes: aByteArrayOrString — returns a ByteArray
 	c.AddClassMethod1(vm.Selectors, "hashBytes:", func(v *VM, recv Value, arg Value) Value {
-		data := v.valueToString(arg)
-		sum := sha256.Sum256([]byte(data))
-		return v.registry.NewStringValue(string(sum[:]))
+		sum := sha256.Sum256(v.binaryArgument(arg))
+		return v.newByteArray(sum[:])
 	})
 }
 
@@ -55,7 +53,7 @@ func (vm *VM) registerEd25519Primitives() {
 	// Ed25519 generateFromSeed: aByteArray — returns same dict; a seed that
 	// is not 32 bytes is a programmer error and signals.
 	c.AddClassMethod1(vm.Selectors, "generateFromSeed:", func(v *VM, recv Value, arg Value) Value {
-		seed := []byte(v.valueToString(arg))
+		seed := v.binaryArgument(arg)
 		if len(seed) != ed25519.SeedSize {
 			return v.SignalPrimitiveError("generateFromSeed:", "seed must be 32 bytes")
 		}
@@ -67,8 +65,8 @@ func (vm *VM) registerEd25519Primitives() {
 	// Ed25519 sign: data key: priv — priv is a 32-byte seed OR 64-byte key
 	// (any other length signals). Returns 64-byte signature.
 	c.AddClassMethod2(vm.Selectors, "sign:key:", func(v *VM, recv Value, dataVal, keyVal Value) Value {
-		data := []byte(v.valueToString(dataVal))
-		keyBytes := []byte(v.valueToString(keyVal))
+		data := v.binaryArgument(dataVal)
+		keyBytes := v.binaryArgument(keyVal)
 
 		var priv ed25519.PrivateKey
 		switch len(keyBytes) {
@@ -80,14 +78,14 @@ func (vm *VM) registerEd25519Primitives() {
 			return v.SignalPrimitiveError("sign:key:", "private key must be 32 or 64 bytes")
 		}
 		sig := ed25519.Sign(priv, data)
-		return v.registry.NewStringValue(string(sig))
+		return v.newByteArray(sig)
 	})
 
 	// Ed25519 verify: sig data: bytes pub: pubkey — returns Boolean
 	c.AddClassMethod3(vm.Selectors, "verify:data:pub:", func(v *VM, recv Value, sigVal, dataVal, pubVal Value) Value {
-		sig := []byte(v.valueToString(sigVal))
-		data := []byte(v.valueToString(dataVal))
-		pub := []byte(v.valueToString(pubVal))
+		sig := v.binaryArgument(sigVal)
+		data := v.binaryArgument(dataVal)
+		pub := v.binaryArgument(pubVal)
 		if len(pub) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
 			return False
 		}
@@ -107,28 +105,25 @@ func (vm *VM) ed25519KeyPairDict(seed, pub []byte) Value {
 	}
 	privKey := vm.Symbols.SymbolValue("priv")
 	pubKey := vm.Symbols.SymbolValue("pub")
-	privVal := vm.registry.NewStringValue(string(seed))
-	pubVal := vm.registry.NewStringValue(string(pub))
-	dict.Put(vm.registry, privKey, privVal)
-	dict.Put(vm.registry, pubKey, pubVal)
+	privVal := vm.newByteArray(seed)
+	pubVal := vm.newByteArray(pub)
+	dict.SetKey(vm, privKey, privVal)
+	dict.SetKey(vm, pubKey, pubVal)
 	return dictVal
 }
 
 func (vm *VM) registerHexPrimitives() {
 	// String>>asHex — treat string content as bytes, return lowercase hex.
 	vm.StringClass.AddMethod0(vm.Selectors, "asHex", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		return v.registry.NewStringValue(hex.EncodeToString([]byte(s)))
+		return v.registry.NewStringValue(hex.EncodeToString(v.binaryArgument(recv)))
 	})
 
 	// ByteArray>>asHex — mirror for when receivers are classified as ByteArray.
 	vm.ByteArrayClass.AddMethod0(vm.Selectors, "asHex", func(v *VM, recv Value) Value {
-		s := v.valueToString(recv)
-		return v.registry.NewStringValue(hex.EncodeToString([]byte(s)))
+		return v.registry.NewStringValue(hex.EncodeToString(v.binaryArgument(recv)))
 	})
 
-	// String>>fromHex — decode hex string into a byte array (represented as
-	// a String). Malformed hex is a parse failure: answers Success wrapping
+	// String>>fromHex — decode a hex string into a ByteArray. Malformed hex is a parse failure: answers Success wrapping
 	// the bytes, or Failure carrying the reason.
 	vm.StringClass.AddMethod0(vm.Selectors, "fromHex", func(v *VM, recv Value) Value {
 		s := v.registry.GetStringContent(recv)
@@ -136,6 +131,15 @@ func (vm *VM) registerHexPrimitives() {
 		if err != nil {
 			return v.newFailureResult("fromHex: " + err.Error())
 		}
-		return v.newSuccessResult(v.registry.NewStringValue(string(b)))
+		return v.newSuccessResult(v.newByteArray(b))
 	})
+}
+
+// binaryArgument answers the bytes of a ByteArray, or the UTF-8 bytes of a
+// String or Symbol.
+func (vm *VM) binaryArgument(v Value) []byte {
+	if vm.ClassFor(v).IsSubclassOf(vm.ByteArrayClass) {
+		return vm.bytesOf(v)
+	}
+	return []byte(vm.valueToString(v))
 }

@@ -77,6 +77,4 @@ Success subclass: Result
   (Success with: 'hi') printString >>> 'Success(''hi'')'
   ```
   """
-  method: printString ^<String> [
-      ^'Success(', self value printString, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'Success('; print: self value; nextPut: $) ]

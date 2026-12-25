@@ -1,0 +1,185 @@
+"""
+A list that grows and shrinks at either end.
+
+Processes may share an OrderedCollection: each operation is atomic.
+
+```test
+| c | c := OrderedCollection new. c add: 1; add: 2; addFirst: 0. c asArray >>> #(0 1 2)
+```
+"""
+OrderedCollection subclass: SequenceableCollection
+
+  """
+  Answer an empty collection. The size is only a hint.
+
+  ```test
+  (OrderedCollection new: 10) size >>> 0
+  ```
+  """
+  classMethod: new: capacity <Integer> ^<OrderedCollection> [ <primitive> ]
+
+  # --- Accessing ---
+
+  """
+  Answer the number of elements.
+
+  ```test
+  (OrderedCollection withAll: #(5 6)) size >>> 2
+  ```
+  """
+  method: size ^<Integer> [ <primitive> ]
+
+  """
+  Answer the element at a position. Signal SubscriptOutOfBounds if there is none.
+
+  ```test
+  (OrderedCollection withAll: #(5 6)) at: 2 >>> 6
+  ```
+  """
+  method: at: index <Integer> [ <primitive> ]
+
+  """
+  Replace the element at a position, and answer the new one.
+
+  ```test
+  (OrderedCollection withAll: #(5 6)) at: 2 put: 0; asArray >>> #(5 0)
+  ```
+  """
+  method: at: index <Integer> put: value [ <primitive> ]
+
+  # --- Adding ---
+
+  """
+  Add an element at the end, and answer it.
+
+  ```test
+  (OrderedCollection withAll: #(5)) add: 6; asArray >>> #(5 6)
+  ```
+  """
+  method: add: anObject [ <primitive> ]
+
+  """
+  The same as add:.
+
+  ```test
+  (OrderedCollection withAll: #(5)) addLast: 6; asArray >>> #(5 6)
+  ```
+  """
+  method: addLast: anObject [ ^self add: anObject ]
+
+  """
+  Add an element at the beginning, and answer it.
+
+  ```test
+  (OrderedCollection withAll: #(5)) addFirst: 4; asArray >>> #(4 5)
+  ```
+  """
+  method: addFirst: anObject [ <primitive> ]
+
+  """
+  Add the elements of another collection at the end, and answer that.
+
+  ```test
+  (OrderedCollection withAll: #(5)) addAll: #(6 7); asArray >>> #(5 6 7)
+  ```
+  """
+  method: addAll: aCollection [ <primitive> ]
+
+  """
+  Add an element so that it gets the given position, and answer it.
+
+  ```test
+  (OrderedCollection withAll: #(5 7)) add: 6 beforeIndex: 2; asArray >>> #(5 6 7)
+  ```
+  """
+  method: add: anObject beforeIndex: index <Integer> [ <primitive> ]
+
+  # --- Removing ---
+
+  """
+  Remove the first element and answer it.
+
+  ```test
+  (OrderedCollection withAll: #(5 6)) removeFirst >>> 5
+  ```
+  """
+  method: removeFirst [ <primitive> ]
+
+  """
+  Remove the last element and answer it.
+
+  ```test
+  (OrderedCollection withAll: #(5 6)) removeLast >>> 6
+  ```
+  """
+  method: removeLast [ <primitive> ]
+
+  """
+  Remove the element at a position and answer it.
+
+  ```test
+  (OrderedCollection withAll: #(5 6 7)) removeAt: 2 >>> 6
+  ```
+  """
+  method: removeAt: index <Integer> [ <primitive> ]
+
+  """
+  Remove every element.
+
+  ```test
+  (OrderedCollection withAll: #(5 6)) removeAll size >>> 0
+  ```
+  """
+  method: removeAll ^<Self> [ <primitive> ]
+
+  method: remove: anObject ifAbsent: absentBlock [
+      | index |
+      index := self indexOf: anObject.
+      ^index = 0 ifTrue: [absentBlock value] ifFalse: [self removeAt: index]
+  ]
+
+  method: removeAllSuchThat: block ^<Self> [
+      self primReplaceAll: (self asArray reject: block)
+  ]
+
+  # --- Enumerating ---
+
+  """
+  Evaluate block for each element, in order.
+
+  ```test
+  | s | s := 0. (OrderedCollection withAll: #(1 2)) do: [:x | s := s + x]. s >>> 3
+  ```
+  """
+  method: do: block [ <primitive> ]
+
+  """
+  Put the elements in ascending order.
+
+  ```test
+  (OrderedCollection withAll: #(3 1 2)) sort asArray >>> #(1 2 3)
+  ```
+  """
+  method: sort ^<Self> [ ^self sort: nil ]
+
+  """
+  Put the elements in the order given by sortBlock, as for sorted:.
+
+  ```test
+  (OrderedCollection withAll: #(3 1 2)) sort: [:a :b | a >= b]; asArray >>> #(3 2 1)
+  ```
+  """
+  method: sort: sortBlock ^<Self> [ ^self primReplaceAll: (self primSortedBy: sortBlock) ]
+
+  # --- Converting ---
+
+  """
+  Answer an Array of the elements.
+
+  ```test
+  (OrderedCollection withAll: #(5 6)) asArray >>> #(5 6)
+  ```
+  """
+  method: asArray ^<Array> [ <primitive> ]
+
+  method: asOrderedCollection ^<OrderedCollection> [ ^self ]

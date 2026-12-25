@@ -34,6 +34,7 @@ type ParsedFile struct {
 type Pipeline struct {
 	VM      *vm.VM
 	Verbose io.Writer // nil = silent
+	Warn    io.Writer // where to report likely mistakes; nil = nowhere
 	Exclude []string  // source exclude glob patterns from manifest
 	DevMode bool      // when true, include dev-dependencies
 }
@@ -515,6 +516,14 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 
 		if len(classDef.Methods)+len(classDef.ClassMethods) > 0 {
 			p.logf("  %s: %d methods\n", classDef.Name, len(classDef.Methods)+len(classDef.ClassMethods))
+		}
+	}
+
+	if p.Warn != nil {
+		for i := range files {
+			for _, w := range compiler.CheckSourceFile(vmInst, files[i].SF, files[i].Namespace) {
+				fmt.Fprintf(p.Warn, "%s:%d:%d: warning: %s\n", files[i].Path, w.Pos.Line, w.Pos.Column, w.Message)
+			}
 		}
 	}
 

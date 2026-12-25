@@ -8,7 +8,7 @@ environment variable should be projected onto an object. It captures:
 - `setterSelector`  -- the one-argument selector to invoke on the target
                        (e.g., `#agentCommand:`)
 - `type`            -- a type symbol used for coercion (`#string`, `#integer`,
-                       `#bool`, `#duration`)
+                       `#bool`)
 - `default`         -- the value to apply when the variable is unset (ignored
                        when `required` is true)
 - `required`        -- if true, a missing variable produces a `Failure`
@@ -31,7 +31,6 @@ no Maggie equivalent.
 | `#string`    | value is passed through verbatim (after `trim`)                     |
 | `#integer`   | `parseInteger`; raises an `Error` when the string does not parse    |
 | `#bool`      | `true`/`1`/`yes` (case-insensitive) → `true`; everything else → `false` |
-| `#duration`  | delegates to `Duration parse:` when the class is loaded, else returns the trimmed string |
 
 ### Example
 
@@ -181,14 +180,6 @@ EnvBinding subclass: Object
           ^(lower = 'true') or: [(lower = '1') or: [lower = 'yes']]
       ].
 
-      aType = #duration ifTrue: [
-          "Delegate to Duration parse: when present; otherwise pass the trimmed
-          string through unchanged. Keeping this graceful lets EnvBinding land
-          before a Duration class is available without breaking callers."
-          Duration isNil ifTrue: [^trimmed].
-          ^Duration parse: trimmed
-      ].
-
       Error signal: 'Cli::EnvBinding: unknown type ', aType printString
   ]
 
@@ -204,7 +195,7 @@ EnvBinding subclass: Object
       commandBindings isNil ifTrue: [ commandBindings := Dictionary new ].
       list := commandBindings at: aCommand ifAbsent: [
           | l |
-          l := ArrayList new.
+          l := OrderedCollection new.
           commandBindings at: aCommand put: l.
           l
       ].
@@ -213,12 +204,12 @@ EnvBinding subclass: Object
   ]
 
   """
-  Return the bindings registered for `aCommand`, or an empty ArrayList if
+  Return the bindings registered for `aCommand`, or an empty OrderedCollection if
   none were ever registered.
   """
   classMethod: bindingsFor: aCommand [
-      commandBindings isNil ifTrue: [ ^ArrayList new ].
-      ^commandBindings at: aCommand ifAbsent: [ ArrayList new ]
+      commandBindings isNil ifTrue: [ ^OrderedCollection new ].
+      ^commandBindings at: aCommand ifAbsent: [ OrderedCollection new ]
   ]
 
   """
@@ -278,7 +269,7 @@ EnvBinding subclass: Object
   Default fallback with an unset env var:
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'PP_ENVBINDING_MISSING_XYZ_9f2a' setter: #add: type: #string default: 'fallback'.
   binding applyTo: target.
   (target at: 1) >>> 'fallback'
@@ -287,7 +278,7 @@ EnvBinding subclass: Object
   Required failure when the env var is unset:
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'PP_ENVBINDING_MISSING_XYZ_9f2a' setter: #add: type: #string default: nil required: true.
   result := binding applyTo: target.
   result isFailure >>> true
@@ -299,7 +290,7 @@ EnvBinding subclass: Object
   is stable across machines:
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'HOME' setter: #add: type: #string.
   binding applyTo: target.
   target size >>> 1
@@ -316,7 +307,7 @@ EnvBinding subclass: Object
   environment.
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'X' setter: #add: type: #string default: 'd'.
   binding applyRawValue: 'present' to: target.
   (target at: 1) >>> 'present'
@@ -325,7 +316,7 @@ EnvBinding subclass: Object
   Empty raw value falls back to the default:
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'X' setter: #add: type: #string default: 'd'.
   binding applyRawValue: '' to: target.
   (target at: 1) >>> 'd'
@@ -334,7 +325,7 @@ EnvBinding subclass: Object
   Empty raw value with `required: true` answers a Failure:
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'X' setter: #add: type: #string default: nil required: true.
   result := binding applyRawValue: '' to: target.
   result isFailure >>> true
@@ -345,7 +336,7 @@ EnvBinding subclass: Object
   Bool coercion on a present value:
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'X' setter: #add: type: #bool.
   binding applyRawValue: 'yes' to: target.
   (target at: 1) >>> true
@@ -354,7 +345,7 @@ EnvBinding subclass: Object
   Integer coercion on a present value:
 
   ```test
-  target := ArrayList new.
+  target := OrderedCollection new.
   binding := Cli::EnvBinding envName: 'X' setter: #add: type: #integer.
   binding applyRawValue: '42' to: target.
   (target at: 1) >>> 42
@@ -383,9 +374,7 @@ EnvBinding subclass: Object
   (Cli::EnvBinding envName: 'PP_X' setter: #x: type: #string) printString >>> 'Cli::EnvBinding(PP_X #x: #string)'
   ```
   """
-  method: printString ^<String> [
-      ^'Cli::EnvBinding(', envName, ' ', setterSelector printString, ' ', type printString, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'Cli::EnvBinding('; nextPutAll: envName; nextPut: $ ; print: setterSelector; nextPut: $ ; print: type; nextPut: $) ]
 
 
 # ===========================================================================
@@ -434,7 +423,7 @@ Command subclass: Object
 
   ```test
   cmd := Cli::Command new: 'envbind-demo-2'.
-  target := ArrayList new.
+  target := OrderedCollection new.
   cmd envBinding: (Cli::EnvBinding envName: 'PP_ENVBINDING_MISSING_ABCDE_123' setter: #add: type: #string default: 'fallback').
   cmd applyEnvBindings: target.
   (target at: 1) >>> 'fallback'

@@ -1,254 +1,321 @@
 """
-A mutable collection of key-value pairs with hashed lookup. Keys can be
-any object that responds to `hash` and `=`; symbols and strings are the
-most common key types.
+A collection of values, each stored under a key.
 
-Create dictionaries with the literal syntax `#{key -> value}` or
-incrementally with `Dictionary new` and `at:put:`. Pairs in the literal
-are separated by periods; keys and values can be any expression.
-
-Core operations (`at:`, `at:put:`, `includesKey:`, `size`, `keys`,
-`values`, `do:`, `keysAndValuesDo:`, `removeKey:`) are implemented as
-VM primitives. This file adds convenience methods on top.
+Keys are compared with = and must not change while they are in use. They stay
+in the order in which they were first added. Enumerating, as with do: and
+select:, means the values. Processes may share a Dictionary: each operation
+is atomic.
 
 ```test
-Dictionary new size >>> 0
-Dictionary new isEmpty >>> true
-#{#x -> 1. #y -> 2} size >>> 2
-(#{#name -> 'Alice'} at: #name) >>> 'Alice'
-```
-
-```example
-"Dictionary literal syntax"
-| d <Dictionary> |
-d := #{#name -> 'Alice'. #age -> 30. #active -> true}.
-d at: #name
-```
-
-```example
-"Build a dictionary with cascaded puts"
-| d <Dictionary> |
-d := Dictionary new.
-d at: #name put: 'Alice'.
-d at: #age put: 30.
-d size
+| d | d := Dictionary new. d at: #a put: 1. d at: #a >>> 1
+Dictionary new at: #z ifAbsent: [0] >>> 0
+(Dictionary new at: #a put: 1; yourself) printString >>> 'a Dictionary(#a->1)'
 ```
 """
 Dictionary subclass: Collection
 
-  # notEmpty inherited from Collection
-
   """
-  Return the value at key. If the key is absent, evaluate block,
-  store the result under key, and return it.
+  Answer a Dictionary from the elements of keys to those of values.
 
   ```test
-  d := Dictionary new.
-  d at: #x ifAbsentPut: [42] >>> 42
-  d at: #x >>> 42
-  d at: #x ifAbsentPut: [99] >>> 42
+  (Dictionary keys: #(a b) values: #(1 2)) at: #b >>> 2
+  ```
+  """
+  classMethod: keys: keys <SequenceableCollection> values: values <SequenceableCollection> ^<Dictionary> [
+      | result |
+      result := self new.
+      keys with: values do: [:key :value | result at: key put: value].
+      ^result
+  ]
+
+  # --- Accessing ---
+
+  """
+  Answer the value stored under key. Signal KeyNotFound if there is none.
+
+  ```test
+  (Dictionary new at: #a put: 1; yourself) at: #a >>> 1
+  [Dictionary new at: #z] on: KeyNotFound do: [:e | #none] >>> #none
+  ```
+  """
+  method: at: key [ <primitive> ]
+
+  """
+  Store value under key, and answer value.
+
+  ```test
+  Dictionary new at: #a put: 1 >>> 1
+  ```
+  """
+  method: at: key put: value [ <primitive> ]
+
+  """
+  Answer the value stored under key, or the value of block if there is none.
+
+  ```test
+  Dictionary new at: #z ifAbsent: [0] >>> 0
+  ```
+  """
+  method: at: key ifAbsent: block [ <primitive> ]
+
+  """
+  Answer the value stored under key. If there is none, store the value of block.
+
+  ```test
+  Dictionary new at: #a ifAbsentPut: [5] >>> 5
   ```
   """
   method: at: key ifAbsentPut: block [
-      (self includesKey: key)
-          ifTrue: [^self at: key]
-          ifFalse: [^self at: key put: block value]
+      ^self at: key ifAbsent: [self at: key put: block value]
   ]
 
   """
-  Evaluate block once for each key in the dictionary.
+  If there is a value under key, answer the result of block for it, else nil.
 
   ```test
-  d := Dictionary new.
-  d at: #a put: 1.
-  d keys size >>> 1
+  Dictionary new at: #z ifPresent: [:v | v + 1] >>> nil
   ```
   """
-  method: keysDo: block [
-      self keys do: block
-  ]
-
-  """
-  Evaluate block once for each value in the dictionary.
-
-  ```test
-  d := Dictionary new.
-  d at: #a put: 10.
-  acc := ArrayList new.
-  d valuesDo: [:v | acc add: v].
-  acc size >>> 1
-  ```
-  """
-  method: valuesDo: block [
-      self values do: block
-  ]
-
-  """
-  Return a new dictionary containing only the associations whose value
-  satisfies block. Keys are preserved.
-
-  ```test
-  d := Dictionary new.
-  d at: #a put: 1. d at: #b put: 2. d at: #c put: 3.
-  (d select: [:v | v > 1]) size >>> 2
-  ```
-  """
-  method: select: block ^<Dictionary> [
-      | result <Dictionary> |
-      result := Dictionary new.
-      self keysAndValuesDo: [:k :v | (block value: v) ifTrue: [result at: k put: v]].
-      ^result
-  ]
-
-  """
-  Return a new Dictionary of the entries whose KEY and VALUE satisfy the
-  two-argument block.
-
-  ```test
-  d := Dictionary new.
-  d at: 1 put: 'a'.
-  d at: 2 put: 'b'.
-  (d keysAndValuesSelect: [:k :v | k > 1]) size >>> 1
-  ```
-
-  ```example
-  d keysAndValuesSelect: [:k :v | k > 1]
-  ```
-  """
-  method: keysAndValuesSelect: aBlock ^<Dictionary> [
-      | result |
-      result := Dictionary new.
-      self keysAndValuesDo: [:k :v | (aBlock value: k value: v) ifTrue: [result at: k put: v]].
-      ^result
-  ]
-
-  """
-  Return a new dictionary excluding associations whose value satisfies block.
-  Keys are preserved. (Overrides the Enumerable default, which assumed an
-  Array-returning select:.)
-
-  ```test
-  d := Dictionary new.
-  d at: #a put: 1. d at: #b put: 2. d at: #c put: 3.
-  (d reject: [:v | v > 1]) size >>> 1
-  ```
-  """
-  method: reject: block ^<Dictionary> [
-      ^self select: [:v | (block value: v) not]
-  ]
-
-  """
-  Return a new dictionary with the same keys and each value transformed by
-  block.
-
-  ```test
-  d := Dictionary new.
-  d at: #a put: 1. d at: #b put: 2.
-  (d collect: [:v | v * 10]) at: #b >>> 20
-  ```
-  """
-  method: collect: block ^<Dictionary> [
-      | result <Dictionary> |
-      result := Dictionary new.
-      self keysAndValuesDo: [:k :v | result at: k put: (block value: v)].
-      ^result
-  ]
-
-  """
-  Return a shallow copy of the dictionary. The new dictionary has the
-  same keys and values but is a distinct object.
-
-  ```test
-  d := Dictionary new.
-  d at: #x put: 1.
-  c := d copy.
-  c at: #x >>> 1
-  c size >>> 1
-  ```
-  """
-  method: copy ^<Dictionary> [
-      | newDict <Dictionary> |
-      newDict := Dictionary new.
-      self keysAndValuesDo: [:k :v | newDict at: k put: v].
-      ^newDict
-  ]
-
-  """
-  Return a human-readable string representation of the dictionary.
-
-  ```test
-  Dictionary new printString >>> 'Dictionary()'
-  ```
-  """
-  method: printString ^<String> [
-      | s <String> |
-      s := 'Dictionary('.
-      self keysAndValuesDo: [:key :value |
-          s := s, key printString, ' -> ', value printString, ' '
-      ].
-      s := s, ')'.
-      ^s
-  ]
-
-  # --- Primitives ---
-
-  """Create a new empty dictionary."""
-  classMethod: new ^<Dictionary> [ <primitive> ]
-
-  """Return the value associated with key, or nil if not present."""
-  method: at: key [ <primitive> ]
-
-  """Associate value with key. Returns value."""
-  method: at: key put: value [ <primitive> ]
-
-  """Return the value at key, or evaluate block if absent."""
-  method: at: key ifAbsent: block [ <primitive> ]
-
-  """If key exists, evaluate block with its value; otherwise return nil."""
   method: at: key ifPresent: block [ <primitive> ]
 
-  """Return true if the dictionary contains key."""
-  method: includesKey: key ^<Boolean> [ <primitive> ]
-
   """
-  Remove the entry for key and return its value. Signals KeyNotFound (a
-  NotFound) if key is absent; use removeKey:ifAbsent: when absence is
-  expected.
+  Answer the result of presentBlock for the value under key or, if there is
+  none, the value of absentBlock.
 
   ```test
-  d := Dictionary new.
-  d at: #a put: 1.
-  d removeKey: #a >>> 1
-  d size >>> 0
-  [d removeKey: #a] on: KeyNotFound do: [:e | #missing] >>> #missing
+  Dictionary new at: #z ifPresent: [:v | v + 1] ifAbsent: [0] >>> 0
+  ```
+  """
+  method: at: key ifPresent: presentBlock ifAbsent: absentBlock [
+      ^presentBlock cull: (self at: key ifAbsent: [^absentBlock value])
+  ]
+
+  """
+  Answer an Array of the keys.
+
+  ```test
+  (Dictionary new at: #a put: 1; yourself) keys >>> #(a)
+  ```
+  """
+  method: keys ^<Array> [ <primitive> ]
+
+  """
+  Answer an Array of the values.
+
+  ```test
+  (Dictionary new at: #a put: 1; yourself) values >>> #(1)
+  ```
+  """
+  method: values ^<Array> [ <primitive> ]
+
+  """
+  Answer an Array of Associations.
+
+  ```test
+  (Dictionary new at: #a put: 1; yourself) associations >>> {#a -> 1}
+  ```
+  """
+  method: associations ^<Array> [ ^self keys with: self values collect: [:key :value | key -> value] ]
+
+  """
+  Answer a key whose value equals anObject, or nil.
+
+  ```test
+  (Dictionary new at: #a put: 1; yourself) keyAtValue: 1 >>> #a
+  ```
+  """
+  method: keyAtValue: anObject [ ^self keyAtValue: anObject ifAbsent: [nil] ]
+
+  """
+  Answer a key whose value equals anObject, or the value of block.
+
+  ```test
+  Dictionary new keyAtValue: 1 ifAbsent: [0] >>> 0
+  ```
+  """
+  method: keyAtValue: anObject ifAbsent: block [
+      self keysAndValuesDo: [:key :value | anObject = value ifTrue: [^key]].
+      ^block value
+  ]
+
+  """
+  Answer the number of keys.
+
+  ```test
+  Dictionary new size >>> 0
+  ```
+  """
+  method: size ^<Integer> [ <primitive> ]
+
+  """
+  Answer whether there is a value under key.
+
+  ```test
+  Dictionary new includesKey: #a >>> false
+  ```
+  """
+  method: includesKey: key ^<Boolean> [ <primitive> ]
+
+  # --- Adding and removing ---
+
+  """
+  Store the value of an Association under its key, and answer the Association.
+
+  ```test
+  (Dictionary new add: #a -> 1; yourself) at: #a >>> 1
+  ```
+  """
+  method: add: anAssociation <Association> [
+      self at: anAssociation key put: anAssociation value.
+      ^anAssociation
+  ]
+
+  """
+  Store each value of another Dictionary, or each of a collection of
+  Associations, under its key.
+
+  ```test
+  (Dictionary new addAll: {#a -> 1}; yourself) at: #a >>> 1
+  ```
+  """
+  method: addAll: aCollection [
+      (aCollection isKindOf: Dictionary)
+          ifTrue: [aCollection keysAndValuesDo: [:key :value | self at: key put: value]]
+          ifFalse: [aCollection do: [:each | self add: each]].
+      ^aCollection
+  ]
+
+  """
+  Remove a key and answer its value. Signal KeyNotFound if there is none.
+
+  ```test
+  (Dictionary new at: #a put: 1; yourself) removeKey: #a >>> 1
   ```
   """
   method: removeKey: key [ <primitive> ]
 
   """
-  Remove the entry for key and return its value; if absent, evaluate block
-  and return its result. The tolerant form of removeKey:.
+  Remove a key and answer its value, or the value of block if there is none.
 
   ```test
-  Dictionary new removeKey: #a ifAbsent: [#missing] >>> #missing
+  Dictionary new removeKey: #a ifAbsent: [0] >>> 0
   ```
   """
   method: removeKey: key ifAbsent: block [ <primitive> ]
 
-  """Return an array of all keys."""
-  method: keys ^<Array> [ <primitive> ]
+  """
+  Remove every key.
 
-  """Return an array of all values."""
-  method: values ^<Array> [ <primitive> ]
+  ```test
+  (Dictionary new at: #a put: 1; yourself) removeAll size >>> 0
+  ```
+  """
+  method: removeAll ^<Self> [ <primitive> ]
 
-  """Return the number of entries."""
-  method: size ^<Integer> [ <primitive> ]
+  # --- Enumerating ---
 
-  """Return true if the dictionary has no entries."""
-  method: isEmpty ^<Boolean> [ <primitive> ]
+  """
+  Evaluate block for each value.
 
-  """Evaluate block once for each value."""
-  method: do: block [ <primitive> ]
+  ```test
+  | s | s := 0. (Dictionary new at: #a put: 1; yourself) do: [:v | s := s + v]. s >>> 1
+  ```
+  """
+  method: do: block [ self values do: block ]
 
-  """Evaluate block with each key-value pair."""
+  """
+  Evaluate block for each key.
+
+  ```test
+  | k | (Dictionary new at: #a put: 1; yourself) keysDo: [:each | k := each]. k >>> #a
+  ```
+  """
+  method: keysDo: block [ self keys do: block ]
+
+  """
+  The same as do:.
+
+  ```test
+  | s | s := 0. (Dictionary new at: #a put: 1; yourself) valuesDo: [:v | s := s + v]. s >>> 1
+  ```
+  """
+  method: valuesDo: block [ self values do: block ]
+
+  """
+  Evaluate block for each key and value.
+
+  ```test
+  | r | (Dictionary new at: #a put: 1; yourself) keysAndValuesDo: [:k :v | r := {k. v}]. r >>> #(a 1)
+  ```
+  """
   method: keysAndValuesDo: block [ <primitive> ]
+
+  """
+  Evaluate block for each Association.
+
+  ```test
+  | r | (Dictionary new at: #a put: 1; yourself) associationsDo: [:each | r := each]. r >>> #a -> 1
+  ```
+  """
+  method: associationsDo: block [ self associations do: block ]
+
+  """
+  Answer a Dictionary from the same keys to the results of block.
+
+  ```test
+  ((Dictionary new at: #a put: 1; yourself) collect: [:v | v + 1]) at: #a >>> 2
+  ```
+  """
+  method: collect: block ^<Dictionary> [
+      | result |
+      result := self class new.
+      self keysAndValuesDo: [:key :value | result at: key put: (block value: value)].
+      ^result
+  ]
+
+  """
+  Answer a Dictionary of the values for which block answers true.
+
+  ```test
+  ((Dictionary new at: #a put: 1; yourself) select: [:v | v > 1]) size >>> 0
+  ```
+  """
+  method: select: block ^<Dictionary> [ ^self keysAndValuesSelect: [:key :value | block value: value] ]
+
+  """
+  Answer a Dictionary of the keys and values for which block answers true.
+
+  ```test
+  ((Dictionary new at: #a put: 1; yourself) keysAndValuesSelect: [:k :v | k = #a]) size >>> 1
+  ```
+  """
+  method: keysAndValuesSelect: block ^<Dictionary> [
+      | result |
+      result := self class new.
+      self keysAndValuesDo: [:key :value |
+          (block value: key value: value) ifTrue: [result at: key put: value]].
+      ^result
+  ]
+
+  # --- Comparing ---
+
+  """
+  Answer whether other is a Dictionary with equal keys and values.
+
+  ```test
+  Dictionary new = Dictionary new >>> true
+  ```
+  """
+  method: = other <Object> ^<Boolean> [
+      self == other ifTrue: [^true].
+      (self class == other class and: [self size = other size]) ifFalse: [^false].
+      self keysAndValuesDo: [:key :value |
+          (other at: key ifAbsent: [^false]) = value ifFalse: [^false]].
+      ^true
+  ]
+
+  method: hash ^<Integer> [
+      ^self associations inject: self size into: [:hash :each | hash bitXor: each hash]
+  ]
+
+  method: printElementsOn: aStream [ self associations asOrderedCollection printElementsOn: aStream ]

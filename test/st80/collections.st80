@@ -158,3 +158,37 @@ Set new remove: 1 ==> !NotFound
 | b | b := ByteArray new: 2. b at: 1 put: 256 ==> !Error
 #[104 105] asString ==> 'hi'
 'hi' asByteArray ==> #[104 105]
+"Keys whose hashes collide"
+| d | d := Dictionary new. 1 to: 20 do: [:i | d at: (Collider with: i) put: i]. d size ==> 20
+| d | d := Dictionary new. 1 to: 20 do: [:i | d at: (Collider with: i) put: i]. d at: (Collider with: 7) ==> 7
+| d | d := Dictionary new. 1 to: 20 do: [:i | d at: (Collider with: i) put: i]. 1 to: 19 do: [:i | d removeKey: (Collider with: i)]. d values ==> #(20)
+| s | s := Set new. 1 to: 9 do: [:i | s add: (Collider with: i \\ 3)]. s size ==> 3
+"Keys of every kind"
+| d | d := Dictionary new. d at: 1 put: #a. d at: 1.0 ==> #a
+| d | d := Dictionary new. d at: 'k' put: 1. d at: 'k' copy ==> 1
+| d | d := Dictionary new. d at: 'k' put: 1. d includesKey: #k ==> false
+| d | d := Dictionary new. d at: 2 ** 70 put: 1. d at: 2 ** 70 ==> 1
+| d | d := Dictionary new. d at: #(1 (2 3)) put: 1. d at: (Array with: 1 with: #(2 3)) ==> 1
+| d | d := Dictionary new. d at: nil put: 1. d at: nil ==> 1
+| d | d := Dictionary new. d at: #a put: 1. d at: #a put: 2. d size ==> 1
+"Removing what is not there"
+OrderedCollection new removeFirst ==> !Error
+OrderedCollection new removeLast ==> !Error
+(OrderedCollection with: 1) removeAt: 2 ==> !SubscriptOutOfBounds
+Dictionary new removeKey: 1 ==> !KeyNotFound
+Dictionary new removeKey: 1 ifAbsent: [#none] ==> #none
+Set new remove: 1 ==> !NotFound
+Set new remove: 1 ifAbsent: [#none] ==> #none
+"Building one collection from another"
+(OrderedCollection withAll: (OrderedCollection with: 7 with: 8)) asArray ==> #(7 8)
+(OrderedCollection new addAll: (Set with: 3); yourself) asArray ==> #(3)
+(OrderedCollection new addAll: (1 to: 3); yourself) asArray ==> #(1 2 3)
+OrderedCollection new addAll: 42 ==> !Error
+OrderedCollection withAll: nil ==> !Error
+"Sorting"
+#(3 1 2) sort ==> #(1 2 3)
+#(3 1 2) sort: [:a :b | a > b] ==> #(3 2 1)
+| a | a := #(3 1 2) copy. a sorted. a ==> #(3 1 2)
+#('b' 'a') sorted ==> #('a' 'b')
+#(1 $a) sorted ==> !Error
+#(1 2) sorted: [:a :b | nil] ==> !Error

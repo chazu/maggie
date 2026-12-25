@@ -278,3 +278,5 @@ Block subclass: Object
 
   """Fork the block with restricted global access."""
   method: forkRestricted: restrictions <Array> ^<Process> ! <Process> [ <primitive> ]
+
+  method: isBlock ^<Boolean> [ ^true ]

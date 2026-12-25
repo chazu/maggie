@@ -48,3 +48,5 @@ p exitCode "=> -1 (killed)"
 ```
 """
 ExternalProcess subclass: Object
+
+  method: printOn: aStream [ aStream nextPutAll: self printString ]

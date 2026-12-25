@@ -200,7 +200,7 @@ func TestExecEnvInjection(t *testing.T) {
 	dictObj := vm.registry.GetDictionaryObject(dict)
 	key := vm.registry.NewStringValue("MAGGIE_TEST_VAR")
 	val := vm.registry.NewStringValue("it_works")
-	dictObj.Put(vm.registry, key, val)
+	dictObj.SetKey(vm, key, val)
 
 	vm.Send(proc, "env:", []Value{dict})
 	vm.Send(proc, "run", nil)

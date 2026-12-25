@@ -144,6 +144,7 @@ type Interpreter struct {
 	selectorValue2 int
 	selectorNew    int
 	selectorClass  int
+	selectorHash   int
 }
 
 // NewInterpreter creates a new standalone interpreter backed by a fresh VM.
@@ -201,6 +202,7 @@ func (interp *Interpreter) internWellKnownSelectors() {
 	interp.selectorValue2 = interp.Selectors.Intern("value:value:")
 	interp.selectorNew = interp.Selectors.Intern("new")
 	interp.selectorClass = interp.Selectors.Intern("class")
+	interp.selectorHash = interp.Selectors.Intern("hash")
 }
 
 // LookupGlobal returns the value of a global, respecting process restrictions.
@@ -1728,24 +1730,15 @@ func (i *Interpreter) primitiveTimes(a, b Value) Value {
 
 func (i *Interpreter) primitiveDiv(a, b Value) Value {
 	if a.IsSmallInt() && b.IsSmallInt() {
-		if b.SmallInt() == 0 {
-			// Raise a catchable ZeroDivide, consistent with //, \\, and the
-			// SmallInteger slow-path / (returning nil silently corrupted code
-			// that relied on / raising like every other division operator).
-			return i.vm.SignalZeroDivide()
+		x, y := a.SmallInt(), b.SmallInt()
+		if y != 0 && x%y == 0 {
+			// MinSmallInt / -1 overflows the 48-bit range; promote.
+			return i.vm.registry.NewIntegerValue(x / y)
 		}
-		// MinSmallInt / -1 overflows the 48-bit range; promote.
-		return i.vm.registry.NewIntegerValue(a.SmallInt() / b.SmallInt())
-	}
-	if a.IsFloat() && b.IsFloat() {
+	} else if a.IsFloat() && b.IsFloat() && b.Float64() != 0 {
 		return FromFloat64(a.Float64() / b.Float64())
 	}
-	if a.IsSmallInt() && b.IsFloat() {
-		return FromFloat64(float64(a.SmallInt()) / b.Float64())
-	}
-	if a.IsFloat() && b.IsSmallInt() {
-		return FromFloat64(a.Float64() / float64(b.SmallInt()))
-	}
+	// Everything else (a Fraction result, ZeroDivide, mixed kinds) is in /.
 	return i.sendBinaryFallback(a, b, i.selectorDiv)
 }
 
@@ -1812,35 +1805,17 @@ func (i *Interpreter) primitiveGE(a, b Value) Value {
 }
 
 func (i *Interpreter) primitiveEQ(a, b Value) Value {
-	if a == b {
-		if a.IsFloat() {
-			return FromBool(a.Float64() == a.Float64()) // NaN = NaN is false (IEEE 754)
-		}
-		return True // identical NaN-boxed values (incl. equal SmallInts, nil, booleans)
+	switch {
+	case a.IsSmallInt() && b.IsSmallInt():
+		return FromBool(a == b)
+	case a.IsFloat() && b.IsFloat():
+		return FromBool(a.Float64() == b.Float64()) // NaN is not equal to itself
+	case IsStringValue(a):
+		return FromBool(a == b || IsStringValue(b) && i.vm.registry.CompareStrings(a, b))
+	case a.IsSymbol() || a == Nil || a == True || a == False:
+		return FromBool(a == b)
 	}
-	// Fast paths for the common value types.
-	if a.IsFloat() && b.IsFloat() {
-		return FromBool(a.Float64() == b.Float64())
-	}
-	if IsStringValue(a) && IsStringValue(b) {
-		return FromBool(i.vm.registry.CompareStrings(a, b))
-	}
-	if a.IsSmallInt() && b.IsSmallInt() {
-		// Equal SmallInts are identical (handled above); distinct ones differ.
-		return False
-	}
-	// A BigInteger or a user object may define value equality, so dispatch to
-	// the receiver's = method — returning False here silently broke BigInteger
-	// equality (e.g. (100 factorial) = (100 factorial) answered false) and every
-	// user-defined = override. For all other receiver kinds (nil, booleans,
-	// symbols, characters, strings/floats already handled, or a type mismatch),
-	// identity above already settled equality, so the answer is False. Narrowing
-	// the fallback this way also avoids invoking = primitives (e.g. String) that
-	// answer nil for an incomparable argument, which would break `… ifTrue:`.
-	if IsBigIntValue(a) || a.IsObject() {
-		return i.sendBinaryFallback(a, b, i.selectorEQ)
-	}
-	return False
+	return i.sendBinaryFallback(a, b, i.selectorEQ)
 }
 
 func (i *Interpreter) primitiveNE(a, b Value) Value {

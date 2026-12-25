@@ -132,7 +132,7 @@ func (i *Inspector) InspectDepth(v Value, depth int) *InspectionResult {
 		return i.inspectObject(v, depth)
 
 	default:
-		// No specialized view (ArrayList, Block, Exception, Go objects, …),
+		// No specialized view (OrderedCollection, Block, Exception, Go objects, …),
 		// but the VM still knows the class: report it rather than raw bits.
 		result.Type = "Unknown"
 		result.Value = fmt.Sprintf("<unknown:0x%016x>", v.hi)

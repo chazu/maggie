@@ -3,6 +3,7 @@ package format
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/chazu/maggie/compiler"
 )
@@ -277,6 +278,9 @@ func (f *formatter) formatTraitDef(trait *compiler.TraitDef) {
 		for i, req := range trait.Requires {
 			if i > 0 {
 				f.write(" ")
+			}
+			if c := req[0]; c == '_' || unicode.IsLetter(rune(c)) {
+				f.write("#")
 			}
 			f.write(req)
 		}
@@ -557,14 +561,7 @@ func (f *formatter) formatExpr(expr compiler.Expr) {
 		f.write("$" + string(e.Value))
 
 	case *compiler.ArrayLiteral:
-		f.write("#(")
-		for i, elem := range e.Elements {
-			if i > 0 {
-				f.write(" ")
-			}
-			f.formatLiteralArrayElement(elem)
-		}
-		f.write(")")
+		f.formatArrayLiteral(e)
 
 	case *compiler.DynamicArray:
 		f.write("{")
@@ -933,18 +930,25 @@ func (f *formatter) formatLiteralArrayElement(expr compiler.Expr) {
 			f.formatSymbol(e)
 		}
 	case *compiler.ArrayLiteral:
-		// Nested literal array
-		f.write("#(")
-		for i, elem := range e.Elements {
-			if i > 0 {
-				f.write(" ")
-			}
-			f.formatLiteralArrayElement(elem)
-		}
-		f.write(")")
+		f.formatArrayLiteral(e)
 	default:
 		f.formatExpr(expr)
 	}
+}
+
+func (f *formatter) formatArrayLiteral(e *compiler.ArrayLiteral) {
+	open, end := "#(", ")"
+	if e.Bytes {
+		open, end = "#[", "]"
+	}
+	f.write(open)
+	for i, elem := range e.Elements {
+		if i > 0 {
+			f.write(" ")
+		}
+		f.formatLiteralArrayElement(elem)
+	}
+	f.write(end)
 }
 
 // isBareArraySymbol reports whether a symbol can be written without # inside

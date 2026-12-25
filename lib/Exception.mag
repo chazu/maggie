@@ -1,0 +1,296 @@
+"""
+Something unusual that a program signals and a handler may act on.
+
+```test
+[1 / 0] on: ZeroDivide do: [:e | e return: 0] >>> 0
+[Error signal: 'no'] on: Error do: [:e | e messageText] >>> 'no'
+```
+"""
+Exception subclass: Object
+
+  # --- Signalling ---
+
+  """
+  Create an exception and signal it. The value is what a handler resumes
+  with; an Error that nothing handles ends the process.
+
+  ```test
+  [Error signal] on: Error do: [:e | e class] >>> Error
+  ```
+  """
+  classMethod: signal [ <primitive> ]
+
+  """
+  Create an exception with a description and signal it.
+
+  ```test
+  [Error signal: 'no'] on: Error do: [:e | e messageText] >>> 'no'
+  ```
+  """
+  classMethod: signal: aString <String> [ <primitive> ]
+
+  """
+  Signal the receiver.
+
+  ```test
+  [Error new signal] on: Error do: [:e | 1] >>> 1
+  ```
+  """
+  method: signal [ <primitive> ]
+
+  """
+  Signal the receiver with a description.
+
+  ```test
+  [Error new signal: 'no'] on: Error do: [:e | e messageText] >>> 'no'
+  ```
+  """
+  method: signal: aString <String> [ <primitive> ]
+
+  """
+  What happens when nothing handles the exception; its value is the value
+  of the signal. An Error ends the process. A Notification answers nil and
+  a Warning prints itself first.
+
+  ```test
+  Notification signal >>> nil
+  ```
+  """
+  method: defaultAction [ <primitive> ]
+
+  """
+  Answer whether a handler may resume the exception. Errors may not be,
+  except for MessageNotUnderstood.
+
+  ```test
+  Warning new isResumable >>> true
+  ZeroDivide new isResumable >>> false
+  ```
+  """
+  method: isResumable ^<Boolean> [ <primitive> ]
+
+  # --- What happened ---
+
+  """
+  Answer the description, which is the class name if none was given.
+
+  ```test
+  (Error new messageText: 'no'; messageText) >>> 'no'
+  Error new messageText >>> 'Error'
+  ```
+  """
+  method: messageText ^<String> [ <primitive> ]
+
+  """
+  Set the description.
+
+  ```test
+  (Error new messageText: 'no'; messageText) >>> 'no'
+  ```
+  """
+  method: messageText: aString <String> ^<Self> [ <primitive> ]
+
+  """
+  Answer the class name and the description.
+
+  ```test
+  (Error new messageText: 'no'; description) >>> 'Error: no'
+  ```
+  """
+  method: description ^<String> [ <primitive> ]
+
+  """
+  Answer whatever object was attached to the exception, or nil.
+
+  ```test
+  (Error new tag: 42; tag) >>> 42
+  ```
+  """
+  method: tag [ <primitive> ]
+
+  """
+  Attach an object to the exception, for its handler.
+
+  ```test
+  (Error new tag: 42; tag) >>> 42
+  ```
+  """
+  method: tag: anObject ^<Self> [ <primitive> ]
+
+  """
+  Answer the selector of the method that signalled the exception, or for a
+  MessageNotUnderstood the selector that was not understood.
+
+  ```test
+  [3 foo] on: MessageNotUnderstood do: [:e | e selector] >>> #foo
+  ```
+  """
+  method: selector ^<Symbol> [ <primitive> ]
+
+  """
+  Answer the context that signalled the exception.
+
+  ```test
+  [1 / 0] on: ZeroDivide do: [:e | e signalerContext isNil] >>> false
+  ```
+  """
+  method: signalerContext ^<Context> [ <primitive> ]
+
+  """
+  Answer the stack when the exception was signalled, a line for each method.
+
+  ```test
+  [1 / 0] on: ZeroDivide do: [:e | e stackTrace isString] >>> true
+  ```
+  """
+  method: stackTrace ^<String> [ <primitive> ]
+
+  """
+  Answer the description and the stack.
+
+  ```test
+  [1 / 0] on: ZeroDivide do: [:e | e printStackTrace includesSubstring: 'ZeroDivide'] >>> true
+  ```
+  """
+  method: printStackTrace ^<String> [ <primitive> ]
+
+  # --- Leaving a handler ---
+
+  """
+  End on:do: with the value nil.
+
+  ```test
+  [1 / 0] on: ZeroDivide do: [:e | e return. 5] >>> nil
+  ```
+  """
+  method: return [ <primitive> ]
+
+  """
+  End on:do: with the given value.
+
+  ```test
+  [1 / 0] on: ZeroDivide do: [:e | e return: 0. 5] >>> 0
+  ```
+  """
+  method: return: anObject [ <primitive> ]
+
+  """
+  Go back to where the exception was signalled, with nil as the value.
+
+  ```test
+  [Warning signal: 'careful'. 5] on: Warning do: [:e | e resume] >>> 5
+  ```
+  """
+  method: resume [ <primitive> ]
+
+  """
+  Go back to where the exception was signalled, with the given value.
+
+  ```test
+  [(Warning signal: 'careful') + 1] on: Warning do: [:e | e resume: 5] >>> 6
+  ```
+  """
+  method: resume: anObject [ <primitive> ]
+
+  """
+  Evaluate the protected block again.
+
+  ```test
+  n := 0. [n := n + 1. 1 / (n - 1)] on: ZeroDivide do: [:e | e retry] >>> 1
+  ```
+  """
+  method: retry [ <primitive> ]
+
+  """
+  Evaluate another block in place of the protected one.
+
+  ```test
+  [1 / 0] on: ZeroDivide do: [:e | e retryUsing: [7]] >>> 7
+  ```
+  """
+  method: retryUsing: aBlock <Block> [ <primitive> ]
+
+  """
+  Let the next handler out deal with the exception, and answer what it
+  resumes with.
+
+  ```test
+  [[Warning signal. 1] on: Warning do: [:e | e outer. 2]] on: Warning do: [:e | e resume] >>> 2
+  ```
+  """
+  method: outer [ <primitive> ]
+
+  """
+  Let the next handler out deal with the exception, as if this handler did
+  not exist.
+
+  ```test
+  [[1 / 0] on: ZeroDivide do: [:e | e pass. 1]] on: ZeroDivide do: [:e | 2] >>> 2
+  ```
+  """
+  method: pass [ <primitive> ]
+
+  """
+  Signal another exception in place of this one.
+
+  ```test
+  [[1 / 0] on: ZeroDivide do: [:e | e resignalAs: (Error new messageText: 'x')]] on: Error do: [:e | e messageText] >>> 'x'
+  ```
+  """
+  method: resignalAs: anException <Exception> [ <primitive> ]
+
+  # --- Handling ---
+
+  """
+  Answer a selector for on:do: that handles both classes.
+
+  ```test
+  [1 / 0] on: KeyNotFound, ZeroDivide do: [:e | 0] >>> 0
+  ```
+  """
+  classMethod: , another ^<ExceptionSet> [ ^ExceptionSet withAll: {self}, another asExceptionArray ]
+
+  classMethod: asExceptionArray ^<Array> [ ^{self} ]
+
+  """
+  Answer whether a handler for the receiver handles an exception. on:do:
+  sends this to its first argument.
+
+  ```test
+  Error handles: ZeroDivide new >>> true
+  ```
+  """
+  classMethod: handles: anException ^<Boolean> [ ^anException isKindOf: self ]
+
+"""
+Several exception classes for one handler, made by joining them with commas.
+
+```test
+[nil foo] on: ZeroDivide, MessageNotUnderstood do: [:e | #caught] >>> #caught
+```
+"""
+ExceptionSet subclass: Object
+  instanceVars: classes
+
+  classMethod: withAll: anArray <Array> ^<ExceptionSet> [ ^self basicNew setClasses: anArray ]
+  method: setClasses: anArray <Array> ^<Self> [ classes := anArray ]
+
+  """
+  Answer a selector that handles another class as well.
+
+  ```test
+  [nil foo] on: ZeroDivide, KeyNotFound, MessageNotUnderstood do: [:e | 1] >>> 1
+  ```
+  """
+  method: , another ^<ExceptionSet> [ ^ExceptionSet withAll: classes, another asExceptionArray ]
+
+  method: asExceptionArray ^<Array> [ ^classes ]
+
+  """
+  Answer whether a handler for the receiver handles an exception.
+
+  ```test
+  (ZeroDivide, KeyNotFound) handles: ZeroDivide new >>> true
+  ```
+  """
+  method: handles: anException ^<Boolean> [ ^classes anySatisfy: [:each | each handles: anException] ]

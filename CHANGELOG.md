@@ -1,5 +1,57 @@
 # Changelog
 
+## 2026-12-25 — A small, solid Smalltalk
+
+The project is cut back to the language, and the language now behaves like
+Smalltalk-80 wherever `docs/CONVENTIONS.md` does not say otherwise. The suite
+in `test/st80/` pins that down with about 700 ordinary expressions.
+
+**Removed**: the AOT compiler, the TUI, CUE, DuckDB, gRPC, tuple space, web
+and Yutani parts. See the commit that cut scope for the full list.
+
+**Exceptions**
+- A handler runs on top of the code that signalled, so `resume:`, `retry`,
+  `outer`, `pass` and `signalerContext` work; `ensure:` blocks run in order.
+- An undefined name, a block given the wrong number of arguments, `^` out of
+  a method that has returned and an abstract method each signal an error.
+- `ZeroDivide, KeyNotFound` makes an `ExceptionSet` for `on:do:`.
+
+**Numbers**
+- `/` is exact: `10 / 4` is the Fraction `5/2`. Use `//` or `quo:` for whole
+  numbers. `1 = 1.0`, and numbers of every kind mix and compare exactly.
+- A Float always prints with a decimal point.
+- `pow:`, `asin`, `acos`, `atan`, `atan2:`, `log10` and `asSmallInt` are now
+  `raisedTo:` or `**`, `arcSin`, `arcCos`, `arcTan`, `arcTan2:`, `log` and
+  `asInteger`.
+
+**Collections and streams**
+- `ArrayList` is now `OrderedCollection`, with `addFirst:` and
+  `removeFirst` as cheap as at the other end. `Bag`, `SortedCollection`,
+  `IdentityDictionary`, `Interval`, `Association`, `Point` and `ByteArray`
+  (with `#[1 2 3]` literals) are new.
+- Sets and Dictionaries keep insertion order, and use the `=` and `hash` that
+  a key defines. `Dictionary>>at:` signals `KeyNotFound`.
+- `add:` and `addAll:` answer what was added; use `yourself` to get the
+  collection from a cascade.
+- `max`, `min`, `detect:` and `removeFirst` signal when there is nothing to
+  answer.
+- `ReadStream`, `WriteStream` and `ReadWriteStream` are the ST-80 streams.
+- A `^nil`-style literal array holds `true`, `false`, `nil`, nested arrays and
+  symbols without `#`: `#(1 $a foo (2 3))`.
+
+**Objects**
+- `new` sends `initialize`. A `new` that did so itself now does it twice.
+- Printing goes through `printOn:`; a class that overrode `printString`
+  should override `printOn:` instead.
+- `instVarAt:` counts from 1 and signals when out of range.
+- Cryptographic primitives and `fromHex` answer ByteArrays, not Strings.
+  Strings are sequences of characters, not bytes.
+
+**Tools**
+- Loading a file warns, with its path and line, about a name that nothing
+  defines and a message that no class implements.
+- `mag typecheck` names the file in each warning.
+
 ## 2026-09-29 — Fresh-eyes audit: semantics and wire changes
 
 Most fixes in this sweep restore documented behaviour; these change what

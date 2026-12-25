@@ -1,320 +1,413 @@
 """
-A stream that produces values on demand via a generator block.
+A position in a sequence, from which to read or at which to write.
 
-Streams bridge collections and demand-driven production. Create from a
-generator block via `on:` (the block returns successive values; nil signals
-end of stream), or from a collection via `over:` / `asStream` — collection
-streams track the collection's size, so nil is an ordinary element and is
-never swallowed.
-
-The combinators (`collect:`, `select:`, `reject:`, `take:`, `drop:`,
-`asArray`) are EAGER: each drains the stream and answers an Array.
+This class defines everything that needs only next, peek and atEnd. Use
+ReadStream to go through a collection, and WriteStream to build one.
 
 ```test
-(Stream on: [:i | i <= 3 ifTrue: [i] ifFalse: [nil]]) collect: [:x | x * 2] >>> #(2 4 6 )
-#(1 2 3 4 5) asStream select: [:x | x > 3] >>> #(4 5 )
-#(10 20 30) asStream next >>> 10
-```
-
-```test
-"nil elements survive collection streams"
-(Stream over: #(1 nil 2)) asArray >>> #(1 nil 2 )
+| s | s := ReadStream on: 'one two'. s upTo: $ ; upToEnd >>> 'two'
+(WriteStream on: String new) print: 3; nextPutAll: '!'; contents >>> '3!'
 ```
 """
 Stream subclass: Object
-  instanceVars: generator index exhausted limit lookahead hasLookahead
 
   """
-  Create a stream from a generator block. The block receives a 1-based
-  index and returns the next value, or nil to signal end of stream.
-  (A generator stream therefore cannot produce nil elements — use
-  `over:` for collections that may contain nil.)
+  Read the next element and answer it, or nil at the end.
 
   ```test
-  s := Stream on: [:i | i <= 3 ifTrue: [i * 10] ifFalse: [nil]].
-  s next >>> 10
-  s next >>> 20
-  s next >>> 30
-  s atEnd >>> true
+  #(1 2) readStream next >>> 1
   ```
   """
-  classMethod: on: aBlock [
-      ^self new initGenerator: aBlock
-  ]
+  method: next [ ^self shouldNotImplement ]
 
   """
-  Create a stream over a collection's elements. The stream is bounded by
-  the collection's size, so nil elements pass through unharmed.
+  Answer the next element without reading it, or nil at the end.
 
   ```test
-  s := Stream over: #(10 20 30).
-  s next >>> 10
-  s next >>> 20
-  s next >>> 30
-  s atEnd >>> true
+  #(1 2) readStream peek >>> 1
   ```
   """
-  classMethod: over: aCollection [
-      | arr |
-      arr := aCollection.
-      ^self new initGenerator: [:i | arr at: i] limit: aCollection size
-  ]
-
-  method: initGenerator: aBlock [
-      generator := aBlock.
-      index := 1.
-      exhausted := false.
-  ]
+  method: peek [ ^self shouldNotImplement ]
 
   """
-  Initialize a bounded stream (used by `over:`).
-
-  ```example
-  Stream new initGenerator: [:i | i * 2] limit: 5
-  ```
-  """
-  method: initGenerator: aBlock limit: n [
-      generator := aBlock.
-      index := 1.
-      exhausted := false.
-      limit := n.
-  ]
-
-  """
-  Return the next value from the stream, or nil when exhausted. For a
-  bounded (collection) stream a nil answer can also be a genuine nil
-  element — use `atEnd` to distinguish.
+  Answer whether nothing is left to read.
 
   ```test
-  s := Stream over: #(42).
-  s next >>> 42
-  s next >>> nil
+  #() readStream atEnd >>> true
   ```
   """
-  method: next [
-      | val |
+  method: atEnd ^<Boolean> [ ^self shouldNotImplement ]
+
+  # What to collect elements in: the kind of collection the stream is on.
+  method: species ^<Class> [ ^Array ]
+
+  """
+  Read n elements. Answer fewer at the end.
+
+  ```test
+  'hello' readStream next: 3 >>> 'hel'
+  ```
+  """
+  method: next: n <Integer> [
+      ^self species streamContents: [:out |
+          n timesRepeat: [self atEnd ifFalse: [out nextPut: self next]]]
+  ]
+
+  """
+  Read up to the next element that equals anObject. Answer what came before it.
+
+  ```test
+  'key=value' readStream upTo: $= >>> 'key'
+  ```
+  """
+  method: upTo: anObject [
+      ^self species streamContents: [:out | | each |
+          [self atEnd or: [(each := self next) = anObject]] whileFalse: [out nextPut: each]]
+  ]
+
+  """
+  Read everything that is left.
+
+  ```test
+  'hello' readStream next; upToEnd >>> 'ello'
+  ```
+  """
+  method: upToEnd [
+      ^self species streamContents: [:out | self do: [:each | out nextPut: each]]
+  ]
+
+  """
+  Read a line and answer it without its end, or nil at the end of the stream.
+
+  ```test
+  'one' readStream nextLine >>> 'one'
+  ```
+  """
+  method: nextLine [
+      | line |
       self atEnd ifTrue: [^nil].
-      hasLookahead == true ifTrue: [
-          val := lookahead.
-          lookahead := nil.
-          hasLookahead := false.
-          ^val
-      ].
-      val := generator value: index.
-      index := index + 1.
-      ^val
+      line := self upTo: Character lf.
+      ^(line notEmpty and: [line last = Character cr]) ifTrue: [line allButLast] ifFalse: [line]
   ]
 
   """
-  Return true if the stream has no more values.
+  Read past n elements.
 
   ```test
-  s := Stream over: #().
-  s atEnd >>> true
-  ```
-
-  ```test
-  (Stream over: #(nil)) atEnd >>> false
-  ```
-
-  ```test
-  "a stateful generator is called once per element, not once per probe"
-  q := ArrayList new. q add: 1; add: 2; add: 3.
-  (Stream on: [:i | q isEmpty ifTrue: [nil] ifFalse: [q removeFirst]]) asArray >>> #(1 2 3 )
+  'hello' readStream skip: 2; next >>> $l
   ```
   """
-  method: atEnd ^<Boolean> [
-      | val |
-      exhausted ifTrue: [^true].
-      limit isNil ifFalse: [
-          index > limit ifTrue: [exhausted := true. ^true].
-          ^false
-      ].
-      "A generator stream can only learn it is at its end by producing the
-      next value. Buffer that value for `next` rather than discarding it, so
-      the generator runs exactly once per index."
-      hasLookahead == true ifTrue: [^false].
-      val := generator value: index.
-      index := index + 1.
-      val isNil ifTrue: [
-          exhausted := true.
-          ^true
-      ].
-      lookahead := val.
-      hasLookahead := true.
-      ^false
+  method: skip: n <Integer> ^<Self> [ n timesRepeat: [self next] ]
+
+  """
+  Read past white space.
+
+  ```test
+  '  hi' readStream skipSeparators; next >>> $h
+  ```
+  """
+  method: skipSeparators ^<Self> [
+      [self atEnd not and: [self peek isSeparator]] whileTrue: [self next]
   ]
 
   """
-  Evaluate block for each remaining element.
+  Read the next element if it equals anObject, and answer whether it did.
 
   ```test
-  sum := 0.
-  (Stream over: #(1 2 3)) do: [:x | sum := sum + x].
-  sum >>> 6
+  '-5' readStream peekFor: $- >>> true
   ```
   """
-  method: do: aBlock [
-      [self atEnd] whileFalse: [aBlock value: self next].
-  ]
-
-  """
-  Collect remaining elements into an array (eager).
-
-  ```test
-  (Stream over: #(1 2 3)) collect: [:x | x * 2] >>> #(2 4 6 )
-  (Stream over: #()) collect: [:x | x] >>> #()
-  ```
-  """
-  method: collect: aBlock ^<Array> [
-      | result |
-      result := ArrayList new.
-      [self atEnd] whileFalse: [result add: (aBlock value: self next)].
-      ^result asArray
-  ]
-
-  """
-  Select elements matching a predicate into an array (eager).
-
-  ```test
-  (Stream over: #(1 2 3 4 5)) select: [:x | x > 3] >>> #(4 5 )
-  (Stream over: #(1 2 3)) select: [:x | x even] >>> #(2 )
-  ```
-  """
-  method: select: aBlock ^<Array> [
-      | result val |
-      result := ArrayList new.
-      [self atEnd] whileFalse: [
-          val := self next.
-          (aBlock value: val) ifTrue: [result add: val].
-      ].
-      ^result asArray
-  ]
-
-  """
-  Reject elements matching a predicate (eager).
-
-  ```test
-  (Stream over: #(1 2 3 4 5)) reject: [:x | x > 3] >>> #(1 2 3 )
-  ```
-  """
-  method: reject: aBlock ^<Array> [
-      ^self select: [:each | (aBlock value: each) not]
-  ]
-
-  """
-  Detect the first element matching a predicate, or nil if none.
-
-  ```test
-  (Stream over: #(1 2 3 4 5)) detect: [:x | x > 3] >>> 4
-  (Stream over: #(1 2 3)) detect: [:x | x > 10] >>> nil
-  ```
-  """
-  method: detect: aBlock [
-      | val |
-      [self atEnd] whileFalse: [
-          val := self next.
-          (aBlock value: val) ifTrue: [^val].
-      ].
-      ^nil
-  ]
-
-  """
-  Accumulate a value by applying block to each element.
-
-  ```test
-  (Stream over: #(1 2 3 4)) inject: 0 into: [:sum :x | sum + x] >>> 10
-  ```
-  """
-  method: inject: initial into: aBlock [
-      | result |
-      result := initial.
-      [self atEnd] whileFalse: [result := aBlock value: result value: self next].
-      ^result
-  ]
-
-  """
-  Return true if any element satisfies the predicate.
-
-  ```test
-  (Stream over: #(1 2 3)) anySatisfy: [:x | x > 2] >>> true
-  (Stream over: #(1 2 3)) anySatisfy: [:x | x > 10] >>> false
-  ```
-  """
-  method: anySatisfy: aBlock ^<Boolean> [
-      [self atEnd] whileFalse: [
-          (aBlock value: self next) ifTrue: [^true].
-      ].
-      ^false
-  ]
-
-  """
-  Return true if all elements satisfy the predicate.
-
-  ```test
-  (Stream over: #(2 4 6)) allSatisfy: [:x | x even] >>> true
-  (Stream over: #(2 3 6)) allSatisfy: [:x | x even] >>> false
-  ```
-  """
-  method: allSatisfy: aBlock ^<Boolean> [
-      [self atEnd] whileFalse: [
-          (aBlock value: self next) ifFalse: [^false].
-      ].
+  method: peekFor: anObject ^<Boolean> [
+      (self atEnd or: [self peek ~= anObject]) ifTrue: [^false].
+      self next.
       ^true
   ]
 
   """
-  Take at most n elements from the stream (eager).
+  Read everything that is left, evaluating block for each element.
 
   ```test
-  (Stream over: #(1 2 3 4 5)) take: 3 >>> #(1 2 3 )
-  (Stream over: #(1 2)) take: 5 >>> #(1 2 )
+  | n | n := 0. #(1 2 3) readStream do: [:x | n := n + x]. n >>> 6
   ```
   """
-  method: take: n ^<Array> [
-      | result count |
-      result := ArrayList new.
-      count := 0.
-      [self atEnd not and: [count < n]] whileTrue: [
-          result add: self next.
-          count := count + 1.
-      ].
-      ^result asArray
+  method: do: block [ [self atEnd] whileFalse: [block value: self next] ]
+
+"""
+A stream that reads the elements of a collection in order.
+
+```test
+(ReadStream on: #(1 2 3)) next; next >>> 2
+```
+"""
+ReadStream subclass: Stream
+  instanceVars: collection position size
+
+  """
+  Answer a stream at the beginning of a collection.
+
+  ```test
+  (ReadStream on: #(1 2 3)) upToEnd >>> #(1 2 3)
+  ```
+  """
+  classMethod: on: aCollection ^<ReadStream> [ ^self basicNew setCollection: aCollection ]
+
+  method: setCollection: aCollection ^<Self> [
+      collection := aCollection.
+      size := aCollection size.
+      position := 0
+  ]
+
+  method: species ^<Class> [ ^collection species ]
+
+  method: next [
+      position < size ifFalse: [^nil].
+      ^collection at: (position := position + 1)
+  ]
+  method: peek [ ^position < size ifTrue: [collection at: position + 1] ifFalse: [nil] ]
+  method: atEnd ^<Boolean> [ ^position >= size ]
+
+  method: upToEnd [ ^self next: size - position ]
+  method: next: n <Integer> [
+      | start |
+      start := position + 1.
+      position := position + n min: size.
+      ^collection copyFrom: start to: position
   ]
 
   """
-  Skip n elements, then return the rest as an array (eager).
+  Answer how many elements come before the next one.
 
   ```test
-  (Stream over: #(1 2 3 4 5)) drop: 2 >>> #(3 4 5 )
-  (Stream over: #(1 2)) drop: 5 >>> #()
+  'hello' readStream next; position >>> 1
   ```
   """
-  method: drop: n ^<Array> [
-      | count |
-      count := 0.
-      [self atEnd not and: [count < n]] whileTrue: [
-          self next.
-          count := count + 1.
-      ].
-      ^self asArray
+  method: position ^<Integer> [ ^position ]
+
+  """
+  Continue after the first n elements.
+
+  ```test
+  'hello' readStream position: 4; next >>> $o
+  ```
+  """
+  method: position: n <Integer> ^<Self> [
+      (n between: 0 and: size) ifFalse: [^self error: 'the position must be from 0 to ', size printString].
+      position := n
   ]
 
   """
-  Collect all remaining elements into an array (eager).
+  Go back to the beginning.
 
   ```test
-  (Stream over: #(1 2 3)) asArray >>> #(1 2 3 )
-  (Stream over: #(1 nil 3)) asArray >>> #(1 nil 3 )
-  ```
-
-  ```example
-  #(1 2 3) asStream asArray
+  'hello' readStream next; reset; next >>> $h
   ```
   """
-  method: asArray ^<Array> [
-      | result |
-      result := ArrayList new.
-      [self atEnd] whileFalse: [result add: self next].
-      ^result asArray
+  method: reset ^<Self> [ position := 0 ]
+
+  """
+  Answer the whole collection.
+
+  ```test
+  'hello' readStream next; contents >>> 'hello'
+  ```
+  """
+  method: contents [ ^collection ]
+
+"""
+A stream that builds a collection.
+
+What kind depends on the argument of on:. On a String the stream takes
+Characters and Strings, and everything else by way of print: or display:.
+
+```test
+(WriteStream on: String new) nextPutAll: 'x = '; print: 1/2; contents >>> 'x = (1/2)'
+(WriteStream on: Array new) nextPut: 1; nextPut: 2; contents >>> #(1 2)
+```
+"""
+WriteStream subclass: Stream
+  instanceVars: pieces kind isText
+
+  """
+  Answer an empty stream that builds a collection of the kind of its argument.
+
+  ```test
+  (WriteStream on: 'abc') contents >>> ''
+  ```
+  """
+  classMethod: on: aCollection ^<WriteStream> [ ^self basicNew setKind: aCollection ]
+
+  """
+  Answer a stream that adds to the contents of a collection.
+
+  ```test
+  (WriteStream with: 'abc') nextPut: $d; contents >>> 'abcd'
+  ```
+  """
+  classMethod: with: aCollection ^<WriteStream> [
+      ^(self on: aCollection) nextPutAll: aCollection; yourself
   ]
+
+  method: setKind: aCollection ^<Self> [
+      isText := aCollection isString.
+      kind := aCollection species.
+      pieces := OrderedCollection new
+  ]
+
+  method: species ^<Class> [ ^kind ]
+
+  # --- Writing ---
+
+  """
+  Write one element, and answer it.
+
+  ```test
+  String streamContents: [:s | s nextPut: $a] >>> 'a'
+  ```
+  """
+  method: nextPut: anObject [
+      (isText and: [anObject isCharacter not])
+          ifTrue: [^TypeError signal: 'a stream on a String takes a Character, not ', anObject printString].
+      ^pieces add: anObject
+  ]
+
+  """
+  Write each element of a collection, and answer the collection.
+
+  ```test
+  String streamContents: [:s | s nextPutAll: 'ab'] >>> 'ab'
+  ```
+  """
+  method: nextPutAll: aCollection [
+      (isText and: [aCollection isString]) ifTrue: [^pieces add: aCollection].
+      aCollection do: [:each | self nextPut: each].
+      ^aCollection
+  ]
+
+  """
+  Write anObject's printString.
+
+  ```test
+  String streamContents: [:s | s print: 'a'] >>> '''a'''
+  ```
+  """
+  method: print: anObject ^<Self> [ anObject printOn: self ]
+
+  """
+  Write anObject's displayString.
+
+  ```test
+  String streamContents: [:s | s display: 'a'] >>> 'a'
+  ```
+  """
+  method: display: anObject ^<Self> [ anObject displayOn: self ]
+
+  """
+  The same as display:, but easier to repeat.
+
+  ```test
+  String streamContents: [:s | s << 'a' << 3] >>> 'a3'
+  ```
+  """
+  method: << anObject ^<Self> [ anObject displayOn: self ]
+
+  """
+  Write a space.
+
+  ```test
+  String streamContents: [:s | s space] >>> ' '
+  ```
+  """
+  method: space ^<Self> [ self nextPut: Character space ]
+
+  """
+  Write a tab.
+
+  ```test
+  (String streamContents: [:s | s tab]) >>> String tab
+  ```
+  """
+  method: tab ^<Self> [ self nextPut: Character tab ]
+
+  """
+  Write a carriage return.
+
+  ```test
+  (String streamContents: [:s | s cr]) >>> String cr
+  ```
+  """
+  method: cr ^<Self> [ self nextPut: Character cr ]
+
+  """
+  Write a line feed, which ends a line on Unix.
+
+  ```test
+  (String streamContents: [:s | s nl]) >>> String lf
+  ```
+  """
+  method: nl ^<Self> [ self nextPut: Character lf ]
+
+  # --- Reading back ---
+
+  """
+  Answer the number of elements written.
+
+  ```test
+  (WriteStream with: 'abc') size >>> 3
+  ```
+  """
+  method: size ^<Integer> [ ^self contents size ]
+
+  """
+  Answer whether nothing has been written.
+
+  ```test
+  (WriteStream on: '') isEmpty >>> true
+  ```
+  """
+  method: isEmpty ^<Boolean> [ ^self size = 0 ]
+
+  """
+  Answer everything written so far.
+
+  ```test
+  (WriteStream with: 'abc') contents >>> 'abc'
+  ```
+  """
+  method: contents [
+      | whole |
+      isText ifFalse: [^kind withAll: pieces].
+      whole := pieces join: ''.
+      pieces size > 1 ifTrue: [pieces removeAll; add: whole].
+      ^whole
+  ]
+
+"""
+A stream that reads back what is written to it. Writing always adds to the end.
+
+```test
+(ReadWriteStream on: String new) nextPutAll: 'hello'; next: 2 >>> 'he'
+```
+"""
+ReadWriteStream subclass: WriteStream
+  instanceVars: position
+
+  method: setKind: aCollection ^<Self> [
+      super setKind: aCollection.
+      position := 0
+  ]
+
+  method: next [
+      self atEnd ifTrue: [^nil].
+      ^self contents at: (position := position + 1)
+  ]
+  method: peek [ ^self atEnd ifTrue: [nil] ifFalse: [self contents at: position + 1] ]
+  method: atEnd ^<Boolean> [ ^position >= self size ]
+
+  """
+  Read from the beginning.
+
+  ```test
+  (ReadWriteStream with: 'hello') next; reset; next >>> $h
+  ```
+  """
+  method: reset ^<Self> [ position := 0 ]

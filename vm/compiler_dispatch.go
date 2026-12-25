@@ -65,11 +65,10 @@ func (g *GoCompilerBackend) Compile(source string, class *Class) (*CompiledMetho
 }
 
 // DoItCompileFunc compiles eval input (a statement sequence with optional
-// leading temps) into a synthetic doIt method, returning semantic warnings
-// alongside. compiler.CompileDoIt is the canonical implementation; it wraps
+// leading temps) into a synthetic doIt method. compiler.CompileDoIt is the canonical implementation; it wraps
 // the final statement in a return at the AST level, so no textual splicing
 // can corrupt string literals or block bodies.
-type DoItCompileFunc func(source string, selectors *SelectorTable, symbols *SymbolTable, registry *ObjectRegistry) (*CompiledMethod, []string, error)
+type DoItCompileFunc func(source string, selectors *SelectorTable, symbols *SymbolTable, registry *ObjectRegistry) (*CompiledMethod, error)
 
 // registeredDoItCompiler is installed by the compiler package's init (the
 // compiler package imports vm; vm cannot import compiler).
@@ -81,25 +80,12 @@ func RegisterDoItCompiler(fn DoItCompileFunc) {
 	registeredDoItCompiler = fn
 }
 
-// CompileExpression compiles eval input via the registered doIt compiler,
-// discarding warnings. Use CompileExpressionWithWarnings when the caller
-// can surface them.
+// CompileExpression compiles eval input via the registered doIt compiler.
 func (g *GoCompilerBackend) CompileExpression(source string) (*CompiledMethod, error) {
-	method, _, err := g.CompileExpressionWithWarnings(source)
-	return method, err
-}
-
-// CompileExpressionWithWarnings compiles eval input and returns semantic
-// warnings (e.g. possibly-undefined variables) alongside.
-func (g *GoCompilerBackend) CompileExpressionWithWarnings(source string) (*CompiledMethod, []string, error) {
 	if registeredDoItCompiler == nil {
-		return nil, nil, fmt.Errorf("no doIt compiler registered (import the compiler package)")
+		return nil, fmt.Errorf("no doIt compiler registered (import the compiler package)")
 	}
-	method, warnings, err := registeredDoItCompiler(source, g.vm.Selectors, g.vm.Symbols, g.vm.registry)
-	if err != nil {
-		return nil, warnings, err
-	}
-	return method, warnings, nil
+	return registeredDoItCompiler(source, g.vm.Selectors, g.vm.Symbols, g.vm.registry)
 }
 
 // Name returns the name of this backend.
@@ -149,17 +135,4 @@ func (vm *VM) CompileExpression(source string) (*CompiledMethod, error) {
 		return nil, nil
 	}
 	return vm.compilerBackend.CompileExpression(source)
-}
-
-// CompileExpressionWithWarnings compiles eval input and returns semantic
-// warnings alongside (for diagnostics surfaces like the LSP).
-func (vm *VM) CompileExpressionWithWarnings(source string) (*CompiledMethod, []string, error) {
-	if vm.compilerBackend == nil {
-		return nil, nil, nil
-	}
-	if g, ok := vm.compilerBackend.(*GoCompilerBackend); ok {
-		return g.CompileExpressionWithWarnings(source)
-	}
-	method, err := vm.compilerBackend.CompileExpression(source)
-	return method, nil, err
 }

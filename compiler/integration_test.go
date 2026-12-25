@@ -372,7 +372,7 @@ func TestIntegrationAbs(t *testing.T) {
 
 	// Compile abs method (different from primitive)
 	source := `myAbs
-	self < 0 ifTrue: [^self negated].
+	self < 0 ifTrue: [^0 - self].
 	^self`
 
 	method, err := Compile(source, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), nil)

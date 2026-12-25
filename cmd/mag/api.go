@@ -22,7 +22,7 @@ func handleApiCommand(vmInst *vm.VM, args []string) int {
 	if wantsHelp(args) {
 		subcmdUsage("api [class] [--json] [--all]",
 			"Print the API (classes and selectors) of the loaded image.",
-			"Examples:\n  mag api            # all classes\n  mag api ArrayList  # one class\n  mag api --json")
+			"Examples:\n  mag api            # all classes\n  mag api Dictionary # one class\n  mag api --json")
 		return 0
 	}
 	asJSON := false

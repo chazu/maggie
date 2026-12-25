@@ -1,0 +1,116 @@
+"""
+A fixed number of bytes: Integers from 0 to 255.
+
+```test
+#[104 105] asString >>> 'hi'
+'hi' asByteArray >>> #[104 105]
+```
+"""
+ByteArray subclass: SequenceableCollection
+
+  """
+  Answer a ByteArray of size zeros.
+
+  ```test
+  ByteArray new: 2 >>> #[0 0]
+  ```
+  """
+  classMethod: new: size <Integer> ^<ByteArray> [ <primitive> ]
+
+  """
+  Answer a ByteArray of the elements of another collection.
+
+  ```test
+  ByteArray withAll: #(1 2) >>> #[1 2]
+  ```
+  """
+  classMethod: withAll: aCollection ^<ByteArray> [
+      | result i |
+      result := self new: aCollection size.
+      i := 0.
+      aCollection do: [:each | result at: (i := i + 1) put: each].
+      ^result
+  ]
+
+  """
+  Answer the number of bytes.
+
+  ```test
+  #[1 2] size >>> 2
+  ```
+  """
+  method: size ^<Integer> [ <primitive> ]
+
+  """
+  Answer the byte at a position.
+
+  ```test
+  #[1 2] at: 2 >>> 2
+  ```
+  """
+  method: at: index <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Replace the byte at a position, and answer the new one.
+
+  ```test
+  | b | b := ByteArray new: 2. b at: 1 put: 255. b >>> #[255 0]
+  ```
+  """
+  method: at: index <Integer> put: value <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Evaluate block for each byte, in order.
+
+  ```test
+  | s | s := 0. #[1 2] do: [:x | s := s + x]. s >>> 3
+  ```
+  """
+  method: do: block [ <primitive> ]
+
+  # The results of block need not be bytes.
+  method: collect: block ^<Array> [ ^self primCollect: block ]
+
+  """
+  Answer the String that the bytes are the UTF-8 encoding of.
+
+  ```test
+  #[195 169] asString >>> 'é'
+  ```
+  """
+  method: asString ^<String> [ <primitive> ]
+
+  """
+  Answer the bytes in hexadecimal.
+
+  ```test
+  #[1 255] hex >>> '01ff'
+  ```
+  """
+  method: hex ^<String> [
+      ^(self collect: [:each | (each printString: 16) asLowercase padLeft: 2 with: $0]) join: ''
+  ]
+
+  method: asByteArray ^<ByteArray> [ ^self ]
+
+  """
+  Answer two hexadecimal digits for each byte.
+
+  ```test
+  #[255 10] asHex >>> 'ff0a'
+  ```
+  """
+  method: asHex ^<String> [ <primitive> ]
+
+  """
+  Append the receiver as a literal.
+
+  ```test
+  #[1 2] printString >>> '#[1 2]'
+  ```
+  """
+  method: printOn: aStream [
+      aStream nextPutAll: '#['.
+      self do: [:each | aStream print: each] separatedBy: [aStream space].
+      aStream nextPut: $]
+  ]

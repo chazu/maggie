@@ -217,9 +217,7 @@ Channel subclass: Object
   Channel new printString >>> 'a Channel'
   ```
   """
-  method: printString ^<String> [
-      ^'a Channel'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Channel' ]
 
   # --- Class-side primitives ---
 

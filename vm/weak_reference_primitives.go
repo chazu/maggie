@@ -11,8 +11,7 @@ func (vm *VM) registerWeakReferencePrimitives() {
 	// Create a new weak reference to the given object
 	c.AddClassMethod1(vm.Selectors, "on:", func(v *VM, recv Value, target Value) Value {
 		if !target.IsObject() {
-			// Can only create weak refs to objects
-			return Nil
+			return v.SignalTypeError("on:", 1, "an object made from a class", target)
 		}
 		obj := ObjectFromValueRaw(target) // Don't follow forwarding for the target
 		if obj == nil {

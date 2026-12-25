@@ -893,7 +893,7 @@ func TestCompileExprRunsCellAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompileExpr: %v", err)
 	}
-	viaDoIt, _, err := CompileDoIt(src, selectors, symbols, registry)
+	viaDoIt, err := CompileDoIt(src, selectors, symbols, registry)
 	if err != nil {
 		t.Fatalf("CompileDoIt: %v", err)
 	}

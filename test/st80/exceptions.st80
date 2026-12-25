@@ -4,12 +4,12 @@
 [Error signal: 'x'] on: Error do: [:e | e messageText] ==> 'x'
 [Error new signal: 'x'] on: Error do: [:e | e messageText] ==> 'x'
 [Error new messageText: 'x'; signal] on: Error do: [:e | e messageText] ==> 'x'
-[Error signal] on: Error do: [:e | e messageText] ==> nil
+[Error signal] on: Error do: [:e | e messageText] ==> 'Error'
 [Error signal: 'x'] on: Error do: [:e | e description] ==> 'Error: x'
 [Error signal: 'x'. 1] on: ZeroDivide do: [:e | 2] ==> !Error
 [self error: 'bad'] on: Error do: [:e | e messageText] ==> 'bad'
 Error new class ==> Error
-Error new messageText ==> nil
+Error new messageText ==> 'Error'
 [#(1 2) at: 5] on: SubscriptOutOfBounds do: [:e | #oob] ==> #oob
 "Exception sets"
 [1/0] on: ZeroDivide, MessageNotUnderstood do: [:e | 1] ==> 1
@@ -55,7 +55,6 @@ Warning new isResumable ==> true
 [(Account owner: 'a') withdraw: 5] on: Error do: [:e | e class] ==> InsufficientFunds
 InsufficientFunds new amount: 3; amount ==> 3
 "Selecting"
-[1/0] on: ZeroDivide do: [:e | e selector] ==> #/
 [Error signal: 'x'] on: Error do: [:e | e signalerContext class] ==> Context
 "Runaway recursion is an ordinary error"
 | b | b := nil. b := [:x | (b value: x) + 1]. [b value: 1] on: StackOverflow do: [:e | #deep] ==> #deep

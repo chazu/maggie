@@ -1,0 +1,9 @@
+"""
+A Dictionary that compares keys with == instead of =.
+
+```test
+| d | d := IdentityDictionary new. d at: #(1) copy put: 1. d includesKey: #(1) copy >>> false
+(IdentityDictionary new at: #a put: 1; yourself) at: #a >>> 1
+```
+"""
+IdentityDictionary subclass: Dictionary

@@ -578,88 +578,37 @@ func (s *LspServer) references(v *vm.VM, word string) []protocol.Location {
 // lineErrorRe extracts "line N: message" from parser error strings.
 var lineErrorRe = regexp.MustCompile(`line (\d+): (.+)`)
 
-// lineNumRe extracts just the line number from diagnostics like
-// "line N, column M: message".
-var lineNumRe = regexp.MustCompile(`line (\d+)`)
-
 // analyzeSourceFileWarnings runs semantic analysis over every method in a
-// parsed source file, using the live VM's global names so lib-class references
-// don't produce spurious "undefined" warnings. Returns deduplicated warning
-// messages. (Warnings are not yet source-position-anchored.)
-func (s *LspServer) analyzeSourceFileWarnings(sf *compiler.SourceFile) []string {
-	var globals []string
-	// Per class: the instance variables in scope (inherited first, as
-	// AllInstVarNames orders them) and the class variables visible to it.
-	// Without the inherited ones, a subclass method using its superclass's
-	// ivars (or class variables) was warned "may be undefined".
-	ivarsFor := make(map[*compiler.ClassDef][]string, len(sf.Classes))
-	cvarsFor := make(map[*compiler.ClassDef][]string, len(sf.Classes))
-	if _, err := s.worker.DoConcurrent(func(v *vm.VM) interface{} {
-		for name := range v.GlobalsSnapshot() {
-			globals = append(globals, name)
-		}
-		namespace := ""
-		if sf.Namespace != nil {
-			namespace = sf.Namespace.Name
-		}
-		var imports []string
-		for _, imp := range sf.Imports {
-			imports = append(imports, imp.Path)
-		}
-		local := make(map[string]*compiler.ClassDef, len(sf.Classes))
-		for _, cd := range sf.Classes {
-			local[cd.Name] = cd
-		}
-		for _, cd := range sf.Classes {
-			var ivars, cvars []string
-			seen := map[*compiler.ClassDef]bool{}
-			// Walk the chain through this file's classes, then finish it
-			// with the live class the chain reaches.
-			for cur := cd; cur != nil && !seen[cur]; {
-				seen[cur] = true
-				ivars = append(append([]string{}, cur.InstanceVariables...), ivars...)
-				cvars = append(cvars, cur.ClassVariables...)
-				if cur.Superclass == "" {
-					break
-				}
-				if next, ok := local[cur.Superclass]; ok && next != cur {
-					cur = next
-					continue
-				}
-				if cls := v.Classes.LookupWithImports(cur.Superclass, namespace, imports); cls != nil {
-					ivars = append(append([]string{}, cls.AllInstVarNames()...), ivars...)
-					cvars = append(cvars, cls.AllClassVarNames()...)
-				}
-				break
-			}
-			ivarsFor[cd], cvarsFor[cd] = ivars, cvars
-		}
-		return nil
-	}); err != nil {
+// parsed source file, against the names that the live VM defines.
+func (s *LspServer) analyzeSourceFileWarnings(sf *compiler.SourceFile) []compiler.Warning {
+	namespace := ""
+	if sf.Namespace != nil {
+		namespace = sf.Namespace.Name
+	}
+	result, err := s.worker.DoConcurrent(func(v *vm.VM) interface{} {
+		return compiler.CheckSourceFile(v, sf, namespace)
+	})
+	if err != nil {
 		return nil
 	}
+	return result.([]compiler.Warning)
+}
 
-	seen := make(map[string]bool)
-	var out []string
-	add := func(ws []string) {
-		for _, w := range ws {
-			if !seen[w] {
-				seen[w] = true
-				out = append(out, w)
-			}
+// warningDiagnostics converts compiler warnings, whose positions are 1-based.
+func warningDiagnostics(warnings []compiler.Warning) []protocol.Diagnostic {
+	severity, source := protocol.DiagnosticSeverityWarning, lspName
+	out := make([]protocol.Diagnostic, len(warnings))
+	for i, w := range warnings {
+		pos := protocol.Position{
+			Line:      protocol.UInteger(max(w.Pos.Line-1, 0)),
+			Character: protocol.UInteger(max(w.Pos.Column-1, 0)),
 		}
-	}
-	for _, cd := range sf.Classes {
-		known := append(append([]string{}, globals...), cvarsFor[cd]...)
-		for _, m := range cd.Methods {
-			add(compiler.AnalyzeWithGlobals(m, ivarsFor[cd], known))
+		out[i] = protocol.Diagnostic{
+			Range:    protocol.Range{Start: pos, End: pos},
+			Severity: &severity,
+			Source:   &source,
+			Message:  w.Message,
 		}
-		for _, m := range cd.ClassMethods {
-			add(compiler.AnalyzeWithGlobals(m, nil, known))
-		}
-	}
-	for _, m := range sf.Methods { // extension methods
-		add(compiler.AnalyzeWithGlobals(m, nil, globals))
 	}
 	return out
 }
@@ -674,23 +623,7 @@ func (s *LspServer) publishDiagnostics(ctx *glsp.Context, uri protocol.DocumentU
 	if strings.HasSuffix(string(uri), ".mag") {
 		sf, parseErr := compiler.ParseSourceFileFromString(text)
 		if parseErr == nil && sf != nil {
-			// Parse succeeded — run semantic analysis and publish warnings
-			// (undefined variables, unreachable code). Known globals come from
-			// the live VM so lib-class references don't warn. Warnings carry no
-			// source position yet, so they anchor at the top of the file.
-			warnSeverity := protocol.DiagnosticSeverityWarning
-			warnSource := lspName
-			for _, w := range s.analyzeSourceFileWarnings(sf) {
-				diagnostics = append(diagnostics, protocol.Diagnostic{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 0, Character: 0},
-						End:   protocol.Position{Line: 0, Character: 0},
-					},
-					Severity: &warnSeverity,
-					Source:   &warnSource,
-					Message:  w,
-				})
-			}
+			diagnostics = warningDiagnostics(s.analyzeSourceFileWarnings(sf))
 		}
 		if parseErr != nil {
 			// Parser errors are formatted as "parse errors: [line N: msg; line M: msg]"
@@ -727,52 +660,19 @@ func (s *LspServer) publishDiagnostics(ctx *glsp.Context, uri protocol.DocumentU
 			}
 		}
 	} else {
-		// Non-.mag files: try as expression (REPL-style). Semantic warnings
-		// (e.g. possibly-undefined variables — the "typo silently compiles
-		// to a nil global" case) are published at Warning severity.
-		type evalDiag struct {
-			compileErr string
-			warnings   []string
-		}
-		result, err := s.worker.DoConcurrent(func(v *vm.VM) interface{} {
-			_, warnings, compileErr := v.CompileExpressionWithWarnings(text)
-			d := evalDiag{warnings: warnings}
-			if compileErr != nil {
-				d.compileErr = compileErr.Error()
-			}
-			return d
-		})
-		if err == nil {
-			d := result.(evalDiag)
-			if d.compileErr != "" {
-				diagnostics = append(diagnostics, protocol.Diagnostic{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: 0, Character: 0},
-						End:   protocol.Position{Line: 0, Character: 0},
-					},
-					Severity: &severity,
-					Source:   &source,
-					Message:  d.compileErr,
-				})
-			}
-			warnSeverity := protocol.DiagnosticSeverityWarning
-			for _, w := range d.warnings {
-				line := protocol.UInteger(0)
-				if m := lineNumRe.FindStringSubmatch(w); m != nil {
-					if n, convErr := strconv.Atoi(m[1]); convErr == nil && n > 0 {
-						line = protocol.UInteger(n - 1)
-					}
-				}
-				diagnostics = append(diagnostics, protocol.Diagnostic{
-					Range: protocol.Range{
-						Start: protocol.Position{Line: line, Character: 0},
-						End:   protocol.Position{Line: line, Character: 0},
-					},
-					Severity: &warnSeverity,
-					Source:   &source,
-					Message:  w,
-				})
-			}
+		// Non-.mag files: try as expression (REPL-style).
+		method, err := compiler.ParseDoIt(text)
+		if err != nil {
+			diagnostics = append(diagnostics, protocol.Diagnostic{
+				Severity: &severity,
+				Source:   &source,
+				Message:  err.Error(),
+			})
+		} else {
+			// A one-method class gives the expression the same checks.
+			diagnostics = warningDiagnostics(s.analyzeSourceFileWarnings(&compiler.SourceFile{
+				Classes: []*compiler.ClassDef{{Name: "doIt", Superclass: "Object", Methods: []*compiler.MethodDef{method}}},
+			}))
 		}
 	}
 

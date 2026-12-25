@@ -1,0 +1,269 @@
+"""
+Whole numbers of any size.
+
+SmallInteger holds those of up to 48 bits and BigInteger the rest. Which one
+a result is follows from its size, so programs need not care.
+
+```test
+100 factorial / 98 factorial >>> 9900
+(2 raisedTo: 64) - (2 raisedTo: 64) + 1 >>> 1
+```
+"""
+Integer subclass: Number
+
+  # --- Testing ---
+
+  method: isInteger ^<Boolean> [ ^true ]
+
+  """
+  Answer whether 2 divides the receiver.
+
+  ```test
+  -4 even >>> true
+  ```
+  """
+  method: even ^<Boolean> [ ^self \\ 2 = 0 ]
+
+  """
+  Answer whether 2 does not divide the receiver.
+
+  ```test
+  7 odd >>> true
+  ```
+  """
+  method: odd ^<Boolean> [ ^self \\ 2 = 1 ]
+
+  """
+  Answer whether the receiver is a prime number.
+
+  ```test
+  (1 to: 20) select: [:n | n isPrime] >>> #(2 3 5 7 11 13 17 19)
+  ```
+  """
+  method: isPrime ^<Boolean> [ <primitive> ]
+
+  # --- Arithmetic ---
+
+  method: raisedToInteger: power <Integer> ^<Integer> [ ^self primRaisedTo: power ]
+
+  """
+  Answer the product of the Integers from 1 to the receiver.
+
+  ```test
+  6 factorial >>> 720
+  0 factorial >>> 1
+  ```
+  """
+  method: factorial ^<Integer> [
+      | result |
+      self < 0 ifTrue: [^self error: 'factorial is undefined for negative integers'].
+      result := 1.
+      2 to: self do: [:i | result := result * i].
+      ^result
+  ]
+
+  """
+  Answer the greatest common divisor.
+
+  ```test
+  12 gcd: 18 >>> 6
+  ```
+  """
+  method: gcd: other <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Answer the least common multiple.
+
+  ```test
+  4 lcm: 6 >>> 12
+  0 lcm: 6 >>> 0
+  ```
+  """
+  method: lcm: other <Integer> ^<Integer> [
+      self = 0 | (other = 0) ifTrue: [^0].
+      ^(self * other) abs // (self gcd: other)
+  ]
+
+  """
+  Answer the largest Integer whose square is not above the receiver.
+
+  ```test
+  17 sqrtFloor >>> 4
+  ```
+  """
+  method: sqrtFloor ^<Integer> [ <primitive> ]
+
+  method: truncated ^<Integer> [ ^self ]
+  method: rounded ^<Integer> [ ^self ]
+  method: floor ^<Integer> [ ^self ]
+  method: ceiling ^<Integer> [ ^self ]
+  method: numerator ^<Integer> [ ^self ]
+  method: denominator ^<Integer> [ ^1 ]
+
+  # --- Bits. Negative numbers behave as in two's complement. ---
+
+  """
+  Answer the bitwise and.
+
+  ```test
+  5 bitAnd: 3 >>> 1
+  ```
+  """
+  method: bitAnd: other <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Answer the bitwise or.
+
+  ```test
+  5 bitOr: 3 >>> 7
+  ```
+  """
+  method: bitOr: other <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Answer the bitwise exclusive or.
+
+  ```test
+  5 bitXor: 3 >>> 6
+  ```
+  """
+  method: bitXor: other <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Answer the receiver with every bit inverted.
+
+  ```test
+  5 bitInvert >>> -6
+  ```
+  """
+  method: bitInvert ^<Integer> [ ^-1 - self ]
+
+  """
+  Shift left, or right if count is negative.
+
+  ```test
+  1 bitShift: 10 >>> 1024
+  1024 bitShift: -3 >>> 128
+  ```
+  """
+  method: bitShift: count <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Shift left.
+
+  ```test
+  3 << 2 >>> 12
+  ```
+  """
+  method: << count <Integer> ^<Integer> [ ^self bitShift: count ]
+
+  """
+  Shift right.
+
+  ```test
+  12 >> 2 >>> 3
+  ```
+  """
+  method: >> count <Integer> ^<Integer> [ ^self bitShift: count negated ]
+
+  """
+  Answer the number of one bits in the magnitude of the receiver.
+
+  ```test
+  7 bitCount >>> 3
+  ```
+  """
+  method: bitCount ^<Integer> [ <primitive> ]
+
+  """
+  Answer the position of the highest one bit, counting from 1.
+
+  ```test
+  8 highBit >>> 4
+  ```
+  """
+  method: highBit ^<Integer> [ <primitive> ]
+
+  # --- Loops ---
+
+  """
+  Evaluate block as many times as the receiver says.
+
+  ```test
+  | n | n := 1. 3 timesRepeat: [n := n * 2]. n >>> 8
+  ```
+  """
+  method: timesRepeat: block [ <primitive> ]
+
+  # --- Converting ---
+
+  method: asInteger ^<Integer> [ ^self ]
+
+  """
+  Answer the nearest Float.
+
+  ```test
+  3 asFloat >>> 3.0
+  ```
+  """
+  method: asFloat ^<Float> [ <primitive> ]
+
+  method: asFraction ^<Integer> [ ^self ]
+
+  """
+  Answer the Character with the receiver as its code point.
+
+  ```test
+  97 asCharacter >>> $a
+  ```
+  """
+  method: asCharacter ^<Character> [ ^Character value: self ]
+
+  # --- Printing ---
+
+  """
+  Answer the receiver in decimal.
+
+  ```test
+  -42 printString >>> '-42'
+  ```
+  """
+  method: printString ^<String> [ <primitive> ]
+
+  """
+  Answer the receiver written in the given base.
+
+  ```test
+  255 printString: 16 >>> 'FF'
+  ```
+  """
+  method: printString: base <Integer> ^<String> [ <primitive> ]
+
+  """
+  The same as printString:.
+
+  ```test
+  5 printStringBase: 2 >>> '101'
+  ```
+  """
+  method: printStringBase: base <Integer> ^<String> [ ^self printString: base ]
+
+  """
+  Answer the receiver as a literal in the given base.
+
+  ```test
+  255 radix: 16 >>> '16rFF'
+  ```
+  """
+  method: radix: base <Integer> ^<String> [ ^base printString, 'r', (self printString: base) ]
+
+  """
+  Answer the receiver in decimal, filled on the left to the given width.
+
+  ```test
+  7 printPaddedWith: $0 to: 3 >>> '007'
+  ```
+  """
+  method: printPaddedWith: aCharacter to: width <Integer> ^<String> [
+      ^self printString padLeft: width with: aCharacter
+  ]

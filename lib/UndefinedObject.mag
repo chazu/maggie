@@ -13,6 +13,14 @@ UndefinedObject subclass: Object
   ]
 
   # Printing
-  method: printString ^<String> [
-      ^'nil'
-  ]
+
+  """
+  Answer whether the receiver is nil or empty.
+
+  ```test
+  nil isEmptyOrNil >>> true
+  ```
+  """
+  method: isEmptyOrNil ^<Boolean> [ ^true ]
+
+  method: printOn: aStream [ aStream nextPutAll: 'nil' ]

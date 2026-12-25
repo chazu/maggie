@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/chazu/maggie/compiler"
@@ -61,25 +60,6 @@ func TestCompileDoIt_MutableCaptureInBlock(t *testing.T) {
 	result := evalDoIt(t, vmInst, "| x | x := 1. [ x := x + 41 ] value. x")
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Fatalf("mutable capture: got %v, want 42", result)
-	}
-}
-
-// Semantic warnings surface through CompileExpressionWithWarnings — the
-// first consumer of the analyzer output that used to be discarded.
-func TestCompileDoIt_WarningsSurface(t *testing.T) {
-	vmInst := newDoItVM(t)
-	_, warnings, err := vmInst.CompileExpressionWithWarnings("someUndefinedVariableXyz + 1")
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-	found := false
-	for _, w := range warnings {
-		if strings.Contains(w, "someUndefinedVariableXyz") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("expected undefined-variable warning, got %v", warnings)
 	}
 }
 

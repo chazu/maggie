@@ -94,6 +94,7 @@ type vtEntry struct {
 // Class represents a Maggie class.
 // This is a forward declaration; full implementation is in class.go.
 type Class struct {
+	isMeta      bool     // the class of a class
 	Name        string   // Class name
 	Namespace   string   // Namespace (empty for default)
 	Superclass  *Class   // Parent class (nil for Object)

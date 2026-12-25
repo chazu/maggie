@@ -1,145 +1,267 @@
-# Character.mag
-# Character represents a single Unicode code point.
-# Characters are first-class value types encoded in the VM (like SmallInteger).
-# Use $X literal syntax or Character value: to create characters.
+"""
+A Unicode character, written $a.
 
-Character subclass: Object
-  include: Comparable
+```test
+$a < $b >>> true
+$a asUppercase >>> $A
+(Character value: 65) >>> $A
+```
+"""
+Character subclass: Magnitude
 
-  # Printing
-  method: printOn: aStream [
-      aStream nextPutAll: self printString
-  ]
+  # --- Creating ---
 
-  # Conversion
-  method: asCharacter ^<Character> [
-      ^self
-  ]
+  """
+  Answer the character with a code point.
 
-  # Testing
-  method: isCharacter ^<Boolean> [
-      ^true
-  ]
+  ```test
+  Character value: 97 >>> $a
+  ```
+  """
+  classMethod: value: codePoint <Integer> ^<Character> [ <primitive> ]
 
-  method: isAlphanumeric ^<Boolean> [
-      ^self isLetter or: [self isDigit]
-  ]
+  """
+  Answer the space.
 
-  method: isVowel ^<Boolean> [
-      | lower <Character> |
-      lower := self asLowercase.
-      ^(lower = $a) or: [(lower = $e) or: [(lower = $i) or: [(lower = $o) or: [lower = $u]]]]
-  ]
+  ```test
+  Character space value >>> 32
+  ```
+  """
+  classMethod: space ^<Character> [ <primitive> ]
 
-  method: isSeparator ^<Boolean> [
-      ^self isWhitespace
-  ]
+  """
+  Answer the tab.
 
-  # --- Comparison primitives ---
+  ```test
+  Character tab value >>> 9
+  ```
+  """
+  classMethod: tab ^<Character> [ <primitive> ]
 
-  """Return true if the receiver sorts before other."""
+  """
+  Answer the carriage return.
+
+  ```test
+  Character cr value >>> 13
+  ```
+  """
+  classMethod: cr ^<Character> [ <primitive> ]
+
+  """
+  Answer the line feed, which ends a line on Unix.
+
+  ```test
+  Character lf value >>> 10
+  ```
+  """
+  classMethod: lf ^<Character> [ <primitive> ]
+
+  """
+  The same as lf.
+
+  ```test
+  Character newline value >>> 10
+  ```
+  """
+  classMethod: newline ^<Character> [ <primitive> ]
+
+  # --- Comparing ---
+
+  """
+  Answer whether the receiver's code point is less than other's.
+
+  ```test
+  $a < $b >>> true
+  ```
+  """
   method: < other <Character> ^<Boolean> [ <primitive> ]
 
   """
-  Return true if the receiver sorts after other. Like the other
-  comparisons, a non-Character argument is simply not ordered (false);
-  these primitives take precedence over the Comparable trait's defaults.
+  Answer whether the receiver's code point is greater than other's.
 
   ```test
-  ($b > $a) >>> true
-  ($a > 3) >>> false
-  ($a <= nil) >>> false
-  ($a >= $a) >>> true
+  $a > $b >>> false
   ```
   """
   method: > other <Character> ^<Boolean> [ <primitive> ]
 
   """
-  Return true if the receiver sorts before or equal to other.
+  Answer whether the receiver's code point is not greater than other's.
 
-  ```example
-  $a <= $b
+  ```test
+  $a <= $a >>> true
   ```
   """
   method: <= other <Character> ^<Boolean> [ <primitive> ]
 
   """
-  Return true if the receiver sorts after or equal to other.
+  Answer whether the receiver's code point is not less than other's.
 
-  ```example
-  $b >= $a
+  ```test
+  $a >= $b >>> false
   ```
   """
   method: >= other <Character> ^<Boolean> [ <primitive> ]
 
-  """Return true if the receiver equals other."""
-  method: = other <Object> ^<Boolean> [ <primitive> ]
+  # --- Testing ---
 
-  """Return a hash value for the receiver."""
-  method: hash ^<Integer> [ <primitive> ]
+  method: isCharacter ^<Boolean> [ ^true ]
 
-  # --- Conversion primitives ---
+  """
+  Answer whether the receiver is a letter, of any alphabet.
 
-  """Return a single-character string."""
+  ```test
+  $é isLetter >>> true
+  ```
+  """
+  method: isLetter ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver is a decimal digit.
+
+  ```test
+  $5 isDigit >>> true
+  ```
+  """
+  method: isDigit ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver is a letter or a digit.
+
+  ```test
+  $_ isAlphaNumeric >>> false
+  ```
+  """
+  method: isAlphaNumeric ^<Boolean> [ ^self isLetter or: [self isDigit] ]
+
+  """
+  Answer whether the receiver is a, e, i, o or u, in either case.
+
+  ```test
+  $E isVowel >>> true
+  ```
+  """
+  method: isVowel ^<Boolean> [ ^'aeiouAEIOU' includes: self ]
+
+  """
+  Answer whether the receiver is white space.
+
+  ```test
+  Character tab isSeparator >>> true
+  ```
+  """
+  method: isSeparator ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver is a capital letter.
+
+  ```test
+  $A isUppercase >>> true
+  ```
+  """
+  method: isUppercase ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver is a small letter.
+
+  ```test
+  $A isLowercase >>> false
+  ```
+  """
+  method: isLowercase ^<Boolean> [ <primitive> ]
+
+  # --- Converting ---
+
+  """
+  Answer the code point.
+
+  ```test
+  $a value >>> 97
+  ```
+  """
+  method: value ^<Integer> [ <primitive> ]
+
+  """
+  The same as value.
+
+  ```test
+  $a codePoint >>> 97
+  ```
+  """
+  method: codePoint ^<Integer> [ ^self value ]
+
+  """
+  The same as value.
+
+  ```test
+  $a asInteger >>> 97
+  ```
+  """
+  method: asInteger ^<Integer> [ ^self value ]
+
+  """
+  Answer the value of the receiver as a digit, of a base up to 36.
+
+  ```test
+  $7 digitValue >>> 7
+  $F digitValue >>> 15
+  ```
+  """
+  method: digitValue ^<Integer> [
+      | index |
+      index := '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' indexOf: self asUppercase.
+      index = 0 ifTrue: [^self error: self printString, ' is not a digit'].
+      ^index - 1
+  ]
+
+  """
+  Answer the capital of a small letter, and any other character itself.
+
+  ```test
+  $a asUppercase >>> $A
+  ```
+  """
+  method: asUppercase ^<Character> [ <primitive> ]
+
+  """
+  Answer the small form of a capital, and any other character itself.
+
+  ```test
+  $A asLowercase >>> $a
+  ```
+  """
+  method: asLowercase ^<Character> [ <primitive> ]
+
+  method: asCharacter ^<Character> [ ^self ]
+
+  """
+  Answer the String of just the receiver.
+
+  ```test
+  $a asString >>> 'a'
+  ```
+  """
   method: asString ^<String> [ <primitive> ]
 
   """
-  Display the character as its bare character (no $ sigil), so it renders
-  naturally in join:/displayString output.
+  Answer the Symbol of just the receiver.
 
   ```test
-  $h displayString >>> 'h'
+  $a asSymbol >>> #a
   ```
   """
+  method: asSymbol ^<Symbol> [ <primitive> ]
+
   method: displayString ^<String> [ ^self asString ]
 
-  """Return the uppercase version of this character."""
-  method: asUppercase ^<Character> [ <primitive> ]
+  """
+  Answer the receiver as a literal or, if it cannot be seen, an expression.
 
-  """Return the lowercase version of this character."""
-  method: asLowercase ^<Character> [ <primitive> ]
-
-  """Return the Unicode code point as an integer."""
-  method: value ^<Integer> [ <primitive> ]
-
-  # --- Testing primitives ---
-
-  """Return true if this character is a digit (0-9)."""
-  method: isDigit ^<Boolean> [ <primitive> ]
-
-  """Return true if this character is a letter."""
-  method: isLetter ^<Boolean> [ <primitive> ]
-
-  """Return true if this character is uppercase."""
-  method: isUppercase ^<Boolean> [ <primitive> ]
-
-  """Return true if this character is lowercase."""
-  method: isLowercase ^<Boolean> [ <primitive> ]
-
-  """Return true if this character is whitespace."""
-  method: isWhitespace ^<Boolean> [ <primitive> ]
-
-  # --- Printing ---
-
-  """Return a printable representation (e.g., '$a')."""
+  ```test
+  $a printString >>> '$a'
+  Character cr printString >>> 'Character value: 13'
+  ```
+  """
   method: printString ^<String> [ <primitive> ]
 
-  # --- Class-side factory methods ---
-
-  """Create a character from a Unicode code point."""
-  classMethod: value: codePoint <Integer> ^<Character> [ <primitive> ]
-
-  """Return the space character."""
-  classMethod: space ^<Character> [ <primitive> ]
-
-  """Return the carriage return character."""
-  classMethod: cr ^<Character> [ <primitive> ]
-
-  """Return the line feed character."""
-  classMethod: lf ^<Character> [ <primitive> ]
-
-  """Return the tab character."""
-  classMethod: tab ^<Character> [ <primitive> ]
-
-  """Return the newline character (same as lf)."""
-  classMethod: newline ^<Character> [ <primitive> ]
+  method: printOn: aStream [ aStream nextPutAll: self printString ]

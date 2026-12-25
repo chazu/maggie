@@ -189,6 +189,4 @@ WaitGroup subclass: Object
   WaitGroup new printString  "=> 'a WaitGroup (count: 0)'"
   ```
   """
-  method: printString ^<String> [
-      ^'a WaitGroup (count: ', self count printString, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a WaitGroup (count: '; print: self count; nextPut: $) ]

@@ -102,9 +102,7 @@ Process subclass: Object
   """
   Return a string representation of the process.
   """
-  method: printString ^<String> [
-      ^'a Process'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Process' ]
 
   # -- Mailbox messaging
 

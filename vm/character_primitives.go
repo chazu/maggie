@@ -16,15 +16,20 @@ func (vm *VM) registerCharacterPrimitives() {
 		return FromSmallInt(int64(GetCharacterCodePoint(recv)))
 	})
 
-	// asString - single-character string
 	c.AddMethod0(vm.Selectors, "asString", func(v *VM, recv Value) Value {
 		return v.registry.NewStringValue(string(GetCharacterCodePoint(recv)))
 	})
+	c.AddMethod0(vm.Selectors, "asSymbol", func(v *VM, recv Value) Value {
+		return v.Symbols.SymbolValue(string(GetCharacterCodePoint(recv)))
+	})
 
-	// printString - $X format
+	// printString - $a, or Character value: 13 for one that cannot be seen
 	c.AddMethod0(vm.Selectors, "printString", func(v *VM, recv Value) Value {
 		cp := GetCharacterCodePoint(recv)
-		return v.registry.NewStringValue(fmt.Sprintf("$%c", cp))
+		if cp != ' ' && !unicode.IsPrint(cp) {
+			return v.registry.NewStringValue(fmt.Sprintf("Character value: %d", cp))
+		}
+		return v.registry.NewStringValue("$" + string(cp))
 	})
 
 	// isLetter
@@ -37,8 +42,8 @@ func (vm *VM) registerCharacterPrimitives() {
 		return FromBool(unicode.IsDigit(GetCharacterCodePoint(recv)))
 	})
 
-	// isWhitespace
-	c.AddMethod0(vm.Selectors, "isWhitespace", func(_ *VM, recv Value) Value {
+	// isSeparator
+	c.AddMethod0(vm.Selectors, "isSeparator", func(_ *VM, recv Value) Value {
 		return FromBool(unicode.IsSpace(GetCharacterCodePoint(recv)))
 	})
 
@@ -62,52 +67,14 @@ func (vm *VM) registerCharacterPrimitives() {
 		return FromCharacter(unicode.ToLower(GetCharacterCodePoint(recv)))
 	})
 
-	// = other - compare code points
-	c.AddMethod1(vm.Selectors, "=", func(_ *VM, recv Value, other Value) Value {
-		if !IsCharacterValue(other) {
-			return False
-		}
-		return FromBool(GetCharacterCodePoint(recv) == GetCharacterCodePoint(other))
-	})
-
-	// < other - ordering
-	c.AddMethod1(vm.Selectors, "<", func(_ *VM, recv Value, other Value) Value {
-		if !IsCharacterValue(other) {
-			return False
-		}
-		return FromBool(GetCharacterCodePoint(recv) < GetCharacterCodePoint(other))
-	})
-
-	// > other - ordering
-	c.AddMethod1(vm.Selectors, ">", func(_ *VM, recv Value, other Value) Value {
-		if !IsCharacterValue(other) {
-			return False
-		}
-		return FromBool(GetCharacterCodePoint(recv) > GetCharacterCodePoint(other))
-	})
-
-	// <= other - ordering (inclusive). Without this, `aChar <= other` returned
-	// nil (doesNotUnderstand), so `(aChar <= x) and: [...]` threw — see the
-	// pp-serve housekeep crash. Magnitude>>between:and: also relies on it.
-	c.AddMethod1(vm.Selectors, "<=", func(_ *VM, recv Value, other Value) Value {
-		if !IsCharacterValue(other) {
-			return False
-		}
-		return FromBool(GetCharacterCodePoint(recv) <= GetCharacterCodePoint(other))
-	})
-
-	// >= other - ordering (inclusive).
-	c.AddMethod1(vm.Selectors, ">=", func(_ *VM, recv Value, other Value) Value {
-		if !IsCharacterValue(other) {
-			return False
-		}
-		return FromBool(GetCharacterCodePoint(recv) >= GetCharacterCodePoint(other))
-	})
-
-	// hash - code point as hash
-	c.AddMethod0(vm.Selectors, "hash", func(_ *VM, recv Value) Value {
-		return FromSmallInt(int64(GetCharacterCodePoint(recv)))
-	})
+	for _, cmp := range numberComparisons {
+		c.AddMethod1(vm.Selectors, cmp.selector, func(v *VM, recv, other Value) Value {
+			if !IsCharacterValue(other) {
+				return v.SignalTypeError(cmp.selector, 1, "a Character", other)
+			}
+			return FromBool(cmp.holds(int(GetCharacterCodePoint(recv) - GetCharacterCodePoint(other))))
+		})
+	}
 
 	// --- Class methods ---
 
@@ -116,7 +83,7 @@ func (vm *VM) registerCharacterPrimitives() {
 	// OR'd into the NaN-box marker bits and decode as a different immediate.
 	c.AddClassMethod1(vm.Selectors, "value:", func(v *VM, recv Value, arg Value) Value {
 		if !arg.IsSmallInt() {
-			return v.SignalTypeError("value:", 1, "SmallInteger", arg)
+			return v.SignalTypeError("value:", 1, "a SmallInteger", arg)
 		}
 		n := arg.SmallInt()
 		if n < 0 || n > unicode.MaxRune || (n >= 0xD800 && n <= 0xDFFF) {

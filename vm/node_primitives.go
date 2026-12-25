@@ -348,14 +348,6 @@ func (vm *VM) registerNodePrimitives() {
 		return v.registry.NewStringValue(hex.EncodeToString(nid[:]))
 	})
 
-	// Node>>printString
-	c.AddMethod0(vm.Selectors, "printString", func(v *VM, recv Value) Value {
-		ref := v.getNodeRef(recv)
-		if ref == nil {
-			return v.registry.NewStringValue("a Node (invalid)")
-		}
-		return v.registry.NewStringValue(fmt.Sprintf("a Node(%s)", ref.Addr))
-	})
 }
 
 // ---------------------------------------------------------------------------
@@ -404,15 +396,6 @@ func (vm *VM) registerRemoteProcessPrimitives() {
 		return v.remoteSend(recv, selectorVal, payload, true)
 	})
 
-	// RemoteProcess>>printString
-	c.AddMethod0(vm.Selectors, "printString", func(v *VM, recv Value) Value {
-		obj := ObjectFromValue(recv)
-		if obj == nil {
-			return v.registry.NewStringValue("a RemoteProcess (invalid)")
-		}
-		name := v.registry.GetStringContent(obj.GetSlot(1))
-		return v.registry.NewStringValue(fmt.Sprintf("a RemoteProcess(%s)", name))
-	})
 }
 
 // RegisterNodeRef registers a NodeRefData and returns its NaN-boxed value.

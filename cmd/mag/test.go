@@ -92,6 +92,7 @@ func handleTestCommand(args []string, verbose bool) {
 	// Compile project sources with dev-deps included
 	pipe := &pipeline.Pipeline{
 		VM:      vmInst,
+		Warn:    os.Stderr,
 		Exclude: m.Source.Exclude,
 		DevMode: true,
 	}

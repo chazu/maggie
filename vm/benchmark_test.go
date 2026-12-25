@@ -457,7 +457,7 @@ func BenchmarkStringAt(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		vm.Send(str, "primAt:", []Value{idx})
+		vm.Send(str, "at:", []Value{idx})
 	}
 }
 
@@ -468,7 +468,7 @@ func BenchmarkStringSize(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		vm.Send(str, "primSize", nil)
+		vm.Send(str, "size", nil)
 	}
 }
 

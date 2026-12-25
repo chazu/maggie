@@ -160,8 +160,6 @@ Mutex subclass: Object
   Mutex new printString  "=> 'a Mutex (unlocked)'"
   ```
   """
-  method: printString ^<String> [
-      self isLocked
-          ifTrue: [^'a Mutex (locked)']
-          ifFalse: [^'a Mutex (unlocked)']
+  method: printOn: aStream [
+      aStream nextPutAll: (self isLocked ifTrue: ['a Mutex (locked)'] ifFalse: ['a Mutex (unlocked)'])
   ]

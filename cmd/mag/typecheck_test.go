@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/chazu/maggie/compiler"
 	"github.com/chazu/maggie/types"
 	"github.com/chazu/maggie/vm"
 )
@@ -28,5 +29,42 @@ func TestTypecheckFilesDeclaresAllClassesFirst(t *testing.T) {
 	}
 	if len(checker.Diagnostics) != 0 {
 		t.Errorf("expected no diagnostics, got %v", checker.Diagnostics)
+	}
+}
+
+func TestLibTypechecks(t *testing.T) {
+	files, err := collectMagFiles([]string{"../../lib"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := vm.NewVM()
+	if err := v.LoadImageFromBytes(embeddedImage); err != nil {
+		t.Fatal(err)
+	}
+	checker := types.NewChecker(v)
+	if parseErrors := typecheckFiles(checker, files); parseErrors != 0 {
+		t.Fatalf("%d parse errors", parseErrors)
+	}
+	for _, d := range checker.Diagnostics {
+		t.Error(d)
+	}
+
+	// The checks made when a file is loaded.
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sf, err := compiler.ParseSourceFileFromString(string(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		namespace := ""
+		if sf.Namespace != nil {
+			namespace = sf.Namespace.Name
+		}
+		for _, w := range compiler.CheckSourceFile(v, sf, namespace) {
+			t.Errorf("%s: %s", file, w)
+		}
 	}
 }

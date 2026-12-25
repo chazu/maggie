@@ -1,0 +1,454 @@
+"""
+Collections whose elements have positions, counted from 1.
+
+```test
+#(5 6 7) at: 1 >>> 5
+#(5 6 7) indexOf: 7 >>> 3
+'hello' copyFrom: 2 to: 3 >>> 'el'
+```
+"""
+SequenceableCollection subclass: Collection
+
+  # --- What each kind of sequence defines ---
+
+  method: at: index <Integer> [ ^self subclassResponsibility ]
+  method: at: index <Integer> put: anObject [ ^self subclassResponsibility ]
+  method: size ^<Integer> [ ^self subclassResponsibility ]
+
+  # --- Creating ---
+
+  """
+  Answer what block writes on a stream.
+
+  ```test
+  String streamContents: [:s | s nextPutAll: 'x = '; print: 5] >>> 'x = 5'
+  Array streamContents: [:s | s nextPut: 1; nextPut: 2] >>> #(1 2)
+  ```
+  """
+  classMethod: streamContents: block ^<SequenceableCollection> [
+      | stream |
+      stream := WriteStream on: self new.
+      block value: stream.
+      ^stream contents
+  ]
+
+  # The class of copies and of the results of select: and collect:.
+  method: species ^<Class> [ ^self class ]
+
+  # Answer a collection like the receiver with the elements of a new Array.
+  method: withElements: anArray <Array> [ ^self species withAll: anArray ]
+
+  # --- Accessing ---
+
+  """
+  Answer the element at a position, or the value of block if it is out of range.
+
+  ```test
+  #(1 2 3) at: 4 ifAbsent: [0] >>> 0
+  ```
+  """
+  method: at: index <Integer> ifAbsent: block [
+      ^(index between: 1 and: self size) ifTrue: [self at: index] ifFalse: [block value]
+  ]
+
+  """
+  Answer the first element.
+
+  ```test
+  #(5 6 7) first >>> 5
+  ```
+  """
+  method: first [ ^self at: 1 ]
+
+  """
+  Answer the last element.
+
+  ```test
+  #(5 6 7) last >>> 7
+  ```
+  """
+  method: last [ ^self at: (self size max: 1) ]
+
+  """
+  Answer the first n elements.
+
+  ```test
+  #(5 6 7) first: 2 >>> #(5 6)
+  ```
+  """
+  method: first: n <Integer> [ ^self copyFrom: 1 to: n ]
+
+  """
+  Answer the last n elements.
+
+  ```test
+  #(5 6 7) last: 2 >>> #(6 7)
+  ```
+  """
+  method: last: n <Integer> [ ^self copyFrom: self size - n + 1 to: self size ]
+
+  """
+  Answer all elements but the first.
+
+  ```test
+  #(5 6 7) allButFirst >>> #(6 7)
+  ```
+  """
+  method: allButFirst [ ^self allButFirst: 1 ]
+
+  """
+  Answer all elements but the first n.
+
+  ```test
+  #(5 6 7) allButFirst: 2 >>> #(7)
+  ```
+  """
+  method: allButFirst: n <Integer> [ ^self copyFrom: n + 1 to: self size ]
+
+  """
+  Answer all elements but the last.
+
+  ```test
+  #(5 6 7) allButLast >>> #(5 6)
+  ```
+  """
+  method: allButLast [ ^self allButLast: 1 ]
+
+  """
+  Answer all elements but the last n.
+
+  ```test
+  #(5 6 7) allButLast: 2 >>> #(5)
+  ```
+  """
+  method: allButLast: n <Integer> [ ^self copyFrom: 1 to: self size - n ]
+
+  """
+  Answer the position of the first element that equals anObject, or 0.
+
+  ```test
+  #(5 6 7) indexOf: 6 >>> 2
+  #(5 6 7) indexOf: 9 >>> 0
+  ```
+  """
+  method: indexOf: anObject ^<Integer> [ ^self primIndexOf: anObject ]
+
+  """
+  Answer the position of the first element that equals anObject, or the value
+  of block.
+
+  ```test
+  #(5 6 7) indexOf: 9 ifAbsent: [#none] >>> #none
+  ```
+  """
+  method: indexOf: anObject ifAbsent: block [
+      | index |
+      index := self indexOf: anObject.
+      ^index = 0 ifTrue: [block value] ifFalse: [index]
+  ]
+
+  """
+  Answer whether some element equals anObject.
+
+  ```test
+  #(1 2 3) includes: 2 >>> true
+  ```
+  """
+  method: includes: anObject ^<Boolean> [ ^(self indexOf: anObject) > 0 ]
+
+  """
+  Answer whether the receiver begins with the elements of another collection.
+
+  ```test
+  #(1 2 3) startsWith: #(1 2) >>> true
+  ```
+  """
+  method: startsWith: aCollection ^<Boolean> [ ^self hasElementsOf: aCollection at: 1 ]
+
+  """
+  The same as startsWith:.
+
+  ```test
+  'hello' beginsWith: 'he' >>> true
+  ```
+  """
+  method: beginsWith: aCollection ^<Boolean> [ ^self startsWith: aCollection ]
+
+  """
+  Answer whether the receiver ends with the elements of another collection.
+
+  ```test
+  #(1 2 3) endsWith: #(2 3) >>> true
+  ```
+  """
+  method: endsWith: aCollection ^<Boolean> [
+      ^self hasElementsOf: aCollection at: self size - aCollection size + 1
+  ]
+
+  method: hasElementsOf: aCollection at: index ^<Boolean> [
+      (index < 1 or: [index + aCollection size - 1 > self size]) ifTrue: [^false].
+      1 to: aCollection size do: [:i |
+          (self at: index + i - 1) = (aCollection at: i) ifFalse: [^false]].
+      ^true
+  ]
+
+  # --- Comparing ---
+
+  """
+  Answer whether other has the same class and equal elements in the same order.
+
+  ```test
+  #(1 2) = #(1 2) >>> true
+  #(1 2) = #(2 1) >>> false
+  ```
+  """
+  method: = other <Object> ^<Boolean> [
+      self == other ifTrue: [^true].
+      ^self class == other class
+          and: [self size = other size and: [self hasElementsOf: other at: 1]]
+  ]
+
+  """
+  Equal collections have equal hashes.
+
+  ```test
+  #(1 2) hash = #(1 2) hash >>> true
+  ```
+  """
+  method: hash ^<Integer> [
+      ^self inject: self size into: [:hash :each | hash * 31 + each hash bitAnd: 16r3FFFFFFFFFF]
+  ]
+
+  # --- Copying ---
+
+  """
+  Answer the elements from one position to another. An empty range, such as
+  3 to: 2, is allowed.
+
+  ```test
+  #(5 6 7 8) copyFrom: 2 to: 3 >>> #(6 7)
+  ```
+  """
+  method: copyFrom: start <Integer> to: stop <Integer> [ ^self withElements: (self primCopyFrom: start to: stop) ]
+
+  """
+  Answer the elements from a position to the end.
+
+  ```test
+  #(5 6 7) copyFrom: 2 >>> #(6 7)
+  ```
+  """
+  method: copyFrom: start <Integer> [ ^self copyFrom: start to: self size ]
+
+  """
+  Answer the receiver's elements followed by those of another collection.
+
+  ```test
+  #(1 2), #(3) >>> #(1 2 3)
+  ```
+  """
+  method: , aCollection [ ^self withElements: (self primConcat: aCollection) ]
+
+  """
+  Answer a copy with one more element at the end.
+
+  ```test
+  #(1 2) copyWith: 3 >>> #(1 2 3)
+  ```
+  """
+  method: copyWith: anObject [ ^self, {anObject} ]
+
+  """
+  Answer a copy without the elements that equal anObject.
+
+  ```test
+  #(1 2 3 2) copyWithout: 2 >>> #(1 3)
+  ```
+  """
+  method: copyWithout: anObject [ ^self reject: [:each | anObject = each] ]
+
+  """
+  Answer a copy in which each run of elements equal to those of old is
+  replaced by the elements of new.
+
+  ```test
+  #(1 2 3 2) copyReplaceAll: #(2) with: #(9 9) >>> #(1 9 9 3 9 9)
+  ```
+  """
+  method: copyReplaceAll: old with: new [
+      | result i |
+      old isEmpty ifTrue: [^self copy].
+      result := OrderedCollection new.
+      i := 1.
+      [i <= self size] whileTrue: [
+          (self hasElementsOf: old at: i)
+              ifTrue: [result addAll: new. i := i + old size]
+              ifFalse: [result add: (self at: i). i := i + 1]].
+      ^self withElements: result asArray
+  ]
+
+  """
+  Answer a copy in the opposite order.
+
+  ```test
+  #(1 2 3) reversed >>> #(3 2 1)
+  ```
+  """
+  method: reversed [ ^self withElements: self primReversed ]
+
+  """
+  The same as reversed.
+
+  ```test
+  'abc' reverse >>> 'cba'
+  ```
+  """
+  method: reverse [ ^self reversed ]
+
+  """
+  Answer a copy in ascending order.
+
+  ```test
+  #(3 1 2) sorted >>> #(1 2 3)
+  ```
+  """
+  method: sorted [ ^self sorted: nil ]
+
+  """
+  Answer a copy in the order given by sortBlock. It answers whether its first
+  argument may come before its second or, like a comparator, a number that is
+  negative, zero or positive. Elements it does not tell apart keep their order.
+
+  ```test
+  #(3 1 2) sorted: [:a :b | a >= b] >>> #(3 2 1)
+  #('ccc' 'a' 'bb') sorted: [:a :b | a size - b size] >>> #('a' 'bb' 'ccc')
+  ```
+  """
+  method: sorted: sortBlock [ ^self withElements: (self primSortedBy: sortBlock) ]
+
+  # --- Enumerating ---
+
+  """
+  Evaluate block for each element, in order.
+
+  ```test
+  | s | s := 0. (1 to: 3) do: [:x | s := s + x]. s >>> 6
+  ```
+  """
+  method: do: block [ 1 to: self size do: [:i | block value: (self at: i)] ]
+
+  method: collect: block [ ^self withElements: (self primCollect: block) ]
+
+  method: select: block [
+      | result |
+      result := OrderedCollection new.
+      self do: [:each | (block value: each) ifTrue: [result add: each]].
+      ^self withElements: result asArray
+  ]
+
+  """
+  Evaluate block for each element, last to first.
+
+  ```test
+  | c | c := OrderedCollection new. #(1 2) reverseDo: [:x | c add: x]. c asArray >>> #(2 1)
+  ```
+  """
+  method: reverseDo: block [ self size to: 1 by: -1 do: [:i | block value: (self at: i)] ]
+
+  """
+  Evaluate block with each element and its position.
+
+  ```test
+  | s | s := 0. #(5 6) doWithIndex: [:x :i | s := s + (x * i)]. s >>> 17
+  ```
+  """
+  method: doWithIndex: block [
+      | i |
+      i := 0.
+      self do: [:each | block value: each value: (i := i + 1)]
+  ]
+
+  """
+  Evaluate block with each position and element.
+
+  ```test
+  | s | s := 0. #(5 6) keysAndValuesDo: [:i :x | s := s + (x * i)]. s >>> 17
+  ```
+  """
+  method: keysAndValuesDo: block [ self doWithIndex: [:each :i | block value: i value: each] ]
+
+  """
+  Answer the results of block for each element and its position.
+
+  ```test
+  #(5 6) collectWithIndex: [:x :i | x * i] >>> #(5 12)
+  ```
+  """
+  method: collectWithIndex: block [
+      | i |
+      i := 0.
+      ^self collect: [:each | block value: each value: (i := i + 1)]
+  ]
+
+  """
+  Evaluate block with each element and the one at the same position in other.
+
+  ```test
+  | s | s := 0. #(1 2) with: #(3 4) do: [:a :b | s := s + (a * b)]. s >>> 11
+  ```
+  """
+  method: with: other do: block [
+      other size = self size ifFalse: [^self error: 'the collections must have the same size'].
+      1 to: self size do: [:i | block value: (self at: i) value: (other at: i)]
+  ]
+
+  """
+  Answer the results of block for each element and the one at the same
+  position in other.
+
+  ```test
+  #(1 2) with: #(3 4) collect: [:a :b | a + b] >>> #(4 6)
+  ```
+  """
+  method: with: other collect: block [
+      | i |
+      other size = self size ifFalse: [^self error: 'the collections must have the same size'].
+      i := 0.
+      ^self collect: [:each | block value: each value: (other at: (i := i + 1))]
+  ]
+
+  # --- Changing ---
+
+  """
+  Exchange the elements at two positions.
+
+  ```test
+  #(1 2 3) copy swap: 1 with: 3 >>> #(3 2 1)
+  ```
+  """
+  method: swap: i <Integer> with: j <Integer> ^<Self> [
+      | x |
+      x := self at: i.
+      self at: i put: (self at: j).
+      self at: j put: x
+  ]
+
+  # --- Converting ---
+
+  """
+  Answer a stream over the elements.
+
+  ```test
+  #(1 2 3) readStream next >>> 1
+  ```
+  """
+  method: readStream ^<ReadStream> [ ^ReadStream on: self ]
+
+  """
+  Answer the elements' displayStrings with separator between them.
+
+  ```test
+  #(1 2 3) join: ', ' >>> '1, 2, 3'
+  ```
+  """
+  method: join: separator <String> ^<String> [ ^self primJoin: separator ]

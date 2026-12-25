@@ -204,7 +204,7 @@ func (vm *VM) registerCompilerPrimitives() {
 			if val, ok := layer.get(name); ok {
 				// Write current value back to locals dict
 				symKey := v.Symbols.SymbolValue(name)
-				dict.Set(v.registry, symKey, val)
+				dict.SetKey(v, symKey, val)
 			}
 		}
 
@@ -216,7 +216,7 @@ func (vm *VM) registerCompilerPrimitives() {
 					// This is a new variable created during evaluation
 					// Write it to the locals dictionary
 					symKey := v.Symbols.SymbolValue(name)
-					dict.Set(v.registry, symKey, val)
+					dict.SetKey(v, symKey, val)
 					localNames[name] = true
 				}
 			}
@@ -610,7 +610,7 @@ func (vm *VM) methodInfoDict(method *CompiledMethod) Value {
 
 	// Helper to add key-value pair
 	put := func(key, value Value) {
-		dict.Put(vm.registry, key, value)
+		dict.SetKey(vm, key, value)
 	}
 
 	// Add selector

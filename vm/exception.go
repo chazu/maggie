@@ -59,6 +59,10 @@ func instanceVars(v Value) *Object {
 		return (*Object)(v.ptr)
 	case kindException:
 		return (*ExceptionObject)(v.ptr).Fields
+	case kindList:
+		return (*ListObject)(v.ptr).fields
+	case kindDictionary:
+		return (*DictionaryObject)(v.ptr).fields
 	}
 	return nil
 }
@@ -264,10 +268,6 @@ func (vm *VM) registerExceptionPrimitives() {
 	}
 
 	// Class side
-	ex.AddClassMethod0(vm.Selectors, "new", func(v *VM, recv Value) Value {
-		exVal, _ := v.newException(v.classFromValue(recv), Nil)
-		return exVal
-	})
 	ex.AddClassMethod0(vm.Selectors, "signal", func(v *VM, recv Value) Value {
 		return v.Send(v.Send(recv, "new", nil), "signal", nil)
 	})
@@ -559,30 +559,33 @@ func (vm *VM) exceptionSummary(exVal Value, ex *ExceptionObject) string {
 	return ex.ExceptionClass.Name
 }
 
+// withColon answers the selector ready to introduce an error message.
+func withColon(selector string) string { return strings.TrimSuffix(selector, ":") + ":" }
+
 // SignalPrimitiveError signals a PrimitiveError with a formatted message.
 func (vm *VM) SignalPrimitiveError(selector string, msg string) Value {
 	return vm.signalException(vm.PrimitiveErrorClass,
-		vm.registry.NewStringValue(selector+": "+msg))
+		vm.registry.NewStringValue(withColon(selector)+" "+msg))
 }
 
 // SignalSubscriptOutOfBounds signals a SubscriptOutOfBounds error.
 func (vm *VM) SignalSubscriptOutOfBounds(selector string, index int64, size int) Value {
 	return vm.signalException(vm.SubscriptOutOfBoundsClass,
-		vm.registry.NewStringValue(fmt.Sprintf("%s: index %d is out of bounds for size %d", selector, index, size)))
+		vm.registry.NewStringValue(fmt.Sprintf("%s index %d is out of bounds for size %d", withColon(selector), index, size)))
 }
 
 // SignalNotFound signals a NotFound error: selector was asked to remove an
 // element that is not present.
 func (vm *VM) SignalNotFound(selector string, elem Value) Value {
 	return vm.signalException(vm.NotFoundClass,
-		vm.registry.NewStringValue(fmt.Sprintf("%s: %s not found", selector, vm.describeForError(elem))))
+		vm.registry.NewStringValue(fmt.Sprintf("%s %s not found", withColon(selector), vm.describeForError(elem))))
 }
 
 // SignalKeyNotFound signals a KeyNotFound error: selector was asked to act on
 // a key that is not present.
 func (vm *VM) SignalKeyNotFound(selector string, key Value) Value {
 	return vm.signalException(vm.KeyNotFoundClass,
-		vm.registry.NewStringValue(fmt.Sprintf("%s: key %s not found", selector, vm.describeForError(key))))
+		vm.registry.NewStringValue(fmt.Sprintf("%s key %s not found", withColon(selector), vm.describeForError(key))))
 }
 
 // SignalZeroDivide signals a ZeroDivide error.
@@ -594,7 +597,7 @@ func (vm *VM) SignalZeroDivide() Value {
 // SignalTypeError signals a TypeError with a message describing expected vs actual type.
 func (vm *VM) SignalTypeError(selector string, argPos int, expected string, actual Value) Value {
 	typeName := vm.valueTypeName(actual)
-	msg := fmt.Sprintf("%s: argument %d must be %s, got %s", selector, argPos, expected, typeName)
+	msg := fmt.Sprintf("%s argument %d must be %s, got %s", withColon(selector), argPos, expected, typeName)
 	return vm.signalException(vm.TypeErrorClass, vm.registry.NewStringValue(msg))
 }
 
@@ -638,20 +641,7 @@ func (vm *VM) valueTypeName(v Value) string {
 	if v == True || v == False {
 		return "Boolean"
 	}
-	if v.IsSmallInt() {
-		return "SmallInteger"
-	}
-	if v.IsFloat() {
-		return "Float"
-	}
-	if v.IsSymbol() {
-		return "Symbol"
-	}
-	cls := vm.GetClassFromValue(v)
-	if cls != nil {
-		return cls.Name
-	}
-	return "unknown"
+	return vm.ClassFor(v).Name
 }
 
 // CaptureTrace snapshots the current call stack into a slice of TraceFrames.

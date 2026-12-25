@@ -1,9 +1,10 @@
 """
-Maggie has three numeric types: SmallInteger for exact whole numbers (48-bit),
-BigInteger for arbitrary-precision integers, and Float for IEEE 754 double-
-precision decimals. All three inherit from Number (which inherits from
-Magnitude), so comparison-derived methods like max:, min:, and between:and:
-are shared across all numeric types.
+Maggie has whole numbers of any size, exact fractions and floats. Whole
+numbers are Integers: a SmallInteger up to 48 bits, a BigInteger beyond
+that, with no difference you need to care about. A Fraction is what you get
+from dividing integers that do not divide evenly. A Float is an IEEE 754
+double. All of them inherit from Number (which inherits from Magnitude), so
+methods like max:, min:, and between:and: work on every kind.
 
 SmallIntegers are stored as tagged pointers inside the NaN-boxed value
 representation, so integer arithmetic never allocates heap memory. When
@@ -21,14 +22,14 @@ evaluation order when mixing operators.
 Beyond basic arithmetic, SmallInteger provides iteration primitives
 (timesRepeat:, to:do:, to:by:do:), mathematical methods (factorial, gcd:,
 lcm:), property tests (even, odd, isZero), and bitwise operations. Float
-adds rounding methods (truncated, rounded, floor, ceiling) for converting
-back to integer values.
+and Fraction have rounding methods (truncated, rounded, floor, ceiling) for
+converting back to integer values.
 
 ```test
 42 class name >>> #SmallInteger
 2.5 class name >>> #Float
 3 + 4 >>> 7
-1.5 + 2.5 >>> 4
+1.5 + 2.5 >>> 4.0
 ```
 """
 Guide03Numbers subclass: Object
@@ -45,7 +46,9 @@ Guide03Numbers subclass: Object
   3 + 4 >>> 7
   10 - 3 >>> 7
   6 * 7 >>> 42
-  10 / 3 >>> 3
+  10 / 5 >>> 2
+  10 / 4 >>> 5/2
+  10 // 3 >>> 3
   10 \\ 3 >>> 1
   17 // 5 >>> 3
   -7 // 2 >>> -4
@@ -57,7 +60,7 @@ Guide03Numbers subclass: Object
   promoted to Float automatically.
 
   ```test
-  3 + 2.0 >>> 5
+  3 + 2.0 >>> 5.0
   5 * 1.5 >>> 7.5
   ```
   """
@@ -65,7 +68,7 @@ Guide03Numbers subclass: Object
       3 + 4.
       10 - 3.
       6 * 7.
-      10 / 3.
+      10 // 3.
       10 \\ 3.
       17 // 5
   ]
@@ -92,15 +95,16 @@ Guide03Numbers subclass: Object
   ]
 
   """
-  Float literals contain a decimal point. Float arithmetic uses IEEE 754
+  Float literals contain a decimal point, and a Float always prints with
+  one. Float arithmetic uses IEEE 754
   double-precision and the standard +, -, *, / operators. Floats can be
   mixed freely with SmallIntegers in arithmetic -- the result is always
   a Float.
 
   ```test
-  1.5 + 2.5 >>> 4
-  5.0 - 2.0 >>> 3
-  2.5 * 4.0 >>> 10
+  1.5 + 2.5 >>> 4.0
+  5.0 - 2.0 >>> 3.0
+  2.5 * 4.0 >>> 10.0
   10.0 / 4.0 >>> 2.5
   ```
 
@@ -196,7 +200,8 @@ Guide03Numbers subclass: Object
 
   isZero returns true when the receiver equals zero.
   positive and negative test sign without comparing to zero yourself.
-  even and odd check divisibility by two.
+  Zero is positive; use strictlyPositive to exclude it. even and odd check
+  divisibility by two.
 
   ```test
   0 isZero >>> true
@@ -264,8 +269,8 @@ Guide03Numbers subclass: Object
   3.0 sign >>> 1
   (0.0 - 3.0) sign >>> -1
   0.0 sign >>> 0
-  3.0 max: 5.0 >>> 5
-  5.0 min: 3.0 >>> 3
+  3.0 max: 5.0 >>> 5.0
+  5.0 min: 3.0 >>> 3.0
   0.0 isZero >>> true
   3.0 positive >>> true
   (0.0 - 1.0) negative >>> true
@@ -313,7 +318,7 @@ Guide03Numbers subclass: Object
   truncated or rounded on a Float to obtain a SmallInteger.
 
   ```test
-  3 + 2.0 >>> 5
+  3 + 2.0 >>> 5.0
   5 * 0.5 >>> 2.5
   ```
 
@@ -331,7 +336,7 @@ Guide03Numbers subclass: Object
   ```
 
   To convert a number to its string representation, use printString.
-  For Floats, trailing zeroes are omitted (Go %g format).
+  A Float prints with the fewest digits that read back as the same number.
 
   ```test
   42 printString >>> '42'

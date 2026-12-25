@@ -1,15 +1,410 @@
 """
-Abstract superclass of all numeric types (SmallInteger, BigInteger, Float).
-Concrete arithmetic and comparison operations are defined by subclasses.
-Number inherits comparison-derived methods (`max:`, `min:`, `between:and:`)
-from Magnitude.
+The common protocol of numbers.
+
+Arithmetic between different kinds of number just works: an Integer with a
+Fraction gives a Fraction (or an Integer, if it comes out whole), and a Float
+with anything gives a Float.
+
+```test
+1 / 3 + (2 / 3) >>> 1
+1 / 2 + 0.25 >>> 0.75
+```
 """
 Number subclass: Magnitude
 
-  """Type test — true for all numbers.
+  # --- Testing ---
 
-  ```example
-  42 isNumber
+  method: isNumber ^<Boolean> [ ^true ]
+
+  """
+  Answer whether the receiver is not negative.
+
+  ```test
+  0 positive >>> true
+  -1.5 positive >>> false
   ```
   """
-  method: isNumber ^<Boolean> [ ^true ]
+  method: positive ^<Boolean> [ ^self >= 0 ]
+
+  """
+  Answer whether the receiver is greater than zero.
+
+  ```test
+  0 strictlyPositive >>> false
+  ```
+  """
+  method: strictlyPositive ^<Boolean> [ ^self > 0 ]
+
+  """
+  Answer whether the receiver is less than zero.
+
+  ```test
+  (-1/2) negative >>> true
+  ```
+  """
+  method: negative ^<Boolean> [ ^self < 0 ]
+
+  """
+  Answer whether the receiver equals zero.
+
+  ```test
+  0.0 isZero >>> true
+  ```
+  """
+  method: isZero ^<Boolean> [ ^self = 0 ]
+
+  """
+  Answer -1, 0 or 1.
+
+  ```test
+  -7 sign >>> -1
+  0.0 sign >>> 0
+  ```
+  """
+  method: sign ^<Integer> [
+      self > 0 ifTrue: [^1].
+      self < 0 ifTrue: [^-1].
+      ^0
+  ]
+
+  # --- What each kind of number defines ---
+
+  method: + other <Number> ^<Number> [ ^self subclassResponsibility ]
+  method: - other <Number> ^<Number> [ ^self subclassResponsibility ]
+  method: * other <Number> ^<Number> [ ^self subclassResponsibility ]
+  method: / other <Number> ^<Number> [ ^self subclassResponsibility ]
+  method: // other <Number> ^<Integer> [ ^self subclassResponsibility ]
+  method: \\ other <Number> ^<Number> [ ^self subclassResponsibility ]
+  method: quo: other <Number> ^<Integer> [ ^self subclassResponsibility ]
+  method: rem: other <Number> ^<Number> [ ^self subclassResponsibility ]
+  method: < other <Number> ^<Boolean> [ ^self subclassResponsibility ]
+
+  # --- Arithmetic ---
+
+  """
+  Answer the receiver with its sign removed.
+
+  ```test
+  -5 abs >>> 5
+  (-1/2) abs >>> 1/2
+  ```
+  """
+  method: abs ^<Number> [
+      self < 0 ifTrue: [^self negated].
+      ^self
+  ]
+
+  """
+  Answer the receiver with the opposite sign.
+
+  ```test
+  5 negated >>> -5
+  ```
+  """
+  method: negated ^<Number> [ ^0 - self ]
+
+  """
+  Answer 1 divided by the receiver.
+
+  ```test
+  4 reciprocal >>> 1/4
+  (1/3) reciprocal >>> 3
+  ```
+  """
+  method: reciprocal ^<Number> [ ^1 / self ]
+
+  """
+  Answer the receiver times itself.
+
+  ```test
+  1.5 squared >>> 2.25
+  ```
+  """
+  method: squared ^<Number> [ ^self * self ]
+
+  """
+  Answer the receiver to the given power. An Integer power of an exact number
+  is exact.
+
+  ```test
+  2 raisedTo: 10 >>> 1024
+  2 raisedTo: -2 >>> 1/4
+  (2/3) raisedTo: 2 >>> 4/9
+  4 raisedTo: 0.5 >>> 2.0
+  ```
+  """
+  method: raisedTo: power <Number> ^<Number> [
+      power isInteger ifFalse: [^self primPow: power].
+      power < 0 ifTrue: [^(self raisedTo: power negated) reciprocal].
+      ^self raisedToInteger: power
+  ]
+
+  """
+  The same as raisedTo:.
+
+  ```test
+  2 ** 8 >>> 256
+  ```
+  """
+  method: ** power <Number> ^<Number> [ ^self raisedTo: power ]
+
+  method: raisedToInteger: power <Integer> ^<Number> [ ^self primPow: power ]
+
+  # --- Rounding ---
+
+  """
+  Answer the nearest Integer towards zero.
+
+  ```test
+  -3.7 truncated >>> -3
+  (7/2) truncated >>> 3
+  ```
+  """
+  method: truncated ^<Integer> [ ^self quo: 1 ]
+
+  """
+  Answer the nearest Integer. Halves round away from zero.
+
+  ```test
+  3.5 rounded >>> 4
+  (-7/2) rounded >>> -4
+  ```
+  """
+  method: rounded ^<Integer> [ ^(self + (self sign / 2)) truncated ]
+
+  """
+  Answer the largest Integer not above the receiver.
+
+  ```test
+  -3.2 floor >>> -4
+  (7/2) floor >>> 3
+  ```
+  """
+  method: floor ^<Integer> [ ^self // 1 ]
+
+  """
+  Answer the smallest Integer not below the receiver.
+
+  ```test
+  3.2 ceiling >>> 4
+  (7/2) ceiling >>> 4
+  ```
+  """
+  method: ceiling ^<Integer> [ ^self negated floor negated ]
+
+  """
+  Answer the multiple of quantum nearest to the receiver.
+
+  ```test
+  17 roundTo: 5 >>> 15
+  3.14159 roundTo: 0.01 >>> 3.14
+  ```
+  """
+  method: roundTo: quantum <Number> ^<Number> [ ^(self / quantum) rounded * quantum ]
+
+  """
+  Answer the next multiple of quantum from the receiver towards zero.
+
+  ```test
+  19 truncateTo: 5 >>> 15
+  ```
+  """
+  method: truncateTo: quantum <Number> ^<Number> [ ^(self quo: quantum) * quantum ]
+
+  """
+  Answer what truncated leaves off.
+
+  ```test
+  2.5 fractionPart >>> 0.5
+  (7/2) fractionPart >>> 1/2
+  ```
+  """
+  method: fractionPart ^<Number> [ ^self - self truncated ]
+
+  # --- Functions, which answer a Float. Angles are in radians. ---
+
+  """
+  Answer the square root: nan for a negative number.
+
+  ```test
+  16 sqrt >>> 4.0
+  ```
+  """
+  method: sqrt ^<Float> [ <primitive> ]
+
+  """
+  Answer the sine.
+
+  ```test
+  0 sin >>> 0.0
+  ```
+  """
+  method: sin ^<Float> [ <primitive> ]
+
+  """
+  Answer the cosine.
+
+  ```test
+  0 cos >>> 1.0
+  ```
+  """
+  method: cos ^<Float> [ <primitive> ]
+
+  """
+  Answer the tangent.
+
+  ```test
+  0 tan >>> 0.0
+  ```
+  """
+  method: tan ^<Float> [ <primitive> ]
+
+  """
+  Answer the angle with the given sine.
+
+  ```test
+  0 arcSin >>> 0.0
+  ```
+  """
+  method: arcSin ^<Float> [ <primitive> ]
+
+  """
+  Answer the angle with the given cosine.
+
+  ```test
+  1 arcCos >>> 0.0
+  ```
+  """
+  method: arcCos ^<Float> [ <primitive> ]
+
+  """
+  Answer the angle with the given tangent.
+
+  ```test
+  0 arcTan >>> 0.0
+  ```
+  """
+  method: arcTan ^<Float> [ <primitive> ]
+
+  """
+  Answer the angle of the point x @ self, in the right quadrant.
+
+  ```test
+  0 arcTan2: 1 >>> 0.0
+  ```
+  """
+  method: arcTan2: x <Number> ^<Float> [ <primitive> ]
+
+  """
+  Answer e to the power of the receiver.
+
+  ```test
+  0 exp >>> 1.0
+  ```
+  """
+  method: exp ^<Float> [ <primitive> ]
+
+  """
+  Answer the natural logarithm.
+
+  ```test
+  1 ln >>> 0.0
+  ```
+  """
+  method: ln ^<Float> [ <primitive> ]
+
+  """
+  Answer the logarithm to base 10.
+
+  ```test
+  1000 log >>> 3.0
+  ```
+  """
+  method: log ^<Float> [ <primitive> ]
+
+  """
+  Answer the logarithm to the given base.
+
+  ```test
+  8 log: 2 >>> 3.0
+  ```
+  """
+  method: log: base <Number> ^<Float> [ <primitive> ]
+
+  # --- Intervals and loops ---
+
+  """
+  Answer the numbers from the receiver up to stop.
+
+  ```test
+  (1 to: 4) asArray >>> #(1 2 3 4)
+  ```
+  """
+  method: to: stop <Number> ^<Interval> [ ^Interval from: self to: stop by: 1 ]
+
+  """
+  Answer the numbers from the receiver to stop in the given steps.
+
+  ```test
+  (10 to: 1 by: -4) asArray >>> #(10 6 2)
+  ```
+  """
+  method: to: stop <Number> by: step <Number> ^<Interval> [ ^Interval from: self to: stop by: step ]
+
+  """
+  Evaluate block with each number from the receiver up to stop.
+
+  ```test
+  | s | s := 0. 1 to: 4 do: [:i | s := s + i]. s >>> 10
+  ```
+  """
+  method: to: stop <Number> do: block [ <primitive> ]
+
+  """
+  Evaluate block with each number from the receiver to stop in the given steps.
+
+  ```test
+  | s | s := 0. 5 to: 1 by: -2 do: [:i | s := s + i]. s >>> 9
+  ```
+  """
+  method: to: stop <Number> by: step <Number> do: block [ <primitive> ]
+
+  # --- Converting ---
+
+  """
+  Answer the receiver without its fraction part.
+
+  ```test
+  3.7 asInteger >>> 3
+  ```
+  """
+  method: asInteger ^<Integer> [ ^self truncated ]
+
+  method: asNumber ^<Number> [ ^self ]
+
+  """
+  Answer the Point with the receiver as x.
+
+  ```test
+  (3 @ 4) y >>> 4
+  ```
+  """
+  method: @ y <Number> ^<Point> [ ^Point x: self y: y ]
+
+  """
+  Answer the point with the receiver as both coordinates.
+
+  ```test
+  3 asPoint >>> 3 @ 3
+  ```
+  """
+  method: asPoint ^<Point> [ ^self @ self ]
+
+  """
+  Append the receiver as a number literal.
+
+  ```test
+  String streamContents: [:s | 2.5 printOn: s] >>> '2.5'
+  ```
+  """
+  method: printOn: aStream [ aStream nextPutAll: self printString ]

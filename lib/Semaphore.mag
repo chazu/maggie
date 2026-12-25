@@ -243,6 +243,4 @@ Semaphore subclass: Object
   "=> 'a Semaphore (3/3 available)'"
   ```
   """
-  method: printString ^<String> [
-      ^'a Semaphore (', self available printString, '/', self capacity printString, ' available)'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Semaphore ('; print: self available; nextPut: $/; print: self capacity; nextPutAll: ' available)' ]

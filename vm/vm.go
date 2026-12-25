@@ -80,43 +80,46 @@ type VM struct {
 	globalsMu sync.RWMutex // protects globals for concurrent access
 
 	// Well-known classes (for fast-path checks and bootstrapping)
-	ObjectClass              *Class
-	ClassClass               *Class
-	MetaclassClass           *Class
-	BlockClass               *Class
-	BooleanClass             *Class
-	TrueClass                *Class
-	FalseClass               *Class
-	UndefinedObjectClass     *Class
-	MagnitudeClass           *Class
-	NumberClass              *Class
-	SmallIntegerClass        *Class
-	BigIntegerClass          *Class
-	FloatClass               *Class
-	CollectionClass          *Class
-	StringClass              *Class
-	SymbolClass              *Class
-	ArrayClass               *Class
-	ByteArrayClass           *Class
-	AssociationClass         *Class
-	DictionaryClass          *Class
-	SetClass                 *Class
-	CompiledMethodClass      *Class
-	ChannelClass             *Class
-	ProcessClass             *Class
-	MutexClass               *Class
-	WaitGroupClass           *Class
-	SemaphoreClass           *Class
-	CancellationContextClass *Class
-	ResultClass              *Class
-	SuccessClass             *Class
-	FailureClass             *Class
-	ContextClass             *Class
-	WeakReferenceClass       *Class
-	CharacterClass           *Class
-	MessageClass             *Class
-	RandomClass              *Class
-	ArrayListClass           *Class
+	ObjectClass                 *Class
+	ClassClass                  *Class
+	MetaclassClass              *Class
+	BlockClass                  *Class
+	BooleanClass                *Class
+	TrueClass                   *Class
+	FalseClass                  *Class
+	UndefinedObjectClass        *Class
+	MagnitudeClass              *Class
+	NumberClass                 *Class
+	IntegerClass                *Class
+	FractionClass               *Class
+	SmallIntegerClass           *Class
+	BigIntegerClass             *Class
+	FloatClass                  *Class
+	CollectionClass             *Class
+	StringClass                 *Class
+	SymbolClass                 *Class
+	ArrayClass                  *Class
+	ByteArrayClass              *Class
+	AssociationClass            *Class
+	DictionaryClass             *Class
+	IdentityDictionaryClass     *Class
+	CompiledMethodClass         *Class
+	ChannelClass                *Class
+	ProcessClass                *Class
+	MutexClass                  *Class
+	WaitGroupClass              *Class
+	SemaphoreClass              *Class
+	CancellationContextClass    *Class
+	ResultClass                 *Class
+	SuccessClass                *Class
+	FailureClass                *Class
+	ContextClass                *Class
+	WeakReferenceClass          *Class
+	CharacterClass              *Class
+	MessageClass                *Class
+	RandomClass                 *Class
+	SequenceableCollectionClass *Class
+	OrderedCollectionClass      *Class
 
 	// Exception hierarchy
 	ExceptionClass            *Class
@@ -448,20 +451,23 @@ func (vm *VM) bootstrap() {
 	// Phase 3: Create magnitude/number hierarchy
 	vm.MagnitudeClass = vm.createClass("Magnitude", vm.ObjectClass)
 	vm.NumberClass = vm.createClass("Number", vm.MagnitudeClass)
-	vm.SmallIntegerClass = vm.createClass("SmallInteger", vm.NumberClass)
-	vm.BigIntegerClass = vm.createClass("BigInteger", vm.NumberClass)
+	vm.IntegerClass = vm.createClass("Integer", vm.NumberClass)
+	vm.SmallIntegerClass = vm.createClass("SmallInteger", vm.IntegerClass)
+	vm.BigIntegerClass = vm.createClass("BigInteger", vm.IntegerClass)
 	vm.FloatClass = vm.createClass("Float", vm.NumberClass)
+	vm.FractionClass = vm.createClassWithIvars("Fraction", vm.NumberClass, []string{"numerator", "denominator"})
 
 	// Phase 4: Create collection hierarchy
 	vm.CollectionClass = vm.createClass("Collection", vm.ObjectClass)
-	vm.StringClass = vm.createClass("String", vm.CollectionClass)
+	vm.SequenceableCollectionClass = vm.createClass("SequenceableCollection", vm.CollectionClass)
+	vm.StringClass = vm.createClass("String", vm.SequenceableCollectionClass)
 	vm.SymbolClass = vm.createClass("Symbol", vm.StringClass)
-	vm.ArrayClass = vm.createClass("Array", vm.CollectionClass)
-	vm.ByteArrayClass = vm.createClass("ByteArray", vm.CollectionClass)
+	vm.ArrayClass = vm.createClass("Array", vm.SequenceableCollectionClass)
+	vm.ByteArrayClass = vm.createClass("ByteArray", vm.SequenceableCollectionClass)
 	vm.AssociationClass = vm.createClassWithIvars("Association", vm.ObjectClass, []string{"key", "value"})
-	vm.DictionaryClass = vm.createClassWithIvars("Dictionary", vm.CollectionClass, []string{"table", "size"})
-	vm.SetClass = vm.createClassWithIvars("Set", vm.CollectionClass, []string{"dict"})
-	vm.ArrayListClass = vm.createClass("ArrayList", vm.CollectionClass)
+	vm.DictionaryClass = vm.createClass("Dictionary", vm.CollectionClass)
+	vm.IdentityDictionaryClass = vm.createClass("IdentityDictionary", vm.DictionaryClass)
+	vm.OrderedCollectionClass = vm.createClass("OrderedCollection", vm.SequenceableCollectionClass)
 
 	// Phase 5: Create method/block classes
 	vm.BlockClass = vm.createClass("Block", vm.ObjectClass)
@@ -487,7 +493,7 @@ func (vm *VM) bootstrap() {
 	vm.WeakReferenceClass = vm.createClass("WeakReference", vm.ObjectClass)
 
 	// Phase 5h: Create Character class
-	vm.CharacterClass = vm.createClass("Character", vm.ObjectClass)
+	vm.CharacterClass = vm.createClass("Character", vm.MagnitudeClass)
 
 	// Phase 5i: Create Message class (for doesNotUnderstand:)
 	vm.bootstrapMessageClass()
@@ -501,12 +507,10 @@ func (vm *VM) bootstrap() {
 	// Phase 6: Register primitives on core classes
 	vm.registerObjectPrimitives()
 	vm.registerBooleanPrimitives()
-	vm.registerSmallIntegerPrimitives()
-	vm.registerBigIntegerPrimitives()
-	vm.registerFloatPrimitives()
+	vm.registerNumberPrimitives()
 	vm.registerSymbolPrimitives()
 	vm.registerStringPrimitives()
-	vm.registerArrayPrimitives()
+	vm.registerSequencePrimitives()
 	vm.registerBlockPrimitives()
 	vm.registerChannelPrimitives()
 	vm.registerChannelSelectPrimitives()
@@ -524,7 +528,6 @@ func (vm *VM) bootstrap() {
 	vm.registerCancellationContextPrimitives()
 	vm.registerResultPrimitives()
 	vm.registerDictionaryPrimitives()
-	vm.registerSetPrimitives()
 	vm.registerContextPrimitives()
 	vm.registerExceptionPrimitives()
 	vm.registerExceptionBlockPrimitives()
@@ -548,45 +551,14 @@ func (vm *VM) bootstrap() {
 	vm.registerCryptoPrimitives()
 	vm.registerSystemPrimitives()
 	vm.registerRandomPrimitives()
-	vm.registerArrayListPrimitives()
 	vm.registerSignalPrimitives()
 	vm.registerRegexPrimitives()
 	vm.registerDateTimePrimitives()
 
-	// Phase 7: Set up globals
-	vm.globals["Object"] = vm.classValue(vm.ObjectClass)
-	vm.globals["Class"] = vm.classValue(vm.ClassClass)
-	vm.globals["Metaclass"] = vm.classValue(vm.MetaclassClass)
-	vm.globals["Boolean"] = vm.classValue(vm.BooleanClass)
-	vm.globals["True"] = vm.classValue(vm.TrueClass)
-	vm.globals["False"] = vm.classValue(vm.FalseClass)
-	vm.globals["UndefinedObject"] = vm.classValue(vm.UndefinedObjectClass)
-	vm.globals["Magnitude"] = vm.classValue(vm.MagnitudeClass)
-	vm.globals["Number"] = vm.classValue(vm.NumberClass)
-	vm.globals["SmallInteger"] = vm.classValue(vm.SmallIntegerClass)
-	vm.globals["BigInteger"] = vm.classValue(vm.BigIntegerClass)
-	vm.globals["Float"] = vm.classValue(vm.FloatClass)
-	vm.globals["Collection"] = vm.classValue(vm.CollectionClass)
-	vm.globals["String"] = vm.classValue(vm.StringClass)
-	vm.globals["Symbol"] = vm.classValue(vm.SymbolClass)
-	vm.globals["Array"] = vm.classValue(vm.ArrayClass)
-	vm.globals["Block"] = vm.classValue(vm.BlockClass)
-	vm.globals["Channel"] = vm.classValue(vm.ChannelClass)
-	vm.globals["Process"] = vm.classValue(vm.ProcessClass)
-	vm.globals["Mutex"] = vm.classValue(vm.MutexClass)
-	vm.globals["WaitGroup"] = vm.classValue(vm.WaitGroupClass)
-	vm.globals["Semaphore"] = vm.classValue(vm.SemaphoreClass)
-	vm.globals["CancellationContext"] = vm.classValue(vm.CancellationContextClass)
-	vm.globals["Result"] = vm.classValue(vm.ResultClass)
-	vm.globals["Success"] = vm.classValue(vm.SuccessClass)
-	vm.globals["Failure"] = vm.classValue(vm.FailureClass)
-	vm.globals["Dictionary"] = vm.classValue(vm.DictionaryClass)
-	vm.globals["Set"] = vm.classValue(vm.SetClass)
-	vm.globals["Context"] = vm.classValue(vm.ContextClass)
-	vm.globals["WeakReference"] = vm.classValue(vm.WeakReferenceClass)
-	vm.globals["Character"] = vm.classValue(vm.CharacterClass)
-	vm.globals["Random"] = vm.classValue(vm.RandomClass)
-	vm.globals["ArrayList"] = vm.classValue(vm.ArrayListClass)
+	// Phase 7: every class is a global
+	for _, c := range vm.Classes.All() {
+		vm.globals[c.Name] = vm.classValue(c)
+	}
 
 	// Well-known symbols
 	vm.globals["nil"] = Nil
@@ -678,6 +650,7 @@ func (vm *VM) MetaclassFor(c *Class) *Class {
 	meta := &Class{
 		Name:       metaName,
 		Superclass: metaSuperclass,
+		isMeta:     true,
 	}
 
 	// The metaclass's VTable reuses the class's ClassVTable.
@@ -890,16 +863,6 @@ func (vm *VM) CreateMailboxMessageWithReply(sender Value, selector string, paylo
 	return instance.ToValue()
 }
 
-// --- ArrayList helpers ---
-
-func (vm *VM) registerArrayList(al *ArrayListObject) Value {
-	return vm.registry.RegisterArrayList(al)
-}
-
-func (vm *VM) getArrayList(v Value) *ArrayListObject {
-	return vm.registry.GetArrayList(v)
-}
-
 // --- Mutex helpers ---
 
 func (vm *VM) registerMutex(mu *MutexObject) Value {
@@ -938,12 +901,6 @@ func (vm *VM) getCancellationContext(v Value) *CancellationContextObject {
 	return vm.registry.GetCancellationContext(v)
 }
 
-// registerStringPrimitives delegates to the extended string primitives.
-func (vm *VM) registerStringPrimitives() {
-	// Register the extended string primitives from string_primitives.go
-	vm.registerStringPrimitivesExtended()
-}
-
 // ---------------------------------------------------------------------------
 // Class lookup for values
 // ---------------------------------------------------------------------------
@@ -953,8 +910,10 @@ func (vm *VM) primitiveClass(v Value) Value {
 	if isClassValue(v) {
 		cls := vm.registry.GetClassFromValue(v)
 		if cls != nil {
-			meta := vm.MetaclassFor(cls)
-			return vm.classValue(meta)
+			if cls.isMeta {
+				return vm.classValue(vm.MetaclassClass)
+			}
+			return vm.classValue(vm.MetaclassFor(cls))
 		}
 	}
 	// For instances, return the class as a first-class class value
@@ -1022,9 +981,15 @@ func (vm *VM) classForHeap(v Value) *Class {
 	case kindString:
 		return vm.StringClass
 	case kindDictionary:
+		if c := (*DictionaryObject)(v.ptr).class; c != nil {
+			return c
+		}
 		return vm.DictionaryClass
-	case kindArrayList:
-		return vm.ArrayListClass
+	case kindList:
+		if c := (*ListObject)(v.ptr).class; c != nil {
+			return c
+		}
+		return vm.OrderedCollectionClass
 	case kindClassValue:
 		// The class OF a class value is that class's metaclass; the metaclass's
 		// instance-side VTable is the class's ClassVTable, so class-side sends
@@ -1111,7 +1076,18 @@ func (vm *VM) DebugVariables(frameID int) []Variable {
 // queue serialised external Go callers — see Patch 5 in
 // docs/vm-concurrency-audit-2026-05-03.md.
 func (vm *VM) Execute(method *CompiledMethod, receiver Value, args []Value) Value {
-	return vm.currentInterpreter().Execute(method, receiver, args)
+	interp := vm.currentInterpreter()
+	fp, sp := interp.fp, interp.sp
+	completed := false
+	defer func() {
+		if !completed { // an unhandled exception: drop the frames it left
+			interp.fp, interp.sp = fp, sp
+			interp.unwinding, interp.unwindValue = false, Nil
+		}
+	}()
+	result := interp.Execute(method, receiver, args)
+	completed = true
+	return result
 }
 
 // ExecuteSafe runs a compiled method and catches Maggie errors, returning them as Go errors.

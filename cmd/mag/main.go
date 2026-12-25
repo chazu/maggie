@@ -540,14 +540,14 @@ func wireVM(vmInst *vm.VM, verbose bool) {
 	}
 
 	vmInst.SetFileInFunc(func(v *vm.VM, source string, sourcePath string, nsOverride string, verbose bool) (int, error) {
-		p := &pipeline.Pipeline{VM: v}
+		p := &pipeline.Pipeline{VM: v, Warn: os.Stderr}
 		if verbose {
 			p.Verbose = os.Stdout
 		}
 		return p.CompileSourceFile(source, sourcePath, nsOverride)
 	})
 	vmInst.SetFileInBatchFunc(func(v *vm.VM, dirPath string, verbose bool) (int, error) {
-		p := &pipeline.Pipeline{VM: v}
+		p := &pipeline.Pipeline{VM: v, Warn: os.Stderr}
 		if verbose {
 			p.Verbose = os.Stdout
 		}
@@ -564,7 +564,7 @@ func newPipeline(vmInst *vm.VM, verbose bool) *pipeline.Pipeline {
 	if verbose {
 		verboseWriter = os.Stdout
 	}
-	return &pipeline.Pipeline{VM: vmInst, Verbose: verboseWriter}
+	return &pipeline.Pipeline{VM: vmInst, Verbose: verboseWriter, Warn: os.Stderr}
 }
 
 func startPprof(verbose bool) (func(), error) {
@@ -671,7 +671,7 @@ func loadRC(vmInst *vm.VM, verbose bool) error {
 		fmt.Printf("Loading %s\n", rcPath)
 	}
 
-	p := &pipeline.Pipeline{VM: vmInst}
+	p := &pipeline.Pipeline{VM: vmInst, Warn: os.Stderr}
 	if verbose {
 		p.Verbose = os.Stdout
 	}

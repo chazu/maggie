@@ -529,9 +529,9 @@ func TestInspect_BufferedChannel(t *testing.T) {
 
 // Values without a specialized inspector view still report their class.
 func TestInspect_FallbackReportsClass(t *testing.T) {
-	msg := inspectSource(t, "| l | l := ArrayList new. l add: 1. l")
-	if msg.ClassName != "ArrayList" {
-		t.Errorf("ClassName = %q, want ArrayList", msg.ClassName)
+	msg := inspectSource(t, "| l | l := OrderedCollection new. l add: 1. l")
+	if msg.ClassName != "OrderedCollection" {
+		t.Errorf("ClassName = %q, want OrderedCollection", msg.ClassName)
 	}
 	if strings.Contains(msg.DisplayString, "unknown") {
 		t.Errorf("DisplayString = %q, want the class name", msg.DisplayString)

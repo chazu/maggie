@@ -31,6 +31,4 @@ Random subclass: Object
   """
   Return a human-readable string representation.
   """
-  method: printString ^<String> [
-    ^'a Random'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Random' ]

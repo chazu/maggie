@@ -117,3 +117,5 @@ DateTime subclass: Object
 
   """Return an ISO 8601 (RFC3339) string representation."""
   method: printString ^<String> [ <primitive> ]
+
+  method: printOn: aStream [ aStream nextPutAll: self printString ]

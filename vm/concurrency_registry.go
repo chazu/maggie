@@ -129,7 +129,7 @@ func (cr *ConcurrencyRegistry) ProcessCount() int {
 }
 
 // ---------------------------------------------------------------------------
-// Mutexes, WaitGroups, Semaphores, CancellationContexts, Futures, ArrayLists
+// Mutexes, WaitGroups, Semaphores, CancellationContexts, Futures, lists
 // ---------------------------------------------------------------------------
 
 // RegisterMutex wraps a mutex in a heap Value traced by the Go GC.
@@ -196,19 +196,6 @@ func (cr *ConcurrencyRegistry) GetFuture(v Value) *FutureObject {
 		return nil
 	}
 	return (*FutureObject)(v.ptr)
-}
-
-// RegisterArrayList wraps an array list in a heap Value traced by the Go GC.
-func (cr *ConcurrencyRegistry) RegisterArrayList(al *ArrayListObject) Value {
-	return makeHeap(kindArrayList, unsafe.Pointer(al))
-}
-
-// GetArrayList retrieves an array list from its Value.
-func (cr *ConcurrencyRegistry) GetArrayList(v Value) *ArrayListObject {
-	if !isArrayListValue(v) {
-		return nil
-	}
-	return (*ArrayListObject)(v.ptr)
 }
 
 // ---------------------------------------------------------------------------

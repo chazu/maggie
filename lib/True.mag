@@ -8,10 +8,6 @@ True subclass: Boolean
   ]
 
   # Printing
-  method: printString ^<String> [
-      ^'true'
-  ]
-
   # --- Logical primitives ---
 
   """Return false."""

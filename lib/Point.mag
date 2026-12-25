@@ -1,0 +1,97 @@
+"""
+A pair of coordinates, written x @ y.
+
+```test
+(3 @ 4) + (1 @ 1) >>> 4 @ 5
+(3 @ 4) * 2 >>> 6 @ 8
+```
+"""
+Point subclass: Object
+  instanceVars: x y
+
+  """
+  Answer the point with the given coordinates.
+
+  ```test
+  Point x: 1 y: 2 >>> 1 @ 2
+  ```
+  """
+  classMethod: x: ax <Number> y: ay <Number> ^<Point> [ ^self basicNew setX: ax y: ay ]
+
+  method: setX: ax y: ay ^<Self> [ x := ax. y := ay ]
+
+  method: x ^<Number> [ ^x ]
+  method: y ^<Number> [ ^y ]
+
+  """
+  Answer the sum with a point, or with a number added to both coordinates.
+
+  ```test
+  (3 @ 4) + 1 >>> 4 @ 5
+  ```
+  """
+  method: + other ^<Point> [ | p | p := other asPoint. ^x + p x @ (y + p y) ]
+
+  """
+  Answer the difference.
+
+  ```test
+  (3 @ 4) - (1 @ 1) >>> 2 @ 3
+  ```
+  """
+  method: - other ^<Point> [ | p | p := other asPoint. ^x - p x @ (y - p y) ]
+
+  """
+  Answer the receiver scaled.
+
+  ```test
+  (3 @ 4) * (2 @ 3) >>> 6 @ 12
+  ```
+  """
+  method: * other ^<Point> [ | p | p := other asPoint. ^x * p x @ (y * p y) ]
+
+  """
+  Answer the receiver scaled down.
+
+  ```test
+  (3 @ 4) / 2 >>> (3/2) @ 2
+  ```
+  """
+  method: / other ^<Point> [ | p | p := other asPoint. ^x / p x @ (y / p y) ]
+
+  """
+  Answer the distance to another point.
+
+  ```test
+  (0 @ 0) dist: 3 @ 4 >>> 5.0
+  ```
+  """
+  method: dist: aPoint <Point> ^<Float> [ ^((aPoint x - x) squared + (aPoint y - y) squared) sqrt ]
+
+  """
+  Answer whether other is a point with the same coordinates.
+
+  ```test
+  (1 @ 2) = (1 @ 2) >>> true
+  ```
+  """
+  method: = other <Object> ^<Boolean> [
+      ^self class == other class and: [x = other x and: [y = other y]]
+  ]
+
+  method: hash ^<Integer> [ ^(x hash bitShift: -1) bitXor: y hash ]
+
+  method: asPoint ^<Point> [ ^self ]
+
+  """
+  Append the coordinates.
+
+  ```test
+  (1 @ 2) printString >>> '1@2'
+  ```
+  """
+  method: printOn: aStream [ aStream print: x; nextPut: $@; print: y ]
+
+  method: adaptToNumber: receiver andSend: selector <Symbol> [
+      ^receiver asPoint perform: selector with: self
+  ]

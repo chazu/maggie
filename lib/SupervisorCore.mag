@@ -21,8 +21,8 @@ SupervisorCore trait
   ```
   """
   method: runningChildren ^<Array> [
-      | ids <ArrayList> |
-      ids := ArrayList new.
+      | ids <OrderedCollection> |
+      ids := OrderedCollection new.
       children keysAndValuesDo: [:k :v |
           v isAlive ifTrue: [ids add: k]
       ].

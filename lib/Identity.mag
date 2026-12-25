@@ -3,8 +3,7 @@ Ed25519-based identity, with a public key used as the stable node name
 and a private seed used to sign messages. Thin wrapper around the
 `Ed25519` and `Sha256` primitives.
 
-Byte arrays in Maggie are represented as Strings (which can hold
-arbitrary bytes). The `priv` field is the 32-byte Ed25519 seed; the
+Keys and signatures are ByteArrays. The `priv` field is the 32-byte Ed25519 seed; the
 `pub` field is the 32-byte public key.
 
 ```test
@@ -40,7 +39,7 @@ id := Identity generate.
 ```
 """
 Identity subclass: Object
-  instanceVars: priv <String> pub <String>
+  instanceVars: priv <ByteArray> pub <ByteArray>
 
   """Generate a new random Ed25519 identity."""
   classMethod: generate ^<Identity> [
@@ -52,7 +51,7 @@ Identity subclass: Object
   ]
 
   """Rebuild an identity from an existing 32-byte private seed."""
-  classMethod: fromPrivKey: seed <String> ^<Identity> [
+  classMethod: fromPrivKey: seed <ByteArray> ^<Identity> [
       | id <Identity> pair |
       pair := Ed25519 generateFromSeed: seed.
       id := super new.
@@ -70,27 +69,27 @@ Identity subclass: Object
   ]
 
   """Verify a signature against data and a 32-byte public key."""
-  classMethod: verify: sig <String> data: bytes <String> pub: pubkey <String> ^<Boolean> [
+  classMethod: verify: sig <ByteArray> data: bytes <String> pub: pubkey <ByteArray> ^<Boolean> [
       ^Ed25519 verify: sig data: bytes pub: pubkey
   ]
 
-  method: primSetPriv: p <String> pub: q <String> [
+  method: primSetPriv: p <ByteArray> pub: q <ByteArray> [
       priv := p.
       pub := q
   ]
 
   """Produce an Ed25519 signature over the given bytes."""
-  method: sign: data <String> ^<String> [
+  method: sign: data <String> ^<ByteArray> [
       ^Ed25519 sign: data key: priv
   ]
 
-  """The 32-byte public key (byte-array as String)."""
-  method: publicKey ^<String> [
+  """The 32-byte public key as a ByteArray."""
+  method: publicKey ^<ByteArray> [
       ^pub
   ]
 
-  """The 32-byte private seed (byte-array as String). Treat as secret."""
-  method: privateKey ^<String> [
+  """The 32-byte private seed as a ByteArray. Treat as secret."""
+  method: privateKey ^<ByteArray> [
       ^priv
   ]
 
@@ -110,7 +109,5 @@ Identity subclass: Object
   ]
 
   method: printOn: stream [
-      stream nextPutAll: 'Identity('.
-      stream nextPutAll: self proquint.
-      stream nextPutAll: ')'
+      stream nextPutAll: 'Identity('; nextPutAll: self proquint; nextPut: $)
   ]

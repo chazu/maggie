@@ -11,14 +11,6 @@ import (
 // Integration test helpers
 // ---------------------------------------------------------------------------
 
-// eval compiles and executes a single expression via Compiler evaluate:.
-func eval(t *testing.T, vmInst *vm.VM, source string) vm.Value {
-	t.Helper()
-	vmInst.UseGoCompiler(compiler.Compile)
-	compilerClass := vmInst.MustGlobal("Compiler")
-	return vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue(source)})
-}
-
 // compileMethod compiles a method definition and installs it on the given class.
 func compileMethod(t *testing.T, vmInst *vm.VM, class *vm.Class, source string) {
 	t.Helper()
@@ -443,22 +435,22 @@ func TestIntegrationE2E_StringOps(t *testing.T) {
 
 	compilerClass := vmInst.MustGlobal("Compiler")
 
-	// Concatenation via primConcat: (the , method requires loading .mag library)
-	result := vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("('Hello' primConcat: ' ') primConcat: 'World'")})
+	// Concatenation
+	result := vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("'Hello', ' ', 'World'")})
 	if !vm.IsStringValue(result) || vmInst.Registry().GetStringContent(result) != "Hello World" {
-		t.Errorf("string primConcat: = %v, want 'Hello World'", result)
+		t.Errorf("string , = %v, want 'Hello World'", result)
 	}
 
-	// primSize
-	result = vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("'Hello' primSize")})
+	// size
+	result = vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("'Hello' size")})
 	if !result.IsSmallInt() || result.SmallInt() != 5 {
-		t.Errorf("'Hello' primSize = %v, want 5", result)
+		t.Errorf("'Hello' size = %v, want 5", result)
 	}
 
-	// primAt:
-	result = vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("'Hello' primAt: 1")})
+	// at:
+	result = vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("'Hello' at: 1")})
 	if result == vm.Nil {
-		t.Errorf("'Hello' primAt: 0 should not be nil")
+		t.Errorf("'Hello' at: 0 should not be nil")
 	}
 }
 
@@ -683,7 +675,7 @@ func TestIntegrationE2E_EvalExpressions(t *testing.T) {
 		{"6 * 7", 42},
 		{"20 / 4", 5},
 		{"17 \\\\ 5", 2},
-		{"-5 abs", 5},
+		{"-5 bitAnd: 7", 3},
 	}
 
 	for _, tc := range intTests {

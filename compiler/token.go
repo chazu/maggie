@@ -28,21 +28,22 @@ const (
 	TokenBinarySelector // +, -, *, /, <, >, =, @, etc.
 
 	// Delimiters
-	TokenLParen     // (
-	TokenRParen     // )
-	TokenLBracket   // [
-	TokenRBracket   // ]
-	TokenLBrace     // {
-	TokenRBrace     // }
-	TokenHash       // #
-	TokenHashLParen // #(
-	TokenHashLBrace // #{
-	TokenCaret      // ^
-	TokenPeriod     // .
-	TokenSemicolon  // ;
-	TokenAssign     // :=
-	TokenColon      // :
-	TokenBar        // |
+	TokenLParen       // (
+	TokenRParen       // )
+	TokenLBracket     // [
+	TokenRBracket     // ]
+	TokenLBrace       // {
+	TokenRBrace       // }
+	TokenHash         // #
+	TokenHashLParen   // #(
+	TokenHashLBrace   // #{
+	TokenHashLBracket // #[
+	TokenCaret        // ^
+	TokenPeriod       // .
+	TokenSemicolon    // ;
+	TokenAssign       // :=
+	TokenColon        // :
+	TokenBar          // |
 
 	// Reserved identifiers
 	TokenSelf
@@ -74,6 +75,7 @@ var tokenNames = map[TokenType]string{
 	TokenHash:           "#",
 	TokenHashLParen:     "#(",
 	TokenHashLBrace:     "#{",
+	TokenHashLBracket:   "#[",
 	TokenCaret:          "^",
 	TokenPeriod:         ".",
 	TokenSemicolon:      ";",

@@ -1,39 +1,75 @@
 """
-Trait providing iteration methods for any class that implements `do:`.
-Classes using this trait must define `do:` (iterate over all elements)
-and `size` (return element count).
+Everything that can be done with a sequence of elements, given only do:.
+
+Collections include this trait. So can any other class that has something to
+enumerate: it needs to define do:, and gets the rest.
 
 ```test
 #(1 2 3) detect: [:x | x > 1] >>> 2
 #(1 2 3) inject: 0 into: [:sum :x | sum + x] >>> 6
-#(1 2 3) includes: 2 >>> true
-#(1 2 3) anySatisfy: [:x | x > 2] >>> true
 #(2 4 6) allSatisfy: [:x | x even] >>> true
-#(1 2 3 4 5) count: [:x | x > 3] >>> 2
 ```
 """
 Enumerable trait
+  requires: #do:
+
+  # --- Selecting and converting ---
 
   """
-  Return the first element for which block returns true, or nil if none.
+  Answer the results of block for each element.
 
   ```test
-  #(1 2 3 4 5) detect: [:x | x > 3] >>> 4
-  #(1 2 3) detect: [:x | x > 10] >>> nil
+  #(1 2 3) collect: [:x | x * x] >>> #(1 4 9)
   ```
   """
-  method: detect: block [
-      self do: [:each | (block value: each) ifTrue: [^each]].
-      ^nil
+  method: collect: block [
+      | result |
+      result := OrderedCollection new.
+      self do: [:each | result add: (block value: each)].
+      ^result asArray
   ]
 
   """
-  Return the first element for which block returns true.
-  If none found, evaluate noneBlock and return its result.
+  Answer the elements for which block answers true.
 
   ```test
-  #(1 2 3) detect: [:x | x > 10] ifNone: [0] >>> 0
-  #(1 2 3) detect: [:x | x > 1] ifNone: [0] >>> 2
+  #(1 2 3 4) select: [:x | x even] >>> #(2 4)
+  ```
+  """
+  method: select: block [
+      | result |
+      result := OrderedCollection new.
+      self do: [:each | (block value: each) ifTrue: [result add: each]].
+      ^result asArray
+  ]
+
+  """
+  Answer the elements for which block answers false.
+
+  ```test
+  #(1 2 3 4) reject: [:x | x even] >>> #(1 3)
+  ```
+  """
+  method: reject: block [ ^self select: [:each | (block value: each) not] ]
+
+  """
+  Answer the first element for which block answers true. Signal NotFound if
+  there is none.
+
+  ```test
+  #(1 2 3) detect: [:x | x > 1] >>> 2
+  ```
+  """
+  method: detect: block [
+      ^self detect: block ifNone: [NotFound signal: 'no element satisfies the block']
+  ]
+
+  """
+  Answer the first element for which block answers true, or the value of
+  noneBlock.
+
+  ```test
+  #(1 2 3) detect: [:x | x > 9] ifNone: [0] >>> 0
   ```
   """
   method: detect: block ifNone: noneBlock [
@@ -42,11 +78,10 @@ Enumerable trait
   ]
 
   """
-  Accumulate a value by applying block to each element in turn.
+  Combine the elements: block gets the result so far and the next element.
 
   ```test
-  #(1 2 3 4) inject: 0 into: [:sum :x | sum + x] >>> 10
-  #(1 2 3 4) inject: 1 into: [:prod :x | prod * x] >>> 24
+  #(1 2 3) inject: 0 into: [:sum :x | sum + x] >>> 6
   ```
   """
   method: inject: initial into: block [
@@ -57,59 +92,114 @@ Enumerable trait
   ]
 
   """
-  Return true if the collection contains an element equal to anObject.
+  Answer a Dictionary from each value of block to an Array of the elements
+  that gave it.
+
+  ```test
+  (#(1 2 3 4) groupedBy: [:x | x even]) at: true >>> #(2 4)
+  ```
+  """
+  method: groupedBy: block ^<Dictionary> [
+      | groups |
+      groups := Dictionary new.
+      self do: [:each | (groups at: (block value: each) ifAbsentPut: [OrderedCollection new]) add: each].
+      ^groups collect: [:each | each asArray]
+  ]
+
+  """
+  Answer an Array of the elements.
+
+  ```test
+  #(3 1 2) asSortedCollection asArray >>> #(1 2 3)
+  ```
+  """
+  method: asArray ^<Array> [ ^self asOrderedCollection asArray ]
+
+  """
+  Answer an OrderedCollection of the elements.
+
+  ```test
+  (1 to: 3) asOrderedCollection printString >>> 'an OrderedCollection(1 2 3)'
+  ```
+  """
+  method: asOrderedCollection ^<OrderedCollection> [
+      | result |
+      result := OrderedCollection new.
+      self do: [:each | result add: each].
+      ^result
+  ]
+
+  """
+  Answer a Set of the elements.
+
+  ```test
+  #(1 2 2) asSet size >>> 2
+  ```
+  """
+  method: asSet ^<Set> [
+      | result |
+      result := Set new.
+      self do: [:each | result add: each].
+      ^result
+  ]
+
+  """
+  Answer a Bag of the elements, which counts how often each occurs.
+
+  ```test
+  #(1 2 2) asBag occurrencesOf: 2 >>> 2
+  ```
+  """
+  method: asBag ^<Bag> [
+      | result |
+      result := Bag new.
+      self do: [:each | result add: each].
+      ^result
+  ]
+
+  """
+  Answer the elements in ascending order.
+
+  ```test
+  #(3 1 2) asSortedCollection first >>> 1
+  ```
+  """
+  method: asSortedCollection ^<SortedCollection> [ ^self asSortedCollection: nil ]
+
+  """
+  Answer the elements in the order given by sortBlock, which answers whether
+  its first argument may come before its second.
+
+  ```test
+  (#(3 1 2) asSortedCollection: [:a :b | a >= b]) first >>> 3
+  ```
+  """
+  method: asSortedCollection: sortBlock ^<SortedCollection> [
+      | result |
+      result := SortedCollection sortBlock: sortBlock.
+      result addAll: self asOrderedCollection.
+      ^result
+  ]
+
+  # --- Testing ---
+
+  """
+  Answer whether some element equals anObject.
 
   ```test
   #(1 2 3) includes: 2 >>> true
-  #(1 2 3) includes: 5 >>> false
   ```
   """
   method: includes: anObject ^<Boolean> [
-      self do: [:each | each = anObject ifTrue: [^true]].
+      self do: [:each | anObject = each ifTrue: [^true]].
       ^false
   ]
 
   """
-  Return a new array excluding elements for which block returns true.
-
-  ```test
-  #(1 2 3 4 5) reject: [:x | x > 3] >>> #(1 2 3 )
-  ```
-  """
-  method: reject: block ^<Array> [
-      ^self select: [:each | (block value: each) not]
-  ]
-
-  """
-  Return true if the collection has no elements.
-
-  ```test
-  #() isEmpty >>> true
-  #(1) isEmpty >>> false
-  ```
-  """
-  method: isEmpty ^<Boolean> [
-      ^self size = 0
-  ]
-
-  """
-  Return true if the collection has at least one element.
-
-  ```test
-  #(1) notEmpty >>> true
-  #() notEmpty >>> false
-  ```
-  """
-  method: notEmpty ^<Boolean> [
-      ^self isEmpty not
-  ]
-
-  """
-  Return true if block returns true for any element.
+  Answer whether block answers true for some element.
 
   ```test
   #(1 2 3) anySatisfy: [:x | x > 2] >>> true
-  #(1 2 3) anySatisfy: [:x | x > 10] >>> false
   ```
   """
   method: anySatisfy: block ^<Boolean> [
@@ -118,11 +208,10 @@ Enumerable trait
   ]
 
   """
-  Return true if block returns true for every element.
+  Answer whether block answers true for every element.
 
   ```test
-  #(2 4 6) allSatisfy: [:x | x even] >>> true
-  #(2 3 6) allSatisfy: [:x | x even] >>> false
+  #(1 2 3) allSatisfy: [:x | x > 2] >>> false
   ```
   """
   method: allSatisfy: block ^<Boolean> [
@@ -131,11 +220,42 @@ Enumerable trait
   ]
 
   """
-  Return the number of elements for which block returns true.
+  Answer whether there are no elements.
 
   ```test
-  #(1 2 3 4 5) count: [:x | x > 3] >>> 2
-  #(1 2 3) count: [:x | x > 10] >>> 0
+  #() isEmpty >>> true
+  ```
+  """
+  method: isEmpty ^<Boolean> [
+      self do: [:each | ^false].
+      ^true
+  ]
+
+  """
+  Answer whether there are any elements.
+
+  ```test
+  #() notEmpty >>> false
+  ```
+  """
+  method: notEmpty ^<Boolean> [ ^self isEmpty not ]
+
+  # --- Counting and adding up ---
+
+  """
+  Answer the number of elements.
+
+  ```test
+  (1 to: 9 by: 2) size >>> 5
+  ```
+  """
+  method: size ^<Integer> [ ^self inject: 0 into: [:n :each | n + 1] ]
+
+  """
+  Answer the number of elements for which block answers true.
+
+  ```test
+  #(1 2 3) count: [:x | x odd] >>> 2
   ```
   """
   method: count: block ^<Integer> [
@@ -146,116 +266,100 @@ Enumerable trait
   ]
 
   """
-  Evaluate block for each element; evaluate sepBlock between successive
-  elements (not before the first or after the last). The idiomatic basis for
-  joining and pretty-printing.
+  Answer the number of elements that equal anObject.
 
   ```test
-  s := ''.
-  #(1 2 3) do: [:x | s := s, x printString] separatedBy: [s := s, '-'].
-  s >>> '1-2-3'
+  'hello' occurrencesOf: $l >>> 2
   ```
   """
-  method: do: block separatedBy: sepBlock [
-      | first |
-      first := true.
-      self do: [:each |
-          first ifFalse: [sepBlock value].
-          block value: each.
-          first := false]
-  ]
+  method: occurrencesOf: anObject ^<Integer> [ ^self count: [:each | anObject = each] ]
 
   """
-  Collect all elements into a new Array, in iteration order.
+  Answer the sum of the elements: 0 if there are none.
 
   ```test
-  (#(3 1 2) select: [:x | x > 1]) asArray >>> #(3 2 )
+  #(1 2 3) sum >>> 6
   ```
   """
-  method: asArray ^<Array> [
-      | acc |
-      acc := ArrayList new.
-      self do: [:each | acc add: each].
-      ^acc asArray
-  ]
+  method: sum [ ^self sum: [:each | each] ]
 
   """
-  Collect all elements into a new growable ArrayList (Maggie's OrderedCollection).
+  Answer the sum of the values of block for each element.
 
   ```test
-  #(1 2 3) asOrderedCollection size >>> 3
+  #('a' 'bcd') sum: [:s | s size] >>> 4
   ```
   """
-  method: asOrderedCollection [
-      | acc |
-      acc := ArrayList new.
-      self do: [:each | acc add: each].
-      ^acc
-  ]
-
-  """
-  Collect all distinct elements into a new Set.
-
-  ```test
-  #(1 1 2 3 3) asSet size >>> 3
-  ```
-  """
-  method: asSet [
-      | s |
-      s := Set new.
-      self do: [:each | s add: each].
-      ^s
-  ]
-
-  """
-  Return the sum of all elements (which must understand +). Empty collections
-  sum to 0.
-
-  ```test
-  #(1 2 3 4) sum >>> 10
-  #() sum >>> 0
-  ```
-  """
-  method: sum [
-      | total first |
+  method: sum: block [
+      | total isFirst |
+      isFirst := true.
       total := 0.
-      first := true.
       self do: [:each |
-          first ifTrue: [total := each. first := false]
-                ifFalse: [total := total + each]].
+          total := isFirst ifTrue: [block value: each] ifFalse: [total + (block value: each)].
+          isFirst := false].
       ^total
   ]
 
   """
-  Return the largest element (per >), or nil if empty.
+  Answer the largest element. Signal NotFound if there are none.
 
   ```test
-  #(3 1 4 1 5) max >>> 5
+  #(1 3 2) max >>> 3
   ```
   """
-  method: max [
-      | best first |
-      best := nil.
-      first := true.
-      self do: [:each |
-          first ifTrue: [best := each. first := false]
-                ifFalse: [(each > best) ifTrue: [best := each]]].
-      ^best
+  method: max [ ^self detectMax: [:each | each] ]
+
+  """
+  Answer the smallest element. Signal NotFound if there are none.
+
+  ```test
+  #(2 1 3) min >>> 1
+  ```
+  """
+  method: min [ ^self detectMin: [:each | each] ]
+
+  """
+  Answer the element for which block answers the largest value.
+
+  ```test
+  #('a' 'bcd' 'ef') detectMax: [:s | s size] >>> 'bcd'
+  ```
+  """
+  method: detectMax: block [ ^self detectBest: block by: [:a :b | a > b] ]
+
+  """
+  Answer the element for which block answers the smallest value.
+
+  ```test
+  #('ab' 'c' 'def') detectMin: [:s | s size] >>> 'c'
+  ```
+  """
+  method: detectMin: block [ ^self detectBest: block by: [:a :b | a < b] ]
+
+  # The first element whose value under block is better than all before it.
+  method: detectBest: block by: isBetter [
+      | best bestValue found |
+      found := false.
+      self do: [:each | | v |
+          v := block value: each.
+          (found not or: [isBetter value: v value: bestValue])
+              ifTrue: [best := each. bestValue := v. found := true]].
+      ^found ifTrue: [best] ifFalse: [NotFound signal: 'the collection is empty']
   ]
 
+  # --- Enumerating ---
+
   """
-  Return the smallest element (per <), or nil if empty.
+  Evaluate block for each element, and separatorBlock between elements.
 
   ```test
-  #(3 1 4 1 5) min >>> 1
+  | s | s := ''. #(1 2 3) do: [:x | s := s, x printString] separatedBy: [s := s, '-']. s >>> '1-2-3'
   ```
   """
-  method: min [
-      | best first |
-      best := nil.
+  method: do: block separatedBy: separatorBlock [
+      | first |
       first := true.
       self do: [:each |
-          first ifTrue: [best := each. first := false]
-                ifFalse: [(each < best) ifTrue: [best := each]]].
-      ^best
+          first ifTrue: [first := false] ifFalse: [separatorBlock value].
+          block value: each]
   ]

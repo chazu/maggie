@@ -57,7 +57,7 @@ DynamicSupervisor subclass: Object
       children := Dictionary new.
       maxRestarts := maxR.
       maxSeconds := maxS.
-      restartTimes := ArrayList new.
+      restartTimes := OrderedCollection new.
       running := false
   ]
 
@@ -65,7 +65,7 @@ DynamicSupervisor subclass: Object
   method: template ^<ChildSpec> [ ^template ]
 
   """Start the dynamic supervisor process."""
-  method: start ^<Process> ! <Process> [
+  method: start ^<Process> ! <Process, State> [
       running := true.
       process := [self runLoop] fork.
       ^process
@@ -163,6 +163,4 @@ DynamicSupervisor subclass: Object
 
 
 
-  method: printString ^<String> [
-      ^'a DynamicSupervisor(', self countChildren printString, ' children)'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a DynamicSupervisor('; print: self countChildren; nextPutAll: ' children)' ]

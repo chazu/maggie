@@ -30,8 +30,8 @@ func TestHttpClientPostWithHeaders(t *testing.T) {
 	authVal := vm.registry.NewStringValue("Bearer secret")
 	xKey := vm.registry.NewStringValue("X-Custom")
 	xVal := vm.registry.NewStringValue("maggie")
-	dict.Put(vm.registry, authKey, authVal)
-	dict.Put(vm.registry, xKey, xVal)
+	dict.SetKey(vm, authKey, authVal)
+	dict.SetKey(vm, xKey, xVal)
 
 	result := vm.Send(client, "post:body:contentType:headers:", []Value{
 		vm.registry.NewStringValue(srv.URL),

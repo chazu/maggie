@@ -149,6 +149,9 @@ func (n *normalizer) normalizeExpr(expr compiler.Expr) hNode {
 		for i, el := range e.Elements {
 			elems[i] = n.normalizeExpr(el)
 		}
+		if e.Bytes {
+			return &hUnaryMessage{Receiver: &hArrayLiteral{Elements: elems}, Selector: "asByteArray"}
+		}
 		return &hArrayLiteral{Elements: elems}
 
 	case *compiler.DictionaryLiteral:

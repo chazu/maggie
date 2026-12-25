@@ -282,7 +282,7 @@ func (p *Parser) parseMethodSignature() (string, []string, []*TypeExpr) {
 		p.nextToken()
 		return selector, nil, nil
 
-	case p.curTokenIs(TokenBinarySelector):
+	case p.curTokenIs(TokenBinarySelector) || p.curTokenIs(TokenBar):
 		// Binary method
 		selector := p.curToken.Literal
 		p.nextToken()
@@ -724,6 +724,8 @@ func (p *Parser) parsePrimary() Expr {
 		return p.parseHashLiteral()
 	case TokenHashLParen:
 		return p.parseLiteralArray()
+	case TokenHashLBracket:
+		return p.parseByteArray()
 	case TokenHashLBrace:
 		return p.parseDictionaryLiteral()
 	case TokenLParen:
@@ -896,6 +898,23 @@ func (p *Parser) parseLiteralArray() *ArrayLiteral {
 	}
 }
 
+func (p *Parser) parseByteArray() *ArrayLiteral {
+	arr := &ArrayLiteral{Bytes: true}
+	pos := p.curToken.Pos
+	p.nextToken() // consume #[
+	for !p.curTokenIs(TokenRBracket) && !p.curTokenIs(TokenEOF) {
+		n, ok := p.parseLiteralArrayElement().(*IntLiteral)
+		if !ok || n.BigValue != nil || n.Value < 0 || n.Value > 255 {
+			p.errorf("a byte array holds integers from 0 to 255")
+			break
+		}
+		arr.Elements = append(arr.Elements, n)
+	}
+	p.expect(TokenRBracket)
+	arr.SpanVal = MakeSpan(pos, p.curToken.Pos)
+	return arr
+}
+
 func (p *Parser) parseDictionaryLiteral() *DictionaryLiteral {
 	pos := p.curToken.Pos
 	p.nextToken() // consume #{
@@ -962,6 +981,23 @@ func (p *Parser) parseLiteralArrayElement() Expr {
 		value := p.curToken.Literal
 		p.nextToken()
 		return &SymbolLiteral{SpanVal: MakeSpan(pos, p.curToken.Pos), Value: value}
+	case TokenBinarySelector, TokenBar:
+		pos := p.curToken.Pos
+		value := p.curToken.Literal
+		p.nextToken()
+		return &SymbolLiteral{SpanVal: MakeSpan(pos, p.curToken.Pos), Value: value}
+	case TokenKeyword:
+		// at:put: with no space inside is one symbol
+		pos := p.curToken.Pos
+		value := p.curToken.Literal
+		p.nextToken()
+		for p.curTokenIs(TokenKeyword) && p.curToken.Pos.Offset == pos.Offset+len(value) {
+			value += p.curToken.Literal
+			p.nextToken()
+		}
+		return &SymbolLiteral{SpanVal: MakeSpan(pos, p.curToken.Pos), Value: value}
+	case TokenHashLBracket:
+		return p.parseByteArray()
 	case TokenHashLParen, TokenLParen:
 		return p.parseLiteralArray()
 	case TokenNil:

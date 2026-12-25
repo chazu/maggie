@@ -436,6 +436,7 @@ func compileTargetImage(m *manifest.Manifest, target *manifest.ResolvedTarget, v
 
 	pipe := &pipeline.Pipeline{
 		VM:      vmInst,
+		Warn:    os.Stderr,
 		Exclude: target.Exclude,
 	}
 	if verbose {

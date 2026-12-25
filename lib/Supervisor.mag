@@ -40,9 +40,7 @@ ChildSpec subclass: Object
   method: primSetRestart: v <Symbol> [ restart := v ]
   method: primSetShutdown: v <Integer> [ shutdown := v ]
 
-  method: printString ^<String> [
-      ^'a ChildSpec(', id printString, ', ', restart printString, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a ChildSpec('; print: id; nextPutAll: ', '; print: restart; nextPut: $) ]
 
 
 """
@@ -103,12 +101,12 @@ Supervisor subclass: Object
       maxRestarts := maxR.
       maxSeconds := maxS.
       children := Dictionary new.
-      restartTimes := ArrayList new.
+      restartTimes := OrderedCollection new.
       running := false
   ]
 
   """Start the supervisor. Spawns a supervisor process that manages children."""
-  method: start ^<Process> ! <Process> [
+  method: start ^<Process> ! <Process, State> [
       running := true.
       process := [self runLoop] fork.
       process registerAs: ('supervisor-', self hash printString).
@@ -237,9 +235,9 @@ Supervisor subclass: Object
 
   method: restartFrom: childId <String> [
       "Terminate this child and all children started after it, then restart"
-      | found <Boolean> specsToRestart <ArrayList> proc <Process> |
+      | found <Boolean> specsToRestart <OrderedCollection> proc <Process> |
       found := false.
-      specsToRestart := ArrayList new.
+      specsToRestart := OrderedCollection new.
       childSpecs do: [:spec |
           spec id = childId ifTrue: [found := true].
           found ifTrue: [
@@ -263,6 +261,4 @@ Supervisor subclass: Object
 
 
 
-  method: printString ^<String> [
-      ^'a Supervisor(', strategy printString, ', ', self countChildren printString, ' children)'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Supervisor('; print: strategy; nextPutAll: ', '; print: self countChildren; nextPutAll: ' children)' ]

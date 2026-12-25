@@ -1,6 +1,10 @@
 package vm_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/chazu/maggie/vm"
+)
 
 // Failure doctrine (docs/CONVENTIONS.md §1): a non-String argument or a
 // malformed literal pattern is a programmer error and signals. Before, the
@@ -30,4 +34,12 @@ func TestRegexBadArgumentsSignal(t *testing.T) {
 	if got := evalSym(t, v, eval(`('abc' matchesRegex: #b) ifTrue: [#yes] ifFalse: [#no]`)); got != "yes" {
 		t.Errorf("Symbol pattern: want #yes, got #%s", got)
 	}
+}
+
+func evalSym(t *testing.T, v *vm.VM, r vm.Value) string {
+	t.Helper()
+	if !r.IsSymbol() {
+		t.Fatalf("expected a Symbol result, got %v", r)
+	}
+	return v.Symbols.Name(r.SymbolID())
 }

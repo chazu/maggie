@@ -1,48 +1,53 @@
-# Symbol.mag
+"""
+A String of which there is only one with the same characters, written #name.
 
+Symbols name things, such as messages and dictionary keys. Comparing them is
+as fast as ==. A Symbol is never equal to a plain String.
+
+```test
+#foo == #foo >>> true
+#foo size >>> 3
+#foo, 'bar' >>> 'foobar'
+```
+"""
 Symbol subclass: String
 
-  # Symbols are unique and immutable
-  method: asSymbol ^<Symbol> [
-      ^self
-  ]
-
-  method: asString ^<String> [
-      ^self primAsString
-  ]
-
-  # Comparison (identity for symbols)
-  method: = other <Object> ^<Boolean> [
-      ^self == other
-  ]
-
-  # Printing
-  method: printString ^<String> [
-      ^'#', self asString
-  ]
+  method: isSymbol ^<Boolean> [ ^true ]
 
   """
-  Display the symbol without its # sigil (ANSI convention), so it renders
-  naturally in join:/displayString output.
+  Answer the receiver.
 
   ```test
-  #hello displayString >>> 'hello'
+  #foo asSymbol >>> #foo
   ```
   """
-  method: displayString ^<String> [
-      ^self asString
-  ]
+  method: asSymbol ^<Symbol> [ <primitive> ]
 
-  """Return a hash value for the symbol."""
-  method: hash ^<Integer> [ <primitive> ]
+  """
+  Answer whether other is the same Symbol.
 
-  """Return the number of characters."""
-  method: size ^<Integer> [ <primitive> ]
-
-  """Type test — true for symbols.
-
-  ```example
-  #foo isSymbol
+  ```test
+  #foo = 'foo' >>> false
   ```
   """
-  method: isSymbol ^<Boolean> [ ^true ]
+  method: = other <Object> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer the receiver as a literal.
+
+  ```test
+  #foo printString >>> '#foo'
+  #'hello world' printString >>> '#''hello world'''
+  ```
+  """
+  method: printString ^<String> [ <primitive> ]
+
+  """
+  Answer the number of arguments of the message the receiver names.
+
+  ```test
+  #at:put: numArgs >>> 2
+  #+ numArgs >>> 1
+  ```
+  """
+  method: numArgs ^<Integer> [ <primitive> ]

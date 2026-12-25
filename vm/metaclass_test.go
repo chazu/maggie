@@ -55,14 +55,14 @@ func TestMetaclassIsSameObject(t *testing.T) {
 func TestMetaclassInheritance(t *testing.T) {
 	vm := NewVM()
 
-	// SmallInteger -> Number -> Magnitude -> Object
-	// SmallInteger class -> Number class
+	// SmallInteger -> Integer -> Number -> Magnitude -> Object
+	// SmallInteger class -> Integer class
 	siMeta := vm.MetaclassFor(vm.SmallIntegerClass)
-	numMeta := vm.MetaclassFor(vm.NumberClass)
+	intMeta := vm.MetaclassFor(vm.IntegerClass)
 	objMeta := vm.MetaclassFor(vm.ObjectClass)
 
-	if siMeta.Superclass != numMeta {
-		t.Errorf("Expected SmallInteger class superclass to be Number class, got %v",
+	if siMeta.Superclass != intMeta {
+		t.Errorf("Expected SmallInteger class superclass to be Integer class, got %v",
 			siMeta.Superclass)
 	}
 

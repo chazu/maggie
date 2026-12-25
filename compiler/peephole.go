@@ -96,7 +96,7 @@ func foldConstants(bc []byte, targets map[int]bool) bool {
 			case vm.OpSendTimes:
 				result, ok = a*b, true
 			case vm.OpSendDiv:
-				if b != 0 {
+				if b != 0 && a%b == 0 { // otherwise the answer is a Fraction
 					result, ok = a/b, true
 				}
 			case vm.OpSendMod:

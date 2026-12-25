@@ -90,8 +90,9 @@ func (n *CharLiteral) Span() Span { return n.SpanVal }
 func (n *CharLiteral) node()      {}
 func (n *CharLiteral) expr()      {}
 
-// ArrayLiteral represents a literal array #(1 2 3).
+// ArrayLiteral represents a literal array #(1 2 3) or byte array #[1 2 3].
 type ArrayLiteral struct {
+	Bytes    bool // #[...]
 	SpanVal  Span
 	Elements []Expr
 }

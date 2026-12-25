@@ -78,3 +78,5 @@ Regex subclass: Object
   method: printString ^<String> [
       <primitive>
   ]
+
+  method: printOn: aStream [ aStream nextPutAll: self printString ]

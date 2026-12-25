@@ -61,7 +61,7 @@ UnixSocketServer subclass: Object
   server isRunning   "=> true"
   ```
   """
-  classMethod: listenAt: path <String> ^<Result> ! <IO> [
+  classMethod: listenAt: path <String> ^<Result> ! <IO, Network> [
       ^self primListenAt: path
   ]
 
@@ -76,7 +76,7 @@ UnixSocketServer subclass: Object
   server := (UnixSocketServer listenAt: '/tmp/test.sock' mode: 8r660) value
   ```
   """
-  classMethod: listenAt: path <String> mode: mode <Integer> ^<Result> ! <IO> [
+  classMethod: listenAt: path <String> mode: mode <Integer> ^<Result> ! <IO, Network> [
       ^self primListenAtMode: path mode: mode
   ]
 
@@ -92,7 +92,7 @@ UnixSocketServer subclass: Object
   conn close
   ```
   """
-  method: accept ^<Result> ! <IO> [
+  method: accept ^<Result> ! <IO, Network> [
       ^self primAccept
   ]
 
@@ -108,7 +108,7 @@ UnixSocketServer subclass: Object
   conn := ch receive
   ```
   """
-  method: acceptToChannel: channel <Channel> ^<Result> ! <IO, Process> [
+  method: acceptToChannel: channel <Channel> ^<Result> ! <IO, Network, Process> [
       ^self primAcceptToChannel: channel
   ]
 
@@ -120,7 +120,7 @@ UnixSocketServer subclass: Object
   server isClosed   "=> true"
   ```
   """
-  method: close ! <IO> [
+  method: close ! <IO, Network> [
       ^self primClose
   ]
 

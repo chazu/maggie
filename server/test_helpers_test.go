@@ -29,7 +29,7 @@ var (
 )
 
 // TestMain bootstraps a single VM for all server tests. It loads the standard
-// image so server-side dispatch exercises the real lib methods (ArrayList,
+// image so server-side dispatch exercises the real lib methods (OrderedCollection,
 // String, etc.), not just Go primitives — otherwise handlers that send lib
 // selectors would raise doesNotUnderstand in tests while working in a real
 // `mag --serve`.

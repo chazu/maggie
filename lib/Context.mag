@@ -1,0 +1,101 @@
+"""
+One activation of a method or a block. thisContext answers the current
+one, and sender leads back through the methods that are waiting for it.
+
+```test
+[1 / 0] on: ZeroDivide do: [:e | e signalerContext class] >>> Context
+[thisContext isBlockContext] value >>> true
+```
+"""
+Context subclass: Object
+
+  """
+  Answer the context that is waiting for the receiver to return, or nil.
+
+  ```test
+  [thisContext sender isNil] value >>> false
+  ```
+  """
+  method: sender ^<Context> [ <primitive> ]
+
+  """
+  Answer the object whose method the receiver is running.
+
+  ```test
+  [thisContext receiver] value >>> nil
+  ```
+  """
+  method: receiver [ <primitive> ]
+
+  """Answer the method that the receiver is running."""
+  method: method [ <primitive> ]
+
+  """Answer the selector of the method that the receiver is running."""
+  method: selector ^<Symbol> [ <primitive> ]
+
+  """
+  Answer whether the receiver is running a block.
+
+  ```test
+  [thisContext isBlockContext] value >>> true
+  ```
+  """
+  method: isBlockContext ^<Boolean> [ <primitive> ]
+
+  """
+  Answer the arguments of the method or block.
+
+  ```test
+  [:a :b | thisContext arguments] value: 3 value: 4 >>> #(3 4)
+  ```
+  """
+  method: arguments ^<Array> [ <primitive> ]
+
+  """
+  Answer the number of arguments.
+
+  ```test
+  [:a :b | thisContext numArgs] value: 3 value: 4 >>> 2
+  ```
+  """
+  method: numArgs ^<Integer> [ <primitive> ]
+
+  """
+  Answer the number of arguments and temporary variables.
+
+  ```test
+  [:a | | b | thisContext numTemps] value: 3 >>> 2
+  ```
+  """
+  method: numTemps ^<Integer> [ <primitive> ]
+
+  """
+  Answer the argument or temporary variable at an index.
+
+  ```test
+  [:a :b | thisContext tempAt: 2] value: 3 value: 4 >>> 4
+  ```
+  """
+  method: tempAt: index <Integer> [ <primitive> ]
+
+  """
+  Change what the receiver records for the argument or temporary variable
+  at an index. The running method keeps its own value.
+
+  ```test
+  [:a | thisContext tempAt: 1 put: 9. a] value: 3 >>> 3
+  ```
+  """
+  method: tempAt: index <Integer> put: anObject [ <primitive> ]
+
+  """Answer the offset of the instruction that the receiver has reached."""
+  method: pc ^<Integer> [ <primitive> ]
+
+  """
+  Answer the context of the method in which a block was created, or
+  nil if the receiver is not running a block.
+  """
+  method: home ^<Context> [ <primitive> ]
+
+  method: printString ^<String> [ <primitive> ]
+  method: printOn: aStream [ aStream nextPutAll: self printString ]

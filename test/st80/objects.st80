@@ -1,0 +1,7 @@
+"Instance variables by position"
+(3 -> 4) instVarAt: 1 ==> 3
+| a | a := 3 -> 4. a instVarAt: 2 put: 5. a ==> 3->5
+(3 -> 4) instVarAt: 0 ==> !SubscriptOutOfBounds
+(3 -> 4) instVarAt: 3 ==> !SubscriptOutOfBounds
+3 instVarAt: 1 ==> !SubscriptOutOfBounds
+WeakReference on: 3 ==> !TypeError

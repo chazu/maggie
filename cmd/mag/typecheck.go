@@ -50,7 +50,7 @@ func handleTypecheckCommand(args []string, vmInst *vm.VM) {
 	// Report diagnostics
 	if len(checker.Diagnostics) > 0 {
 		for _, d := range checker.Diagnostics {
-			fmt.Fprintf(os.Stderr, "warning: %s\n", d)
+			fmt.Fprintf(os.Stderr, "%s\n", d)
 		}
 		fmt.Fprintf(os.Stderr, "\n%d warning(s) in %d file(s)\n", len(checker.Diagnostics), totalFiles)
 	} else if *verbose {
@@ -71,17 +71,20 @@ func handleTypecheckCommand(args []string, vmInst *vm.VM) {
 // are reported and skipped rather than "checked" as a broken partial AST.
 func typecheckFiles(checker *types.Checker, files []string) int {
 	parseErrors := 0
-	var parsed []*compiler.SourceFile
+	parsed := make(map[string]*compiler.SourceFile)
 	for _, file := range files {
 		sf, errs := parseTypecheckFile(file)
 		parseErrors += errs
 		if sf != nil {
 			checker.DeclareTypes(sf)
-			parsed = append(parsed, sf)
+			parsed[file] = sf
 		}
 	}
-	for _, sf := range parsed {
-		checker.CheckSourceFile(sf)
+	for _, file := range files {
+		if sf := parsed[file]; sf != nil {
+			checker.Path = file
+			checker.CheckSourceFile(sf)
+		}
 	}
 	return parseErrors
 }

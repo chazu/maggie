@@ -81,6 +81,4 @@ RemoteProcess subclass: Object
   """
   Return a string representation.
   """
-  method: printString ^<String> [
-      ^'a RemoteProcess(', name, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a RemoteProcess('; nextPutAll: name; nextPut: $) ]

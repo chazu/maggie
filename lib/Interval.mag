@@ -1,0 +1,80 @@
+"""
+Evenly spaced numbers, made by to: and to:by:.
+
+```test
+(1 to: 5) inject: 0 into: [:a :b | a + b] >>> 15
+(1 to: 10 by: 3) asArray >>> #(1 4 7 10)
+(1 to: 5) printString >>> '(1 to: 5)'
+```
+"""
+Interval subclass: SequenceableCollection
+  instanceVars: start stop step
+
+  """
+  Answer the numbers from start to stop.
+
+  ```test
+  (Interval from: 5 to: 1 by: -2) asArray >>> #(5 3 1)
+  ```
+  """
+  classMethod: from: start <Number> to: stop <Number> by: step <Number> ^<Interval> [
+      step = 0 ifTrue: [^self error: 'the step must not be zero'].
+      ^self basicNew setFrom: start to: stop by: step
+  ]
+
+  method: setFrom: a to: b by: c ^<Self> [ start := a. stop := b. step := c ]
+
+  method: species ^<Class> [ ^Array ]
+
+  """
+  Answer how far apart the elements are.
+
+  ```test
+  (1 to: 5) increment >>> 1
+  ```
+  """
+  method: increment ^<Number> [ ^step ]
+
+  """
+  Answer the number of elements.
+
+  ```test
+  (5 to: 1) size >>> 0
+  ```
+  """
+  method: size ^<Integer> [ ^(stop - start) // step + 1 max: 0 ]
+
+  """
+  Answer the element at a position.
+
+  ```test
+  (10 to: 20) at: 2 >>> 11
+  ```
+  """
+  method: at: index <Integer> ^<Number> [
+      (index isInteger and: [index between: 1 and: self size])
+          ifFalse: [^SubscriptOutOfBounds signal: 'index ', index printString, ' is not from 1 to ', self size printString].
+      ^index - 1 * step + start
+  ]
+
+  method: do: block [ start to: stop by: step do: block ]
+
+  method: asArray ^<Array> [
+      | result |
+      result := Array new: self size.
+      1 to: result size do: [:i | result at: i put: i - 1 * step + start].
+      ^result
+  ]
+
+  """
+  Append the receiver as an expression.
+
+  ```test
+  (1 to: 9 by: 2) printString >>> '(1 to: 9 by: 2)'
+  ```
+  """
+  method: printOn: aStream [
+      aStream nextPut: $(; print: start; nextPutAll: ' to: '; print: stop.
+      step = 1 ifFalse: [aStream nextPutAll: ' by: '; print: step].
+      aStream nextPut: $)
+  ]

@@ -1,0 +1,96 @@
+"""
+A collection that counts how often it holds each element.
+
+```test
+#(1 2 2 3) asBag occurrencesOf: 2 >>> 2
+#(1 2 2 3) asBag size >>> 4
+```
+"""
+Bag subclass: Collection
+  instanceVars: counts
+
+  """
+  Answer an empty bag.
+
+  ```test
+  Bag new isEmpty >>> true
+  ```
+  """
+  classMethod: new ^<Bag> [ ^super new setCounts: Dictionary new ]
+
+  method: setCounts: aDictionary ^<Self> [ counts := aDictionary ]
+  method: postCopy ^<Self> [ counts := counts copy ]
+
+  """
+  Answer the number of elements, repeated ones included.
+
+  ```test
+  (Bag with: 1 with: 1) size >>> 2
+  ```
+  """
+  method: size ^<Integer> [ ^counts sum ]
+
+  """
+  Add an element and answer it.
+
+  ```test
+  Bag new add: 3 >>> 3
+  ```
+  """
+  method: add: anObject [ ^self add: anObject withOccurrences: 1 ]
+
+  """
+  Add an element n times and answer it.
+
+  ```test
+  (Bag new add: 3 withOccurrences: 4; yourself) size >>> 4
+  ```
+  """
+  method: add: anObject withOccurrences: n <Integer> [
+      counts at: anObject put: (self occurrencesOf: anObject) + n.
+      ^anObject
+  ]
+
+  """
+  Answer how often anObject occurs. This is fast.
+
+  ```test
+  #(5 5 6) asBag occurrencesOf: 5 >>> 2
+  ```
+  """
+  method: occurrencesOf: anObject ^<Integer> [ ^counts at: anObject ifAbsent: [0] ]
+
+  method: includes: anObject ^<Boolean> [ ^counts includesKey: anObject ]
+
+  method: remove: anObject ifAbsent: absentBlock [
+      | n |
+      n := counts at: anObject ifAbsent: [^absentBlock value].
+      n = 1 ifTrue: [counts removeKey: anObject] ifFalse: [counts at: anObject put: n - 1].
+      ^anObject
+  ]
+
+  method: do: block [
+      counts keysAndValuesDo: [:each :n | n timesRepeat: [block value: each]]
+  ]
+
+  method: asSet ^<Set> [ ^counts keys asSet ]
+
+  """
+  Answer whether other is a Bag with the same elements, equally often.
+
+  ```test
+  #(1 2 1) asBag = #(1 1 2) asBag >>> true
+  ```
+  """
+  method: = other <Object> ^<Boolean> [ ^self class == other class and: [counts = other counts] ]
+
+  method: hash ^<Integer> [ ^counts hash ]
+
+  """
+  Answer a Dictionary from each element to how often it occurs.
+
+  ```test
+  #(5 5 6) asBag counts at: 6 >>> 1
+  ```
+  """
+  method: counts ^<Dictionary> [ ^counts ]

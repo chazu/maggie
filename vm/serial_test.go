@@ -300,11 +300,11 @@ func TestSerial_Dictionary(t *testing.T) {
 	// Add entries
 	key1 := vm.registry.NewStringValue("name")
 	val1 := vm.registry.NewStringValue("Alice")
-	dict.Set(vm.registry, key1, val1)
+	dict.SetKey(vm, key1, val1)
 
 	key2 := vm.registry.NewStringValue("age")
 	val2 := FromSmallInt(30)
-	dict.Set(vm.registry, key2, val2)
+	dict.SetKey(vm, key2, val2)
 
 	data, err := vm.SerializeValue(dictVal)
 	if err != nil {
@@ -1017,7 +1017,7 @@ func TestSerial_SharedDictionaryIdentity(t *testing.T) {
 
 	dictVal := vm.NewDictionary()
 	dict := vm.registry.GetDictionaryObject(dictVal)
-	dict.Put(vm.registry, vm.registry.NewStringValue("k"), FromSmallInt(1))
+	dict.SetKey(vm, vm.registry.NewStringValue("k"), FromSmallInt(1))
 
 	outer := vm.NewArrayWithElements([]Value{dictVal, dictVal})
 
@@ -1055,7 +1055,7 @@ func TestSerial_CyclicDictionary(t *testing.T) {
 
 	dictVal := vm.NewDictionary()
 	dict := vm.registry.GetDictionaryObject(dictVal)
-	dict.Put(vm.registry, vm.registry.NewStringValue("self"), dictVal)
+	dict.SetKey(vm, vm.registry.NewStringValue("self"), dictVal)
 
 	data, err := vm.SerializeValue(dictVal)
 	if err != nil {

@@ -63,7 +63,7 @@ Guide07Classes subclass: Object
         instanceVars: name age
 
   Each instance of the class gets its own copy of these variables. They
-  are initialized to `nil` and are only accessible from within the
+  start out as `nil` and are only accessible from within the
   instance methods of the class (and its subclasses). There is no direct
   external access -- you must define accessor methods.
 
@@ -163,11 +163,12 @@ Guide07Classes subclass: Object
   creates a new instance. This is how the standard library defines factory
   methods like `Success with:` and `Failure with:`.
 
-  Another common pattern is `classMethod: new` that calls `super new`
-  and then sends an initialization message:
+  `new` sends `initialize` to the new object, so an instance method of that
+  name is the place to give instance variables their starting values:
 
-      classMethod: new [
-          ^super new initialize
+      method: initialize [
+          super initialize.
+          count := 0
       ]
 
   Class methods are how you define the public API for creating instances.
@@ -186,7 +187,7 @@ Guide07Classes subclass: Object
   an instance:
 
   ```test
-  Array new: 3 >>> #(nil nil nil )
+  Array new: 3 >>> #(nil nil nil)
   Channel new isClosed >>> false
   ```
   """
@@ -294,19 +295,20 @@ Guide07Classes subclass: Object
 
   The most common use of `super` is in initialization:
 
-      classMethod: new [
-          ^super new initialize
+      method: initialize [
+          super initialize.
+          count := 0
       ]
 
-  Here, `super new` calls Object's `new` to allocate a fresh instance,
-  and then `initialize` is sent to set up instance variables. Without
-  `super`, sending `new` would call the same class method recursively.
+  Here, `super initialize` lets the superclass set up its own instance
+  variables first. Without `super`, the method would call itself forever.
 
-  Another common pattern is in `printString` where a subclass wants to
+  Another common pattern is in `printOn:` where a subclass wants to
   include the superclass representation:
 
-      method: printString [
-          ^'Success(', self value printString, ')'
+      method: printOn: aStream [
+          super printOn: aStream.
+          aStream nextPutAll: ' named '; print: name
       ]
 
   The key distinction:
@@ -430,14 +432,14 @@ Guide07Classes subclass: Object
   class. Traits are defined with the `trait` keyword instead of
   `subclass:`:
 
-      Printable trait
+      Describable trait
 
   The trait body contains method definitions, just like a class. But a
   trait cannot be instantiated -- it exists only to be included in
   classes. Include a trait in a class with the `include:` keyword:
 
-      Array subclass: Object
-        include: Printable
+      Account subclass: Object
+        include: Describable
 
   When a class includes a trait, all of the trait's methods become
   available as if they were defined directly in the class. This is
@@ -445,9 +447,9 @@ Guide07Classes subclass: Object
   of forcing them into a single inheritance chain, you factor shared
   behavior into a trait.
 
-  The standard library's `Printable` trait provides `description`,
-  `bracketedDescription`, and `printOn:` methods. The `Array` class
-  includes it to gain these methods without duplicating code.
+  The standard library has two traits. `Comparable` needs only `<` and
+  provides `>`, `max:`, `between:and:` and so on; `Enumerable` needs only
+  `do:` and provides `detect:`, `inject:into:`, `asArray` and many more.
 
   A trait definition looks like this:
 
@@ -469,11 +471,12 @@ Guide07Classes subclass: Object
   pipeline.
 
   ```test
-  #(1 2 3) printString >>> '#(1 2 3 )'
+  3 between: 1 and: 5 >>> true
+  #(1 2 3) inject: 0 into: [:a :b | a + b] >>> 6
   ```
   """
   method: s10_traits [
-      ^#(1 2 3) printString
+      ^3 between: 1 and: 5
   ]
 
   """
@@ -494,23 +497,23 @@ Guide07Classes subclass: Object
   declarations:
 
       MyClass subclass: Object
-        include: Printable
+        include: Enumerable
         include: Comparable
 
   If two traits define the same method, the last-included trait wins.
   But the best practice is to override the conflicting method in the
   class itself to make the intent explicit.
 
-  Since Array includes Printable, it gets `description` and related
-  methods. But Array also defines its own `printString`, which takes
-  precedence over any `printString` that Printable might provide:
+  Collection includes Enumerable, whose `isEmpty` tries to enumerate an
+  element. Collections know their size, so Collection defines its own
+  `isEmpty`, which takes precedence:
 
   ```test
-  #(10 20) printString >>> '#(10 20 )'
+  #(10 20) isEmpty >>> false
   ```
   """
   method: s11_traitResolution [
-      ^#(10 20) printString
+      ^#(10 20) isEmpty
   ]
 
   """
@@ -557,9 +560,7 @@ Guide07Classes subclass: Object
   Object and provides factory class methods:
 
       Result subclass: Object
-        method: printString [
-            ^'a Result'
-        ]
+        method: printOn: aStream [ aStream nextPutAll: 'a Result' ]
 
   **Step 2: Define subclasses with instance variables.**
 
@@ -572,9 +573,7 @@ Guide07Classes subclass: Object
         method: isFailure [ ^false ]
         method: value [ ^self primValue ]
         method: error [ ^nil ]
-        method: printString [
-            ^'Success(', self value printString, ')'
-        ]
+        method: printOn: aStream [ aStream nextPutAll: 'Success('; print: self value; nextPut: $) ]
 
   **Step 3: Use class methods as factories.**
 
@@ -616,11 +615,12 @@ Guide07Classes subclass: Object
   Maggie does not have constructors. Instead, initialization is done
   by convention using class methods and instance methods.
 
-  **Pattern 1: `new` + `initialize`** -- Override the `new` class
-  method to call `initialize` on the freshly allocated object:
+  **Pattern 1: `initialize`** -- `new` sends it to every new object, so
+  define it to give instance variables their starting values:
 
-      classMethod: new [
-          ^super new initialize
+      method: initialize [
+          super initialize.
+          items := OrderedCollection new
       ]
 
   **Pattern 2: Named factory method** -- Provide a class method that
@@ -635,9 +635,7 @@ Guide07Classes subclass: Object
 
       obj := MyClass new name: 'Alice'; age: 30; yourself.
 
-  The standard library uses all three patterns. The Compiler class uses
-  Pattern 1, AST nodes use Pattern 2, and widget configuration often
-  uses Pattern 3.
+  The standard library uses all three.
 
   ```test
   Object new isNil >>> false
@@ -874,7 +872,7 @@ Guide07Classes subclass: Object
   true not >>> false
   (Success with: 42) value >>> 42
   (Failure with: 'err') error >>> 'err'
-  #(1 2 3) printString >>> '#(1 2 3 )'
+  #(1 2 3) printString >>> '#(1 2 3)'
   ```
   """
   method: s17_summary [

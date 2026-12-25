@@ -1,150 +1,132 @@
 """
-An unordered collection of unique elements backed by a Dictionary.
+A collection that holds equal elements only once.
 
-Elements can be any object that responds to `hash` and `=`. Duplicate
-additions are silently ignored. Use `add:`, `remove:`, `includes:` for
-basic operations and `do:`, `select:`, `reject:` for iteration.
-
-Core operations (`new`, `add:`, `remove:`, `includes:`, `size`,
-`isEmpty`, `do:`) are implemented as VM primitives. This file adds
-convenience methods on top.
+Elements stay in the order in which they were added.
 
 ```test
-Set new size >>> 0
-Set new isEmpty >>> true
-```
-
-```example
-"Build a set and check membership"
-| s <Set> |
-s := Set new.
-s add: 1.
-s add: 2.
-s add: 1.
-s size
+#(1 2 2 3) asSet size >>> 3
+| s | s := Set new. s add: 'a'; add: 'a' copy. s size >>> 1
 ```
 """
 Set subclass: Collection
-  instanceVars: dict
+  instanceVars: elements
 
   """
-  Return a new Set containing only elements for which block returns true.
+  Answer an empty set.
 
   ```test
-  s := Set new. s add: 1. s add: 2. s add: 3. s add: 4.
-  evens := s select: [:x | x even].
-  evens size >>> 2
-  evens includes: 2 >>> true
-  evens includes: 4 >>> true
+  Set new isEmpty >>> true
   ```
   """
-  method: select: aBlock ^<Set> [
-    | result <Set> |
-    result := Set new.
-    self do: [:each | (aBlock value: each) ifTrue: [result add: each]].
-    ^result
+  classMethod: new ^<Set> [ ^super new setElements: Dictionary new ]
+
+  method: setElements: aDictionary ^<Self> [ elements := aDictionary ]
+  method: postCopy ^<Self> [ elements := elements copy ]
+
+  """
+  Answer the number of elements.
+
+  ```test
+  (Set with: 1 with: 1) size >>> 1
+  ```
+  """
+  method: size ^<Integer> [ ^elements size ]
+
+  """
+  Answer whether some element equals anObject. This is fast.
+
+  ```test
+  (Set with: 1 with: 2) includes: 2 >>> true
+  ```
+  """
+  method: includes: anObject ^<Boolean> [ ^elements includesKey: anObject ]
+
+  """
+  Add an element unless an equal one is there. Answer it.
+
+  ```test
+  Set new add: 3 >>> 3
+  ```
+  """
+  method: add: anObject [
+      elements at: anObject ifAbsentPut: [true].
+      ^anObject
+  ]
+
+  method: remove: anObject ifAbsent: absentBlock [
+      elements removeKey: anObject ifAbsent: [^absentBlock value].
+      ^anObject
   ]
 
   """
-  Return a new Set excluding elements for which block returns true.
+  Remove every element.
 
   ```test
-  s := Set new. s add: 1. s add: 2. s add: 3. s add: 4.
-  odds := s reject: [:x | x even].
-  odds size >>> 2
-  odds includes: 1 >>> true
-  odds includes: 3 >>> true
+  (Set with: 1) removeAll size >>> 0
   ```
   """
-  method: reject: aBlock ^<Set> [
-      ^self select: [:each | (aBlock value: each) not]
+  method: removeAll ^<Self> [ elements removeAll ]
+
+  method: do: block [ elements keysDo: block ]
+
+  """
+  Answer a Set of the results of block.
+
+  ```test
+  (#(1 2 3) asSet collect: [:x | x \\ 2]) size >>> 2
+  ```
+  """
+  method: collect: block ^<Set> [
+      | result |
+      result := self class new.
+      self do: [:each | result add: (block value: each)].
+      ^result
+  ]
+
+  method: select: block ^<Set> [
+      | result |
+      result := self class new.
+      self do: [:each | (block value: each) ifTrue: [result add: each]].
+      ^result
   ]
 
   """
-  Return a new Array with block applied to each element.
+  Answer the elements of either collection.
 
   ```test
-  s := Set new. s add: 1. s add: 2.
-  (s collect: [:x | x * 10]) size >>> 2
+  (#(1 2) asSet union: #(2 3)) sorted >>> #(1 2 3)
   ```
   """
-  method: collect: aBlock ^<Array> [
-    | buf <ArrayList> |
-    buf := ArrayList new.
-    self do: [:each | buf add: (aBlock value: each)].
-    ^buf asArray
+  method: union: aCollection ^<Set> [ ^self copy addAll: aCollection; yourself ]
+
+  """
+  Answer the elements that are in both collections.
+
+  ```test
+  (#(1 2) asSet intersection: #(2 3)) sorted >>> #(2)
+  ```
+  """
+  method: intersection: aCollection ^<Set> [ ^self select: [:each | aCollection includes: each] ]
+
+  """
+  Answer the elements that are not in another collection.
+
+  ```test
+  (#(1 2) asSet difference: #(2 3)) sorted >>> #(1)
+  ```
+  """
+  method: difference: aCollection ^<Set> [ ^self reject: [:each | aCollection includes: each] ]
+
+  """
+  Answer whether other is a Set with the same elements.
+
+  ```test
+  #(1 2) asSet = #(2 1) asSet >>> true
+  ```
+  """
+  method: = other <Object> ^<Boolean> [
+      self == other ifTrue: [^true].
+      ^self class == other class and: [self size = other size and: [other includesAll: self]]
   ]
 
-  """
-  Return a human-readable string representation.
-  """
-  method: printString ^<String> [
-    | buf <ArrayList> |
-    buf := ArrayList new.
-    self do: [:each | buf add: each printString].
-    ^'Set(', (buf asArray join: ', '), ')'
-  ]
-
-  # --- Primitives ---
-
-  """Create a new empty set."""
-  classMethod: new ^<Set> [ <primitive> ]
-
-  """Add element to the set. Returns self."""
-  method: add: element ^<Self> [ <primitive> ]
-
-  """
-  Remove element from the set and return it. Signals NotFound if element
-  is absent; use remove:ifAbsent: when absence is expected.
-
-  ```test
-  s := Set new.
-  s add: 1.
-  s remove: 1 >>> 1
-  s size >>> 0
-  [s remove: 1] on: NotFound do: [:e | #missing] >>> #missing
-  ```
-  """
-  method: remove: element [ <primitive> ]
-
-  """
-  Remove element from the set; evaluate aBlock when it was absent.
-
-  ```test
-  s := Set new.
-  s add: 1.
-  s remove: 1 ifAbsent: [#missing] >>> 1
-  ```
-
-  ```test
-  Set new remove: 9 ifAbsent: [#missing] >>> #missing
-  ```
-
-  ```example
-  Set new remove: 9 ifAbsent: [nil]
-  ```
-  """
-  method: remove: element ifAbsent: aBlock [ <primitive> ]
-
-  """Return true if the set contains element."""
-  method: includes: element ^<Boolean> [ <primitive> ]
-
-  """Return the number of elements."""
-  method: size ^<Integer> [ <primitive> ]
-
-  """Return true if the set is empty."""
-  method: isEmpty ^<Boolean> [ <primitive> ]
-
-  """Evaluate block once for each element."""
-  method: do: block [ <primitive> ]
-
-  """
-  Return the set's elements as a sorted Array (using the default `<` ordering).
-
-  ```example
-  ((Set new add: 3; add: 1; add: 2; yourself) sorted) >>> #(1 2 3 )
-  ```
-  """
-  method: sorted ^<Array> [
-      ^self asArray sorted
-  ]
+  method: hash ^<Integer> [ ^self inject: self size into: [:hash :each | hash bitXor: each hash] ]

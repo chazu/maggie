@@ -1,358 +1,145 @@
 """
-An ordered, fixed-size collection of elements accessed by 1-based index.
+A fixed number of elements, each of which can be replaced.
 
-Arrays are created with `Array new: size` (all elements nil) or with the
-literal syntax `#(1 2 3)`. Elements can be any object. Use collect:,
-select:, reject:, and inject:into: for functional-style transformations.
+#(1 $a foo) is a literal Array. {1 + 1. x} makes one from the values of its
+expressions. Both make a new Array each time they are evaluated.
 
 ```test
-(Array new: 3) size >>> 3
-#(10 20 30) first >>> 10
-#(10 20 30) last >>> 30
-```
-
-```example
-"Filter and transform a collection"
-(#(1 2 3 4 5 6 7 8 9 10) select: [:n | n odd]) collect: [:n | n * n]
+(Array new: 2) >>> {nil. nil}
+{1 + 1. 'a' size} >>> #(2 1)
+#(3 4 5) at: 2 >>> 4
 ```
 """
-Array subclass: Collection
-  include: Printable
+Array subclass: SequenceableCollection
 
   """
-  Return the number of elements in the array.
+  Answer an Array of size nils.
 
   ```test
-  #(1 2 3) size >>> 3
-  (Array new: 0) size >>> 0
+  (Array new: 2) size >>> 2
   ```
   """
-  method: size ^<Integer> [
-      ^self primSize
-  ]
+  classMethod: new: size <Integer> ^<Array> [ <primitive> ]
 
   """
-  Return the element at a 1-based index.
+  Answer an Array that has value in each position.
 
   ```test
-  #(10 20 30) at: 1 >>> 10
-  #(10 20 30) at: 3 >>> 30
+  Array new: 2 withAll: 7 >>> #(7 7)
   ```
   """
-  method: at: index <Integer> [
-      ^self primAt: index
-  ]
-
-  """
-  Set the element at a 1-based index. Returns the value stored.
-
-  ```test
-  a := Array new: 3.
-  a at: 2 put: 42.
-  a at: 2 >>> 42
-  ```
-  """
-  method: at: index <Integer> put: value [
-      ^self primAt: index put: value
-  ]
-
-  """
-  Return the first element of the array.
-
-  ```test
-  #(10 20 30) first >>> 10
-  ```
-  """
-  method: first [
-      ^self at: 1
-  ]
-
-  """
-  Return the last element of the array.
-
-  ```test
-  #(10 20 30) last >>> 30
-  #(42) last >>> 42
-  ```
-  """
-  method: last [
-      ^self at: self size
-  ]
-
-  # isEmpty, notEmpty inherited from Collection
-
-  """
-  Evaluate block once for each element in the array.
-
-  ```test
-  sum := 0.
-  #(1 2 3) do: [:each | sum := sum + each].
-  sum >>> 6
-  ```
-  """
-  method: do: block [
-      1 to: self size do: [:i | block value: (self at: i)]
-  ]
-
-  """
-  Return a new array with block applied to each element.
-
-  ```test
-  #(1 2 3) collect: [:x | x * 2] >>> #(2 4 6 )
-  #(1 4 9) collect: [:x | x + 1] >>> #(2 5 10 )
-  ```
-
-  ```example
-  "Convert numbers to strings"
-  #(1 2 3) collect: [:n | n printString]
-  ```
-  """
-  method: collect: block ^<Array> [
-      | result <Array> |
-      result := Array new: self size.
-      1 to: self size do: [:i | result at: i put: (block value: (self at: i))].
+  classMethod: new: size <Integer> withAll: value ^<Array> [
+      | result |
+      result := self new: size.
+      1 to: size do: [:i | result at: i put: value].
       ^result
   ]
 
   """
-  Return a new array containing only elements for which block returns true.
+  Answer an Array of the elements of another collection.
 
   ```test
-  #(1 2 3 4 5) select: [:x | x > 3] >>> #(4 5 )
-  #(1 2 3 4) select: [:x | x even] >>> #(2 4 )
+  Array withAll: (1 to: 3) >>> #(1 2 3)
   ```
   """
-  method: select: block ^<Array> [
-      | buf <ArrayList> |
-      buf := ArrayList new.
-      self do: [:each | (block value: each) ifTrue: [buf add: each]].
-      ^buf asArray
+  classMethod: withAll: aCollection ^<Array> [
+      ^(self new: aCollection size) primReplaceAll: aCollection
   ]
 
-  # reject:, detect:, detect:ifNone:, inject:into:, includes: inherited from Collection
+  method: species ^<Class> [ ^Array ]
+  method: withElements: anArray <Array> [ ^anArray ]
+  method: isArray ^<Boolean> [ ^true ]
 
   """
-  Return the 1-based index of anObject, or 0 if not found.
-
-  ```test
-  #(10 20 30) indexOf: 20 >>> 2
-  #(10 20 30) indexOf: 99 >>> 0
-  ```
-  """
-  method: indexOf: anObject ^<Integer> [
-      1 to: self size do: [:i | (self at: i) = anObject ifTrue: [^i]].
-      ^0
-  ]
-
-  """
-  Return a new array that is the concatenation of the receiver and other.
+  Answer the number of elements.
 
   ```test
-  #(1 2), #(3 4) >>> #(1 2 3 4 )
-  #(), #(1 2) >>> #(1 2 )
+  #(5 6 7) size >>> 3
   ```
   """
-  method: , other <Array> ^<Array> [
-      | result <Array> |
-      result := Array new: self size + other size.
-      1 to: self size do: [:i | result at: i put: (self at: i)].
-      1 to: other size do: [:i | result at: self size + i put: (other at: i)].
-      ^result
-  ]
+  method: size ^<Integer> [ <primitive> ]
 
   """
-  Return a new array with elements from start to end (both inclusive, 1-based).
+  Answer the element at a position. Signal SubscriptOutOfBounds if there is none.
 
   ```test
-  #(10 20 30 40 50) copyFrom: 2 to: 4 >>> #(20 30 40 )
-  #(10 20 30) copyFrom: 1 to: 2 >>> #(10 20 )
+  #(5 6 7) at: 3 >>> 7
+  [#(5 6 7) at: 4] on: SubscriptOutOfBounds do: [:e | #none] >>> #none
   ```
   """
-  method: copyFrom: start <Integer> to: end <Integer> ^<Array> [
-      | result <Array> |
-      result := Array new: end - start + 1.
-      start to: end do: [:i | result at: i - start + 1 put: (self at: i)].
-      ^result
-  ]
+  method: at: index <Integer> [ <primitive> ]
 
   """
-  Return a new array containing elements from start index to the end.
-  1-based indexing.
+  Replace the element at a position, and answer the new one.
 
   ```test
-  #(10 20 30 40 50) copyFrom: 3 >>> #(30 40 50 )
-  #(10 20 30) copyFrom: 1 >>> #(10 20 30 )
-  #(10 20 30) copyFrom: 4 >>> #()
+  | a | a := #(5 6 7) copy. a at: 2 put: 0. a >>> #(5 0 7)
   ```
   """
-  method: copyFrom: start <Integer> ^<Array> [
-      start > self size ifTrue: [^Array new: 0].
-      ^self copyFrom: start to: self size
-  ]
+  method: at: index <Integer> put: value [ <primitive> ]
 
   """
-  Return a new array with element appended at the end.
+  Evaluate block for each element, in order.
 
   ```test
-  #(1 2) copyWith: 3 >>> #(1 2 3 )
-  #() copyWith: 42 >>> #(42 )
+  | s | s := 0. #(1 2 3) do: [:x | s := s + x]. s >>> 6
   ```
   """
-  method: copyWith: element ^<Array> [
-      ^self, (Array with: element)
-  ]
+  method: do: block [ <primitive> ]
+
+  method: collect: block ^<Array> [ ^self primCollect: block ]
+
+  method: asArray ^<Array> [ ^self ]
 
   """
-  Sort the array in-place using a comparison block.
-  The block receives two elements and should return a negative number
-  (a < b), zero (a = b), or positive number (a > b).
-  Returns the receiver.
+  Put the elements in ascending order.
 
   ```test
-  a := #(3 1 2) copy.
-  a sort: [:a :b | a - b].
-  a >>> #(1 2 3 )
+  #(3 1 2) copy sort >>> #(1 2 3)
   ```
   """
-  method: sort: aBlock ^<Self> [
-      ^self primSort: aBlock
+  method: sort ^<Self> [ ^self sort: nil ]
+
+  """
+  Put the elements in the order given by sortBlock, as for sorted:.
+
+  ```test
+  #(3 1 2) copy sort: [:a :b | a >= b] >>> #(3 2 1)
+  ```
+  """
+  method: sort: sortBlock ^<Self> [ ^self primReplaceAll: (self primSortedBy: sortBlock) ]
+
+  """
+  Answer the String of the receiver's Characters.
+
+  ```test
+  #($a $b) asString >>> 'ab'
+  ```
+  """
+  method: asString ^<String> [
+      ^(self notEmpty and: [self allSatisfy: [:each | each isCharacter]])
+          ifTrue: [String withAll: self]
+          ifFalse: [self displayString]
   ]
 
   """
-  Sort the array in-place using default < comparison.
-  Returns the receiver.
+  Answer a ByteArray of the elements.
 
   ```test
-  a := #(3 1 2) copy.
-  a sort.
-  a >>> #(1 2 3 )
+  #(1 2) asByteArray >>> #[1 2]
   ```
   """
-  method: sort ^<Self> [
-      ^self primSortDefault
-  ]
+  method: asByteArray ^<ByteArray> [ ^ByteArray withAll: self ]
 
   """
-  Return a new sorted array using a comparison block (non-destructive).
-  The block receives two elements and should return a negative number
-  (a < b), zero (a = b), or positive number (a > b) — of any numeric
-  kind — or a Boolean that is true when a sorts before b. Any other
-  answer signals an error.
+  Append the receiver as an array literal.
 
   ```test
-  a := #(3 1 2).
-  a sorted: [:a :b | a - b] >>> #(1 2 3 )
-  a >>> #(3 1 2 )
-  #(3.5 1.5 2.5) sorted: [:x :y | x - y] >>> #(1.5 2.5 3.5 )
-  #(3 1 2) sorted: [:x :y | x < y] >>> #(1 2 3 )
+  #(1 $a 'b' #c) printString >>> '#(1 $a ''b'' #c)'
   ```
   """
-  method: sorted: aBlock ^<Array> [
-      ^self primSorted: aBlock
-  ]
-
-  """
-  Return a new sorted array using default < comparison (non-destructive).
-
-  ```test
-  a := #(3 1 2).
-  a sorted >>> #(1 2 3 )
-  a >>> #(3 1 2 )
-  ```
-  """
-  method: sorted ^<Array> [
-      ^self primSortedDefault
-  ]
-
-  """
-  Return a copy of this array.
-
-  ```test
-  a := #(1 2 3).
-  b := a copy.
-  b at: 1 put: 99.
-  a at: 1 >>> 1
-  ```
-  """
-  method: copy ^<Array> [
-      | result <Array> |
-      result := Array new: self size.
-      1 to: self size do: [:i | result at: i put: (self at: i)].
-      ^result
-  ]
-
-  """
-  Return a new Array with the elements in reverse order.
-
-  ```test
-  #(1 2 3) reversed >>> #(3 2 1 )
-  #() reversed >>> #()
-  ```
-  """
-  method: reversed ^<Array> [
-      | n result <Array> |
-      n := self size.
-      result := Array new: n.
-      1 to: n do: [:i | result at: i put: (self at: n - i + 1)].
-      ^result
-  ]
-
-  """
-  Return a new Array whose i-th element is the result of evaluating block with
-  the i-th element of the receiver and the i-th element of other. The two
-  collections must be the same size.
-
-  ```test
-  (#(1 2 3) with: #(10 20 30) collect: [:a :b | a + b]) >>> #(11 22 33 )
-  ```
-  """
-  method: with: other collect: block ^<Array> [
-      | n result <Array> |
-      n := self size.
-      other size = n ifFalse: [^self error: 'with:collect: collections must be the same size'].
-      result := Array new: n.
-      1 to: n do: [:i | result at: i put: (block value: (self at: i) value: (other at: i))].
-      ^result
-  ]
-
-  """
-  Join array elements into a string with a separator. Each element is rendered
-  with displayString, so non-string elements (numbers, symbols, …) appear in
-  the result instead of being silently dropped.
-
-  ```test
-  #('a' 'b' 'c') join: ', ' >>> 'a, b, c'
-  #() join: ', ' >>> ''
-  #('x') join: ', ' >>> 'x'
-  #(1 2 3) join: ', ' >>> '1, 2, 3'
-  ```
-  """
-  method: join: separator <String> ^<String> [ ^self primJoinWith: separator ]
-
-  """
-  Return a string representation of the array.
-
-  ```test
-  #(1 2 3) printString >>> '#(1 2 3 )'
-  #() printString >>> '#()'
-  ```
-  """
-  method: printString ^<String> [
-      | s <String> |
-      s := '#('.
-      self do: [:each | s := s, each printString, ' '].
-      s := s, ')'.
-      ^s
-  ]
-
-  """
-  Return a lazy stream over this array's elements.
-
-  ```test
-  #(1 2 3) asStream next >>> 1
-  #(1 2 3) asStream asArray >>> #(1 2 3 )
-  ```
-  """
-  method: asStream [
-      ^Stream over: self
+  method: printOn: aStream [
+      self class == Array ifFalse: [^super printOn: aStream].
+      aStream nextPut: $#.
+      self printElementsOn: aStream
   ]

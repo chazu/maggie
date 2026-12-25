@@ -10,7 +10,7 @@ import (
 //
 // Immediates (float, SmallInt, nil/true/false, interned Symbol, Character) are
 // NaN-boxed into the `hi` word exactly as before, with `ptr == nil`. Heap
-// objects (String, Dictionary, ArrayList, Object, Cell, BigInt, Channel,
+// objects (String, Dictionary, OrderedCollection, Object, Cell, BigInt, Channel,
 // Process, …) carry a real Go pointer in `ptr` — traced by the Go GC — and a
 // small `kind` tag in `hi`. A live Value therefore keeps its heap object
 // reachable, so the runtime traces the whole object graph and no custom
@@ -75,7 +75,7 @@ const (
 	kindContext
 	kindString
 	kindDictionary
-	kindArrayList
+	kindList
 	kindBigInt
 	kindException
 	kindResult
@@ -160,7 +160,7 @@ func (v Value) IsSymbol() bool {
 		return false
 	}
 	id := uint32(v.hi & payloadMask)
-	return id>>24 == 0 && id < stringIDOffset
+	return id>>24 == 0
 }
 
 // IsNil returns true if v is the nil value.

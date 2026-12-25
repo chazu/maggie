@@ -178,8 +178,8 @@ func (s *valueSerializer) serializeHeap(v Value) ([]byte, error) {
 		return s.serializeException(v)
 	case kindResult:
 		return nil, fmt.Errorf("serial: cannot serialize Result (non-serializable type)")
-	case kindArrayList:
-		return nil, fmt.Errorf("serial: cannot serialize ArrayList (non-serializable type)")
+	case kindList:
+		return nil, fmt.Errorf("serial: cannot serialize OrderedCollection (non-serializable type)")
 	case kindGoObject:
 		return nil, fmt.Errorf("serial: cannot serialize GoObject (non-serializable type)")
 	case kindMutex:
@@ -220,7 +220,7 @@ func (s *valueSerializer) serializeSymbolEncoded(v Value) ([]byte, error) {
 	marker := id & markerMask
 
 	// Regular symbol (interned name)
-	if id < stringIDOffset {
+	if v.IsSymbol() {
 		name := s.vm.Symbols.Name(id)
 		return cborSerialEncMode.Marshal(cbor.Tag{Number: cborTagSymbol, Content: name})
 	}

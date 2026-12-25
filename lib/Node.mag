@@ -44,6 +44,4 @@ Node subclass: Object
   """
   Return a string representation.
   """
-  method: printString ^<String> [
-      ^'a Node(', self addr, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Node('; nextPutAll: self addr; nextPut: $) ]

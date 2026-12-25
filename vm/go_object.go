@@ -257,7 +257,7 @@ func (vm *VM) GoToValue(goVal interface{}) Value {
 				for iter.Next() {
 					key := vm.registry.NewStringValue(iter.Key().String())
 					val := vm.GoToValue(iter.Value().Interface())
-					dictObj.Put(vm.registry, key, val)
+					dictObj.SetKey(vm, key, val)
 				}
 			}
 			return dict

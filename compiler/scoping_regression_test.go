@@ -121,7 +121,7 @@ func TestBlockBytecodeDeterministic(t *testing.T) {
 func doItValue(t *testing.T, source string) vm.Value {
 	t.Helper()
 	v := vm.NewVM()
-	method, _, err := CompileDoIt(source, v.Selectors, v.Symbols, v.Registry())
+	method, err := CompileDoIt(source, v.Selectors, v.Symbols, v.Registry())
 	if err != nil {
 		t.Fatalf("CompileDoIt(%q): %v", source, err)
 	}
@@ -147,7 +147,7 @@ func TestMinusWithoutSpaces(t *testing.T) {
 func TestTrailingTokensRejected(t *testing.T) {
 	v := vm.NewVM()
 	for _, src := range []string{"3 4", "1 + 2 3 + 4", "3 ]"} {
-		if _, _, err := CompileDoIt(src, v.Selectors, v.Symbols, v.Registry()); err == nil {
+		if _, err := CompileDoIt(src, v.Selectors, v.Symbols, v.Registry()); err == nil {
 			t.Errorf("CompileDoIt(%q) succeeded; want a parse error", src)
 		}
 	}

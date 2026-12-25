@@ -130,3 +130,41 @@ Float infinity > 1 ==> true
 | s | s := 0. 5 timesRepeat: [s := s + 1]. s ==> 5
 | s | s := 0. 3 to: 1 do: [:i | s := s + i]. s ==> 0
 1 to: 5 by: 0 do: [:i | i] ==> !Error
+"Promotion and demotion at the SmallInteger boundary"
+SmallInteger maxVal + 1 - 1 == SmallInteger maxVal ==> true
+(SmallInteger maxVal + 1) class ==> BigInteger
+(SmallInteger minVal - 1) class ==> BigInteger
+(SmallInteger minVal - 1 + 1) class ==> SmallInteger
+SmallInteger minVal negated = (SmallInteger maxVal + 1) ==> true
+SmallInteger minVal // -1 = (SmallInteger maxVal + 1) ==> true
+SmallInteger minVal abs = (SmallInteger maxVal + 1) ==> true
+SmallInteger maxVal * SmallInteger maxVal // SmallInteger maxVal = SmallInteger maxVal ==> true
+'123456789012345678901234567890' asInteger ==> 123456789012345678901234567890
+"Division rounds down, with the remainder to match, at any size"
+(2 raisedTo: 70) negated // 3 * 3 + ((2 raisedTo: 70) negated \\ 3) = (2 raisedTo: 70) negated ==> true
+(2 raisedTo: 70) negated \\ 3 ==> 2
+(2 raisedTo: 70) \\ -3 ==> -2
+-7.5 // 2 ==> -4
+-7.5 \\ 2 ==> 0.5
+7 \\ -2 ==> -1
+"Large numbers compare exactly"
+(2 raisedTo: 64) = (2 raisedTo: 64) ==> true
+(2 raisedTo: 64) hash = (2 raisedTo: 64) hash ==> true
+(2 raisedTo: 64) = (2 raisedTo: 64) asFloat ==> true
+(2 raisedTo: 64) + 1 = (2 raisedTo: 64) asFloat ==> false
+(2 raisedTo: 64) + 1 > (2 raisedTo: 64) asFloat ==> true
+(2 raisedTo: 64) = 'x' ==> false
+1.0e20 truncated ==> 100000000000000000000
+Float nan = Float nan ==> false
+Float nan < 1 ==> false
+Float infinity truncated ==> !Error
+Float nan rounded ==> !Error
+"Functions"
+1 arcTan * 4 roundTo: 0.0001 ==> 3.1416
+0 cos ==> 1.0
+100 log ==> 2.0
+8 log: 2 ==> 3.0
+2 ** 0.5 = 2 sqrt ==> true
+Float e ln ==> 1.0
+1 bitShift: 1000000000000 ==> !Error
+1 / 0.0 ==> !ZeroDivide

@@ -451,10 +451,10 @@ func FuzzSemantic(f *testing.F) {
 			}
 
 			// Analyze without instance variables
-			_ = Analyze(method, nil)
+			_ = Analyze(method, Scope{})
 
 			// Analyze with some instance variables
-			_ = Analyze(method, []string{"x", "y", "value", "items"})
+			_ = Analyze(method, Scope{InstVars: []string{"x", "y", "value", "items"}})
 		}()
 
 		// Strategy 2: Parse as a source file and analyze all methods found
@@ -474,31 +474,31 @@ func FuzzSemantic(f *testing.F) {
 			for _, class := range sf.Classes {
 				ivars := class.InstanceVariables
 				for _, method := range class.Methods {
-					_ = Analyze(method, ivars)
+					_ = Analyze(method, Scope{InstVars: ivars})
 				}
 				for _, method := range class.ClassMethods {
-					_ = Analyze(method, nil)
+					_ = Analyze(method, Scope{})
 				}
 			}
 
 			// Analyze methods in each trait
 			for _, trait := range sf.Traits {
 				for _, method := range trait.Methods {
-					_ = Analyze(method, nil)
+					_ = Analyze(method, Scope{})
 				}
 			}
 
 			// Analyze extension methods
 			for _, method := range sf.Methods {
-				_ = Analyze(method, nil)
+				_ = Analyze(method, Scope{})
 			}
 		}()
 
-		// Strategy 3: Use the lower-level API directly for more coverage
+		// Strategy 3: Report everything that can be reported
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
-					t.Fatalf("SemanticAnalyzer panicked on method input %q: %v", data, r)
+					t.Fatalf("Analyze panicked on method input %q: %v", data, r)
 				}
 			}()
 
@@ -508,11 +508,8 @@ func FuzzSemantic(f *testing.F) {
 				return
 			}
 
-			analyzer := NewSemanticAnalyzer()
-			analyzer.AddKnownGlobal("CustomGlobal")
-			analyzer.SetInstanceVars([]string{"a", "b", "c"})
-			analyzer.AnalyzeMethod(method)
-			_ = analyzer.Errors()
+			no := func(string) bool { return false }
+			_ = Analyze(method, Scope{IsGlobal: no, IsSelector: no})
 		}()
 	})
 }

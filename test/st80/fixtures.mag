@@ -62,3 +62,12 @@ Escape subclass: Object
 """Overrides doesNotUnderstand:, as proxies do."""
 Proxy subclass: Object
   method: doesNotUnderstand: aMessage [ ^aMessage selector -> aMessage arguments ]
+
+"""A key that hashes like every other of its kind."""
+Collider subclass: Object
+  instanceVars: value
+  classMethod: with: v [ ^self new setValue: v ]
+  method: setValue: v [ value := v ]
+  method: value [ ^value ]
+  method: hash [ ^1 ]
+  method: = other [ ^(other isKindOf: Collider) and: [value = other value] ]

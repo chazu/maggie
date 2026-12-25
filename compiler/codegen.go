@@ -513,24 +513,30 @@ func (c *Compiler) compileChar(value rune) {
 }
 
 func (c *Compiler) compileArrayLiteral(arr *ArrayLiteral) {
-	if len(arr.Elements) > 0xFF {
-		c.errorAt(arr, "array literal too large: %d elements exceeds maximum of 255", len(arr.Elements))
+	c.compileArray(arr.Elements)
+	if arr.Bytes {
+		c.emitSend("asByteArray", 0)
 	}
-	// Push elements and create array
-	for _, elem := range arr.Elements {
-		c.compileExpr(elem)
-	}
-	c.frame.builder.EmitByte(vm.OpCreateArray, byte(len(arr.Elements)))
 }
 
 func (c *Compiler) compileDynamicArray(arr *DynamicArray) {
-	if len(arr.Elements) > 0xFF {
-		c.errorAt(arr, "dynamic array too large: %d elements exceeds maximum of 255", len(arr.Elements))
+	c.compileArray(arr.Elements)
+}
+
+// compileArray leaves an Array of the values of elements on the stack. One
+// instruction makes at most 255 elements, so a longer array is concatenated.
+func (c *Compiler) compileArray(elements []Expr) {
+	const max = 0xFF
+	for n := 0; n == 0 || n < len(elements); n += max {
+		part := elements[n:min(n+max, len(elements))]
+		for _, elem := range part {
+			c.compileExpr(elem)
+		}
+		c.frame.builder.EmitByte(vm.OpCreateArray, byte(len(part)))
+		if n > 0 {
+			c.emitSend(",", 1)
+		}
 	}
-	for _, elem := range arr.Elements {
-		c.compileExpr(elem)
-	}
-	c.frame.builder.EmitByte(vm.OpCreateArray, byte(len(arr.Elements)))
 }
 
 func (c *Compiler) compileDictionaryLiteral(dict *DictionaryLiteral) {
@@ -1296,10 +1302,6 @@ func Compile(source string, selectors *vm.SelectorTable, symbols *vm.SymbolTable
 		return nil, formatErrors("parse errors", parser.Errors())
 	}
 
-	// Run semantic analysis (warnings only, don't fail)
-	warnings := Analyze(method, nil)
-	_ = warnings // In the future, could log these or return them
-
 	compiler := NewCompiler(selectors, symbols, registry)
 	// Without the receiver class's instance variables, every ivar reference
 	// would resolve to a (nil) global — the live-coding/IDE compile path must
@@ -1329,25 +1331,22 @@ func init() {
 // splicing can corrupt string literals or block bodies (the old dot-scanner
 // turned `3 + 4. 'x.y'` into a method whose string literal was "x. ^y").
 //
-// Returns the compiled method, semantic warnings (advisory — e.g.
-// possibly-undefined variables), and any parse/compile error. The full
+// The full
 // method compilation path runs, including cell-variable analysis, so blocks
 // with mutable captures behave identically to method-compiled code.
-func CompileDoIt(source string, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry) (*vm.CompiledMethod, []string, error) {
+func CompileDoIt(source string, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry) (*vm.CompiledMethod, error) {
 	method, err := ParseDoIt(source)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-
-	warnings := Analyze(method, nil)
 
 	compiler := NewCompiler(selectors, symbols, registry)
 	compiled := compiler.CompileMethod(method)
 	if len(compiler.Errors()) > 0 {
-		return nil, warnings, formatErrors("compile errors", compiler.Errors())
+		return nil, formatErrors("compile errors", compiler.Errors())
 	}
 	compiled.Source = source
-	return compiled, warnings, nil
+	return compiled, nil
 }
 
 // ParseDoIt parses eval input — an optional | temps | declaration followed
@@ -1428,10 +1427,6 @@ func CompileMethodDef(method *MethodDef, selectors *vm.SelectorTable, symbols *v
 // CompileMethodDefWithIvars compiles a method with instance variable context.
 // The instVars slice contains the instance variable names in order.
 func CompileMethodDefWithIvars(method *MethodDef, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry, instVars []string) (*vm.CompiledMethod, error) {
-	// Run semantic analysis (warnings only, don't fail)
-	warnings := Analyze(method, instVars)
-	_ = warnings // In the future, could log these or return them
-
 	compiler := NewCompiler(selectors, symbols, registry)
 	if len(instVars) > 0 {
 		compiler.SetInstanceVars(instVars)
@@ -1447,9 +1442,6 @@ func CompileMethodDefWithIvars(method *MethodDef, selectors *vm.SelectorTable, s
 // When namespace/imports/classTable are provided, bare class names in global lookups
 // are resolved to FQN at compile time.
 func CompileMethodDefWithContext(method *MethodDef, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry, instVars []string, namespace string, imports []string, classTable *vm.ClassTable) (*vm.CompiledMethod, error) {
-	warnings := Analyze(method, instVars)
-	_ = warnings
-
 	comp := NewCompiler(selectors, symbols, registry)
 	if len(instVars) > 0 {
 		comp.SetInstanceVars(instVars)

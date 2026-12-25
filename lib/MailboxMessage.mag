@@ -98,6 +98,4 @@ MailboxMessage subclass: Object
   """
   Return a string representation of the message.
   """
-  method: printString ^<String> [
-      ^'a MailboxMessage(', (selector ifNil: ['(raw)'] ifNotNil: [selector]), ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a MailboxMessage('; nextPutAll: (selector ifNil: ['(raw)'] ifNotNil: [selector]); nextPut: $) ]

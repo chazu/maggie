@@ -38,8 +38,6 @@ var classMapping = map[string]func(*vm.VM) *vm.Class{
 	"Success":         func(v *vm.VM) *vm.Class { return v.SuccessClass },
 	"Failure":         func(v *vm.VM) *vm.Class { return v.FailureClass },
 	"Dictionary":      func(v *vm.VM) *vm.Class { return v.DictionaryClass },
-	"Set":             func(v *vm.VM) *vm.Class { return v.SetClass },
-	"ArrayList":       func(v *vm.VM) *vm.Class { return v.ArrayListClass },
 }
 
 func main() {
@@ -308,7 +306,7 @@ func compileAllFiles(files []string, vmInst *vm.VM, verbose bool) (int, error) {
 					continue
 				}
 
-				method, err := compiler.CompileMethodDefWithIvars(methodDef, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), classDef.InstanceVariables)
+				method, err := compiler.CompileMethodDefWithIvars(methodDef, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), allIvars)
 				if err != nil {
 					return compiled, fmt.Errorf("error compiling %s>>%s in %s: %v", classDef.Name, methodDef.Selector, pf.path, err)
 				}

@@ -406,7 +406,10 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 	bodyLines = append(bodyLines, fmt.Sprintf("__dtResults := Array new: %d", assertionCount))
 
 	for _, ia := range indexed {
-		expr := strings.TrimSuffix(strings.TrimSpace(ia.asrt.Expr), ".")
+		expr := strings.TrimSpace(ia.asrt.Expr)
+		if !strings.HasSuffix(expr, "$.") { // the character, not a full stop
+			expr = strings.TrimSuffix(expr, ".")
+		}
 		names, rest := extractTempDecl(expr)
 		for _, n := range names {
 			if !seenTemp[n] {
@@ -421,8 +424,8 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 				bodyLines = append(bodyLines, expr)
 			}
 		} else {
-			// Assertion: store result
-			bodyLines = append(bodyLines, fmt.Sprintf("__dtResults at: %d put: (%s)", ia.resultIdx+1, expr))
+			// Assertion: store the value of its last statement
+			bodyLines = append(bodyLines, fmt.Sprintf("__dtResults at: %d put: [%s] value", ia.resultIdx+1, expr))
 		}
 	}
 	bodyLines = append(bodyLines, "^__dtResults")

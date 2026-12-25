@@ -53,7 +53,7 @@ func (vm *VM) registerBlockPrimitives() {
 	})
 
 	c.AddMethod1(vm.Selectors, "valueWithArguments:", func(v *VM, recv Value, args Value) Value {
-		elems, ok := v.arrayElements(args)
+		elems, ok := v.elementsOf(args)
 		if !ok {
 			return v.SignalTypeError("valueWithArguments:", 1, "Array", args)
 		}

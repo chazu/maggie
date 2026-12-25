@@ -294,6 +294,10 @@ func (l *Lexer) readHashToken(pos Position) Token {
 		l.readChar()
 		return Token{Type: TokenHashLParen, Literal: "#(", Pos: pos}
 
+	case l.ch == '[':
+		l.readChar()
+		return Token{Type: TokenHashLBracket, Literal: "#[", Pos: pos}
+
 	case l.ch == '{':
 		l.readChar()
 		return Token{Type: TokenHashLBrace, Literal: "#{", Pos: pos}
