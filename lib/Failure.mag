@@ -76,6 +76,4 @@ Failure subclass: Result
   (Failure with: 404) printString >>> 'Failure(404)'
   ```
   """
-  method: printString ^<String> [
-      ^'Failure(', self error printString, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'Failure('; print: self error; nextPut: $) ]

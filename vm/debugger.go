@@ -22,9 +22,9 @@ type DebugServer struct {
 	mu          sync.Mutex
 
 	// Stepping state
-	stepMode    StepMode
-	stepFrame   int // frame pointer when step was initiated
-	stepLine    int // line number when step was initiated
+	stepMode  StepMode
+	stepFrame int // frame pointer when step was initiated
+	stepLine  int // line number when step was initiated
 
 	// Current pause state
 	paused      bool
@@ -45,8 +45,7 @@ type breakpointKey struct {
 
 // pauseRequest signals a pause request to the interpreter.
 type pauseRequest struct {
-	goroutineID uint64
-	reason      string
+	reason string
 }
 
 // StepMode indicates the current stepping mode.
@@ -81,12 +80,12 @@ type SourceLocation struct {
 
 // StackFrame represents a single frame in the call stack.
 type StackFrame struct {
-	ID       int    // Unique frame identifier
-	Method   string // Method name
-	Class    string // Class name
-	Line     int    // 1-based line number
-	Column   int    // 1-based column number
-	IsBlock  bool   // True if this is a block frame
+	ID      int    // Unique frame identifier
+	Method  string // Method name
+	Class   string // Class name
+	Line    int    // 1-based line number
+	Column  int    // 1-based column number
+	IsBlock bool   // True if this is a block frame
 }
 
 // Variable represents a variable for inspection.

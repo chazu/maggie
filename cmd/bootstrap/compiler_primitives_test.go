@@ -100,7 +100,7 @@ func TestCompilerEvaluateMessageSend(t *testing.T) {
 	compilerClass := vmInst.MustGlobal("Compiler")
 
 	// Test negative
-	result := vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("5 negated")})
+	result := vmInst.Send(compilerClass, "evaluate:", []vm.Value{vmInst.Registry().NewStringValue("0 - 5")})
 	if !result.IsSmallInt() {
 		t.Fatalf("Expected SmallInt, got: %v", result)
 	}

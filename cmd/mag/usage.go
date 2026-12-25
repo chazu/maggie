@@ -37,11 +37,6 @@ func subcmdUsage(name, short string, sections ...string) {
 	os.Exit(0)
 }
 
-// usageAliases formats an "Aliases:" section.
-func usageAliases(aliases string) string {
-	return fmt.Sprintf("\nAliases:\n  %s\n", aliases)
-}
-
 // usageFlags formats a "Flags:" section from name/description pairs.
 func usageFlags(flags [][2]string) string {
 	s := "\nFlags:\n"

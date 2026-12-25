@@ -281,6 +281,16 @@ func (vm *VM) registerClassReflectionPrimitives() {
 		return v.registry.NewStringValue(cls.Name)
 	})
 
+	c.AddClassMethod1(vm.Selectors, "inheritsFrom:", func(v *VM, recv, other Value) Value {
+		cls, ancestor := v.classFromValue(recv), v.classFromValue(other)
+		return FromBool(cls != nil && ancestor != nil && cls != ancestor && cls.IsSubclassOf(ancestor))
+	})
+
+	c.AddClassMethod1(vm.Selectors, "canUnderstand:", func(v *VM, recv, selector Value) Value {
+		cls := v.classFromValue(recv)
+		return FromBool(cls != nil && cls.LookupMethod(v.Selectors, v.getStringLike(selector)) != nil)
+	})
+
 	// ---------------------------------------------------------------------------
 	// Method source retrieval
 	// ---------------------------------------------------------------------------
@@ -348,6 +358,7 @@ func (vm *VM) registerClassReflectionPrimitives() {
 	//   'method: greet [ ^''hello'' ]'  (new-style, method: prefix stripped automatically)
 	//   'greet\n    ^''hello'''         (old-style, selector on first line)
 	c.AddClassMethod1(vm.Selectors, "compileAndInstall:", func(v *VM, recv Value, sourceVal Value) Value {
+		v.refuseRestricted("compileAndInstall:")
 		cls := v.classFromValue(recv)
 		if cls == nil {
 			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstall: receiver is not a class"))
@@ -379,6 +390,7 @@ func (vm *VM) registerClassReflectionPrimitives() {
 
 	// compileAndInstallClassMethod: - compile and install a class-side method.
 	c.AddClassMethod1(vm.Selectors, "compileAndInstallClassMethod:", func(v *VM, recv Value, sourceVal Value) Value {
+		v.refuseRestricted("compileAndInstallClassMethod:")
 		cls := v.classFromValue(recv)
 		if cls == nil {
 			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstallClassMethod: receiver is not a class"))
@@ -406,4 +418,31 @@ func (vm *VM) registerClassReflectionPrimitives() {
 		cls.ClassVTable.AddMethod(selectorID, method)
 		return v.Symbols.SymbolValue(method.Name())
 	})
+}
+
+// ImplementedSelectors answers every selector that some class or trait has a
+// method for, and whether a class other than Object overrides
+// doesNotUnderstand: and so may answer others.
+func (vm *VM) ImplementedSelectors() (selectors map[string]bool, proxies bool) {
+	selectors = make(map[string]bool)
+	add := func(owner *Class, table *VTable) {
+		if table == nil {
+			return
+		}
+		for id := range table.LocalMethods() {
+			name := vm.Selectors.Name(id)
+			selectors[name] = true
+			proxies = proxies || (name == "doesNotUnderstand:" && owner != vm.ObjectClass)
+		}
+	}
+	for _, c := range vm.Classes.All() {
+		add(c, c.VTable)
+		add(c, c.ClassVTable)
+	}
+	for _, t := range vm.Traits.All() {
+		for id := range t.Methods {
+			selectors[vm.Selectors.Name(id)] = true
+		}
+	}
+	return selectors, proxies
 }

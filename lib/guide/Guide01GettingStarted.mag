@@ -1,12 +1,12 @@
 """
 Maggie is a modern language in the Smalltalk family, built on a Go runtime.
 It combines Smalltalk's elegant message-passing syntax with Go-style
-concurrency, a module system, and a distributed runtime for code exchange.
+concurrency, a module system, and programs that span several machines.
 
 If you know Go, JavaScript, or Python, Maggie will feel different at first --
 everything is an object, and all computation happens by sending messages to
 objects. This guide walks you through the language from first expression to
-distributed deployment.
+programs on several machines.
 
 ```test
 3 + 4 >>> 7
@@ -137,7 +137,7 @@ Guide01GettingStarted subclass: Object
   - **Classes** -- defining your own types and traits
   - **Concurrency** -- channels, processes, synchronization
   - **Modules** -- namespaces and project structure
-  - **Distribution** -- content-addressed code exchange
+  - **Distribution** -- processes, channels and blocks on other machines
   """
   method: s06_whatNext [
       ^nil

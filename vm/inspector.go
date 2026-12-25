@@ -115,7 +115,7 @@ func (i *Inspector) InspectDepth(v Value, depth int) *InspectionResult {
 	case isSemaphoreValue(v):
 		result.Type = "Semaphore"
 		result.Value = "a Semaphore"
-	case isFutureValue(v):
+	case futureOf(v) != nil:
 		result.Type = "Future"
 		result.Value = "a Future"
 
@@ -132,7 +132,7 @@ func (i *Inspector) InspectDepth(v Value, depth int) *InspectionResult {
 		return i.inspectObject(v, depth)
 
 	default:
-		// No specialized view (ArrayList, Block, Exception, Go objects, …),
+		// No specialized view (OrderedCollection, Block, Exception, Go objects, …),
 		// but the VM still knows the class: report it rather than raw bits.
 		result.Type = "Unknown"
 		result.Value = fmt.Sprintf("<unknown:0x%016x>", v.hi)
@@ -247,7 +247,7 @@ func (i *Inspector) inspectChannel(v Value, depth int) *InspectionResult {
 	} else if capacity > 0 {
 		result.Value = fmt.Sprintf("a Channel (buffered, size: %d, capacity: %d)", size, capacity)
 	} else {
-		result.Value = fmt.Sprintf("a Channel (unbuffered)")
+		result.Value = "a Channel (unbuffered)"
 	}
 
 	result.Size = size

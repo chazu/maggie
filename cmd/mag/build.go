@@ -436,6 +436,7 @@ func compileTargetImage(m *manifest.Manifest, target *manifest.ResolvedTarget, v
 
 	pipe := &pipeline.Pipeline{
 		VM:      vmInst,
+		Warn:    os.Stderr,
 		Exclude: target.Exclude,
 	}
 	if verbose {
@@ -470,14 +471,6 @@ func compileTargetImage(m *manifest.Manifest, target *manifest.ResolvedTarget, v
 	}
 
 	return tmpPath, nil
-}
-
-// compileProjectImage creates a VM, compiles the project sources, and saves
-// the resulting image to a temp file. Returns the path to the temp image file.
-// Kept for backward compatibility with non-target-aware callers.
-func compileProjectImage(m *manifest.Manifest, verbose bool) (string, error) {
-	target := m.ResolveDefaultTarget()
-	return compileTargetImage(m, target, verbose)
 }
 
 // detectMaggieDir finds the maggie module directory. runtime.Caller reports

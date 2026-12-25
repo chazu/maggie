@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ---------------------------------------------------------------------------
@@ -282,7 +283,7 @@ func (p *Parser) parseMethodSignature() (string, []string, []*TypeExpr) {
 		p.nextToken()
 		return selector, nil, nil
 
-	case p.curTokenIs(TokenBinarySelector):
+	case p.curTokenIs(TokenBinarySelector) || p.curTokenIs(TokenBar):
 		// Binary method
 		selector := p.curToken.Literal
 		p.nextToken()
@@ -506,22 +507,6 @@ func (p *Parser) parseKeywordMessage(receiver Expr) Expr {
 	}
 }
 
-// parseBinarySend parses binary message sends (middle precedence).
-// This version includes cascade handling for standalone expressions.
-func (p *Parser) parseBinarySend() Expr {
-	left := p.parseBinarySendNoCascade()
-	if left == nil {
-		return nil
-	}
-
-	// Check for cascades
-	if p.curTokenIs(TokenSemicolon) {
-		return p.parseCascade(left)
-	}
-
-	return left
-}
-
 // parseBinarySendNoCascade parses binary message sends without cascade handling.
 // Used when parsing keyword message arguments where cascades shouldn't be triggered.
 func (p *Parser) parseBinarySendNoCascade() Expr {
@@ -740,6 +725,8 @@ func (p *Parser) parsePrimary() Expr {
 		return p.parseHashLiteral()
 	case TokenHashLParen:
 		return p.parseLiteralArray()
+	case TokenHashLBracket:
+		return p.parseByteArray()
 	case TokenHashLBrace:
 		return p.parseDictionaryLiteral()
 	case TokenLParen:
@@ -912,6 +899,23 @@ func (p *Parser) parseLiteralArray() *ArrayLiteral {
 	}
 }
 
+func (p *Parser) parseByteArray() *ArrayLiteral {
+	arr := &ArrayLiteral{Bytes: true}
+	pos := p.curToken.Pos
+	p.nextToken() // consume #[
+	for !p.curTokenIs(TokenRBracket) && !p.curTokenIs(TokenEOF) {
+		n, ok := p.parseLiteralArrayElement().(*IntLiteral)
+		if !ok || n.BigValue != nil || n.Value < 0 || n.Value > 255 {
+			p.errorf("a byte array holds integers from 0 to 255")
+			break
+		}
+		arr.Elements = append(arr.Elements, n)
+	}
+	p.expect(TokenRBracket)
+	arr.SpanVal = MakeSpan(pos, p.curToken.Pos)
+	return arr
+}
+
 func (p *Parser) parseDictionaryLiteral() *DictionaryLiteral {
 	pos := p.curToken.Pos
 	p.nextToken() // consume #{
@@ -978,6 +982,23 @@ func (p *Parser) parseLiteralArrayElement() Expr {
 		value := p.curToken.Literal
 		p.nextToken()
 		return &SymbolLiteral{SpanVal: MakeSpan(pos, p.curToken.Pos), Value: value}
+	case TokenBinarySelector, TokenBar:
+		pos := p.curToken.Pos
+		value := p.curToken.Literal
+		p.nextToken()
+		return &SymbolLiteral{SpanVal: MakeSpan(pos, p.curToken.Pos), Value: value}
+	case TokenKeyword:
+		// at:put: with no space inside is one symbol
+		pos := p.curToken.Pos
+		value := p.curToken.Literal
+		p.nextToken()
+		for p.curTokenIs(TokenKeyword) && p.curToken.Pos.Offset == pos.Offset+len(value) {
+			value += p.curToken.Literal
+			p.nextToken()
+		}
+		return &SymbolLiteral{SpanVal: MakeSpan(pos, p.curToken.Pos), Value: value}
+	case TokenHashLBracket:
+		return p.parseByteArray()
 	case TokenHashLParen, TokenLParen:
 		return p.parseLiteralArray()
 	case TokenNil:
@@ -1132,7 +1153,42 @@ func (p *Parser) parseFalse() *FalseLiteral {
 // Source file parsing (Trashtalk-style class definitions)
 // ---------------------------------------------------------------------------
 
-// ParseSourceFile parses a complete source file containing class and trait definitions.
+// atScript reports whether the statements of a script start here: at anything
+// that can begin a statement and is not a definition.
+func (p *Parser) atScript() bool {
+	switch p.curToken.Type {
+	case TokenIdentifier:
+		switch p.peekToken.Literal {
+		case "subclass:", "trait", "protocol":
+			return false
+		}
+		return true
+	case TokenBar, TokenCaret, TokenString, TokenInteger, TokenFloat, TokenSymbol, TokenCharacter,
+		TokenLParen, TokenLBracket, TokenLBrace, TokenHashLParen, TokenHashLBrace, TokenHashLBracket,
+		TokenNil, TokenTrue, TokenFalse:
+		return true
+	}
+	return false
+}
+
+// parseScript parses optional temporaries and the statements up to the end of
+// the file.
+func (p *Parser) parseScript() *MethodDef {
+	start := p.curToken.Pos
+	m := &MethodDef{Selector: "doIt"}
+	if p.curTokenIs(TokenBar) {
+		m.Temps, m.TempTypes = p.parseTemporaries()
+	}
+	m.Statements = p.ParseStatements()
+	if !p.curTokenIs(TokenEOF) && len(p.errors) == 0 {
+		p.errorf("unexpected %s %q after a statement (is a period missing, or a definition below the statements?)", p.curToken.Type, p.curToken.Literal)
+	}
+	m.SpanVal = MakeSpan(start, p.curToken.Pos)
+	return m
+}
+
+// ParseSourceFile parses a complete source file: class, trait and protocol
+// definitions, then the statements that make it a script, if any.
 // This is the entry point for Trashtalk-style .mag files.
 //
 // File format:
@@ -1179,6 +1235,11 @@ func (p *Parser) ParseSourceFile() *SourceFile {
 		break
 	}
 	for !p.curTokenIs(TokenEOF) {
+		if p.atScript() {
+			sf.Script = p.parseScript()
+			break
+		}
+
 		// Capture docstrings for the next class/trait definition
 		if p.curTokenIs(TokenDocstring) {
 			pendingDocString = p.curToken.Literal
@@ -1389,6 +1450,8 @@ func (p *Parser) parseClassDefBody(className string, startPos Position) *ClassDe
 				classDef.ClassMethods = append(classDef.ClassMethods, method)
 			}
 			pendingDocString = ""
+		} else if p.curToken.Pos.Column == 1 && p.atScript() {
+			break // the script starts here
 		} else {
 			// Unexpected non-keyword token inside class body — surface an error.
 			p.skipUnexpected(fmt.Sprintf("class %s body", className), p.atBodyResyncPoint)
@@ -1457,6 +1520,8 @@ func (p *Parser) parseTraitDefBody(traitName string, startPos Position) *TraitDe
 				p.skipUnexpected(fmt.Sprintf("trait %s body", traitName), p.atBodyResyncPoint)
 				pendingDocString = ""
 			}
+		} else if p.curToken.Pos.Column == 1 && p.atScript() {
+			break // the script starts here
 		} else {
 			// Unexpected non-keyword token inside trait body — surface an error.
 			p.skipUnexpected(fmt.Sprintf("trait %s body", traitName), p.atBodyResyncPoint)
@@ -1497,11 +1562,7 @@ func (p *Parser) parseInstanceVars() ([]string, []*TypeExpr) {
 	}
 
 	// Handle identifier format: instanceVars: var1 var2 var3
-	// Stop when we hit "class" followed by "method:" (class method syntax)
-	for p.curTokenIs(TokenIdentifier) {
-		if p.curToken.Literal == "class" && p.peekTokenIs(TokenKeyword) && p.peekToken.Literal == "method:" {
-			break
-		}
+	for p.curTokenIs(TokenIdentifier) && !p.endsNames() {
 		vars = append(vars, p.curToken.Literal)
 		p.nextToken()
 		if p.curTokenIs(TokenBinarySelector) && p.curToken.Literal == "<" {
@@ -1512,6 +1573,20 @@ func (p *Parser) parseInstanceVars() ([]string, []*TypeExpr) {
 	}
 
 	return vars, varTypes
+}
+
+// endsNames reports whether the current identifier is not another name in a list
+// of variables, but starts `class method:` or the next definition.
+func (p *Parser) endsNames() bool {
+	switch p.peekToken.Literal {
+	case "method:":
+		return p.curToken.Literal == "class" && p.peekTokenIs(TokenKeyword)
+	case "subclass:":
+		return p.peekTokenIs(TokenKeyword)
+	case "trait", "protocol":
+		return p.peekTokenIs(TokenIdentifier) && unicode.IsUpper([]rune(p.curToken.Literal)[0])
+	}
+	return false
 }
 
 // parseClassVars parses class variable declarations.
@@ -1534,10 +1609,7 @@ func (p *Parser) parseClassVars() []string {
 	}
 
 	// Identifier list form: classVars: a b c
-	for p.curTokenIs(TokenIdentifier) {
-		if p.curToken.Literal == "class" && p.peekTokenIs(TokenKeyword) && p.peekToken.Literal == "method:" {
-			break
-		}
+	for p.curTokenIs(TokenIdentifier) && !p.endsNames() {
 		vars = append(vars, p.curToken.Literal)
 		p.nextToken()
 	}
@@ -1685,6 +1757,10 @@ func (p *Parser) parseProtocolDefBody(protocolName string, startPos Position) *P
 			if p.peekToken.Literal == "subclass:" || p.peekToken.Literal == "trait" || p.peekToken.Literal == "protocol" {
 				break
 			}
+		}
+
+		if p.curToken.Pos.Column == 1 && p.atScript() {
+			break // the script starts here
 		}
 
 		// Skip docstrings (attach to protocol)

@@ -31,6 +31,4 @@ Result subclass: Object
   Result new printString >>> 'a Result'
   ```
   """
-  method: printString ^<String> [
-      ^'a Result'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Result' ]

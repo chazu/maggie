@@ -33,7 +33,7 @@ func TestSha256HashKnownAnswers(t *testing.T) {
 	// hashBytes: returns raw 32 bytes
 	sum := sha256.Sum256([]byte("abc"))
 	raw := sendClass(t, vm, "Sha256", "hashBytes:", vm.registry.NewStringValue("abc"))
-	got := vm.registry.GetStringContent(raw)
+	got := string(vm.bytesOf(raw))
 	if got != string(sum[:]) {
 		t.Fatalf("hashBytes mismatch")
 	}
@@ -47,10 +47,10 @@ func TestEd25519GenerateSignVerify(t *testing.T) {
 		if dict == nil {
 			t.Fatalf("generate did not return dictionary")
 		}
-		priv, _ := dict.Get(vm.registry, vm.Symbols.SymbolValue("priv"))
-		pub, _ := dict.Get(vm.registry, vm.Symbols.SymbolValue("pub"))
-		privBytes := vm.registry.GetStringContent(priv)
-		pubBytes := vm.registry.GetStringContent(pub)
+		priv, _ := dict.GetKey(vm, vm.Symbols.SymbolValue("priv"))
+		pub, _ := dict.GetKey(vm, vm.Symbols.SymbolValue("pub"))
+		privBytes := vm.bytesOf(priv)
+		pubBytes := vm.bytesOf(pub)
 		if len(privBytes) != ed25519.SeedSize {
 			t.Fatalf("priv size = %d", len(privBytes))
 		}
@@ -60,7 +60,7 @@ func TestEd25519GenerateSignVerify(t *testing.T) {
 
 		msg := vm.registry.NewStringValue("hello world")
 		sig := sendClass(t, vm, "Ed25519", "sign:key:", msg, priv)
-		sigBytes := vm.registry.GetStringContent(sig)
+		sigBytes := vm.bytesOf(sig)
 		if len(sigBytes) != ed25519.SignatureSize {
 			t.Fatalf("sig size = %d", len(sigBytes))
 		}
@@ -83,16 +83,16 @@ func TestEd25519GenerateFromSeedDeterministic(t *testing.T) {
 	for i := range seed {
 		seed[i] = byte(i)
 	}
-	seedVal := vm.registry.NewStringValue(string(seed))
+	seedVal := vm.newByteArray(seed)
 
 	pair := sendClass(t, vm, "Ed25519", "generateFromSeed:", seedVal)
 	dict := vm.registry.GetDictionaryObject(pair)
 	if dict == nil {
 		t.Fatalf("no dict")
 	}
-	pubVal, _ := dict.Get(vm.registry, vm.Symbols.SymbolValue("pub"))
+	pubVal, _ := dict.GetKey(vm, vm.Symbols.SymbolValue("pub"))
 	expectedPub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
-	if vm.registry.GetStringContent(pubVal) != string(expectedPub) {
+	if string(vm.bytesOf(pubVal)) != string(expectedPub) {
 		t.Fatalf("deterministic pubkey mismatch")
 	}
 }
@@ -106,13 +106,13 @@ func TestHexRoundtrip(t *testing.T) {
 		[]byte("arbitrary binary \x00\x01\x02"),
 	}
 	for _, c := range cases {
-		s := vm.registry.NewStringValue(string(c))
+		s := vm.newByteArray(c)
 		asHex := vm.Send(s, "asHex", nil)
 		if vm.registry.GetStringContent(asHex) != hex.EncodeToString(c) {
 			t.Fatalf("asHex mismatch for %x", c)
 		}
 		back := vm.Send(vm.Send(asHex, "fromHex", nil), "value", nil)
-		if vm.registry.GetStringContent(back) != string(c) {
+		if string(vm.bytesOf(back)) != string(c) {
 			t.Fatalf("fromHex roundtrip mismatch for %x", c)
 		}
 	}

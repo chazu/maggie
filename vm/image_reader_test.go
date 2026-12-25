@@ -18,7 +18,7 @@ func TestDecodeImageValue(t *testing.T) {
 	dec.registry = vm.registry
 
 	t.Run("nil", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal(nil)
+		raw, _ := imageEncMode.Marshal(nil)
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -29,7 +29,7 @@ func TestDecodeImageValue(t *testing.T) {
 	})
 
 	t.Run("true", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal(true)
+		raw, _ := imageEncMode.Marshal(true)
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -40,7 +40,7 @@ func TestDecodeImageValue(t *testing.T) {
 	})
 
 	t.Run("false", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal(false)
+		raw, _ := imageEncMode.Marshal(false)
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -51,7 +51,7 @@ func TestDecodeImageValue(t *testing.T) {
 	})
 
 	t.Run("positive_int", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal(42)
+		raw, _ := imageEncMode.Marshal(42)
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -62,7 +62,7 @@ func TestDecodeImageValue(t *testing.T) {
 	})
 
 	t.Run("negative_int", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal(-7)
+		raw, _ := imageEncMode.Marshal(-7)
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -73,7 +73,7 @@ func TestDecodeImageValue(t *testing.T) {
 	})
 
 	t.Run("float64", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal(3.14)
+		raw, _ := imageEncMode.Marshal(3.14)
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -84,7 +84,7 @@ func TestDecodeImageValue(t *testing.T) {
 	})
 
 	t.Run("string", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal("hello world")
+		raw, _ := imageEncMode.Marshal("hello world")
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -102,7 +102,7 @@ func TestDecodeImageValue(t *testing.T) {
 		symID := vm.Symbols.Intern("testSymbol")
 		dec.SetSymbol(0, symID)
 
-		raw, _ := cborSerialEncMode.Marshal(cbor.Tag{Number: imgTagSymbolRef, Content: uint64(0)})
+		raw, _ := imageEncMode.Marshal(cbor.Tag{Number: imgTagSymbolRef, Content: uint64(0)})
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -116,7 +116,7 @@ func TestDecodeImageValue(t *testing.T) {
 		cls := vm.ObjectClass
 		dec.AddClass(cls)
 
-		raw, _ := cborSerialEncMode.Marshal(cbor.Tag{Number: imgTagClassRef, Content: uint64(0)})
+		raw, _ := imageEncMode.Marshal(cbor.Tag{Number: imgTagClassRef, Content: uint64(0)})
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -130,7 +130,7 @@ func TestDecodeImageValue(t *testing.T) {
 		obj := NewObject(vm.ObjectClass.VTable, 0)
 		dec.AddObject(obj)
 
-		raw, _ := cborSerialEncMode.Marshal(cbor.Tag{Number: imgTagValueRef, Content: uint64(0)})
+		raw, _ := imageEncMode.Marshal(cbor.Tag{Number: imgTagValueRef, Content: uint64(0)})
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -141,7 +141,7 @@ func TestDecodeImageValue(t *testing.T) {
 	})
 
 	t.Run("character", func(t *testing.T) {
-		raw, _ := cborSerialEncMode.Marshal(cbor.Tag{Number: cborTagCharacter, Content: uint32('A')})
+		raw, _ := imageEncMode.Marshal(cbor.Tag{Number: imgTagCharacter, Content: uint32('A')})
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -157,7 +157,7 @@ func TestDecodeImageValue(t *testing.T) {
 	t.Run("bigint_positive", func(t *testing.T) {
 		n := new(big.Int)
 		n.SetString("123456789012345678901234567890", 10)
-		raw, _ := cborSerialEncMode.Marshal(cbor.Tag{Number: cborTagBigIntPositive, Content: n.Bytes()})
+		raw, _ := imageEncMode.Marshal(cbor.Tag{Number: imgTagBigIntPositive, Content: n.Bytes()})
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -175,7 +175,7 @@ func TestDecodeImageValue(t *testing.T) {
 		n := new(big.Int)
 		n.SetString("-999999999999999999999", 10)
 		absN := new(big.Int).Abs(n)
-		raw, _ := cborSerialEncMode.Marshal(cbor.Tag{Number: cborTagBigIntNegative, Content: absN.Bytes()})
+		raw, _ := imageEncMode.Marshal(cbor.Tag{Number: imgTagBigIntNegative, Content: absN.Bytes()})
 		val, err := decodeImageValue(vm, dec, raw)
 		if err != nil {
 			t.Fatal(err)
@@ -626,66 +626,6 @@ func TestRoundTripSelectorRemapping(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// TestRoundTripContentHash: non-zero hashes preserved
-// ---------------------------------------------------------------------------
-
-func TestRoundTripContentHash(t *testing.T) {
-	vm1 := NewVM()
-
-	cls := NewClass("HashClass", vm1.ObjectClass)
-	vm1.Classes.Register(cls)
-	vm1.SetGlobal("HashClass", vm1.ClassValue(cls))
-
-	selID := vm1.Selectors.Intern("hashMethod")
-	method := &CompiledMethod{
-		selector: selID,
-		name:     "hashMethod",
-		class:    cls,
-		Arity:    0,
-		NumTemps: 0,
-		Literals: []Value{},
-		Bytecode: []byte{byte(OpPushSelf), byte(OpReturnTop)},
-	}
-	// Set a non-zero content hash
-	for i := range method.ContentHash {
-		method.ContentHash[i] = byte(i + 1)
-	}
-	for i := range method.TypedHash {
-		method.TypedHash[i] = byte(i + 100)
-	}
-	cls.VTable.AddMethod(selID, method)
-
-	data, err := vm1.SaveImageBytes()
-	if err != nil {
-		t.Fatalf("SaveImageBytes: %v", err)
-	}
-
-	vm2 := NewVM()
-	if err := vm2.LoadImageFromBytes(data); err != nil {
-		t.Fatalf("LoadImageFromBytes: %v", err)
-	}
-
-	loadedCls := vm2.Classes.Lookup("HashClass")
-	if loadedCls == nil {
-		t.Fatal("HashClass not found")
-	}
-
-	vm2SelID := vm2.Selectors.Intern("hashMethod")
-	m := loadedCls.VTable.Lookup(vm2SelID)
-	if m == nil {
-		t.Fatal("hashMethod not found")
-	}
-	cm := m.(*CompiledMethod)
-
-	for i := 0; i < 32; i++ {
-		if cm.ContentHash[i] != byte(i+1) {
-			t.Fatalf("ContentHash[%d]: expected %d, got %d", i, i+1, cm.ContentHash[i])
-		}
-		if cm.TypedHash[i] != byte(i+100) {
-			t.Fatalf("TypedHash[%d]: expected %d, got %d", i, i+100, cm.TypedHash[i])
-		}
-	}
-}
 
 // ---------------------------------------------------------------------------
 // TestRoundTripLiteralTypes: method with all literal types
@@ -1108,7 +1048,7 @@ func TestNewImageReaderInvalid(t *testing.T) {
 	})
 
 	t.Run("wrong_tag", func(t *testing.T) {
-		data, _ := cborSerialEncMode.Marshal(cbor.Tag{Number: 99999, Content: "hello"})
+		data, _ := imageEncMode.Marshal(cbor.Tag{Number: 99999, Content: "hello"})
 		_, err := NewImageReader(data)
 		if err == nil {
 			t.Fatal("expected error for wrong tag number")

@@ -1,578 +1,522 @@
 """
-An immutable sequence of characters.
+An immutable sequence of Characters.
 
-Strings are created with single-quote literals: 'hello'. Concatenate
-with the comma operator. Compare with =, <, >, <=, >=. Indices are
-1-based.
+Strings are indexed by character, whatever their encoding (which is UTF-8).
+Unlike in Smalltalk-80 there is no at:put:, so that literals and strings
+shared between processes are safe. To build a string, use a stream.
 
 ```test
 'hello' size >>> 5
-'hello', ' world' >>> 'hello world'
 'hello' at: 1 >>> $h
-```
-
-```example
-"Build a greeting"
-| name <String> |
-name := 'Maggie'.
-'Hello, ', name, '!'
+'hello', ' ', 'world' >>> 'hello world'
+String streamContents: [:s | s print: 3; nextPutAll: ' apples'] >>> '3 apples'
 ```
 """
-String subclass: Collection
+String subclass: SequenceableCollection
   include: Comparable
 
+  # --- Creating ---
+
   """
-  Return the number of characters in the string.
+  Answer a String of spaces.
 
   ```test
-  'hello' size >>> 5
-  '' size >>> 0
+  String new: 2 >>> '  '
   ```
   """
-  method: size ^<Integer> [
-      ^self primSize
-  ]
+  classMethod: new: size <Integer> ^<String> [ <primitive> ]
 
   """
-  Return the Character at a 1-based index.
+  Answer the String of the Characters in a collection.
 
   ```test
-  'hello' at: 1 >>> $h
-  'hello' at: 5 >>> $o
+  String withAll: #($a $b) >>> 'ab'
   ```
   """
-  method: at: index <Integer> ^<Character> [
-      ^self primAt: index
-  ]
+  classMethod: withAll: aCollection ^<String> [ <primitive> ]
 
   """
-  Return true if the string has no characters.
+  Answer a String of size times the same Character.
 
   ```test
-  '' isEmpty >>> true
-  'a' isEmpty >>> false
+  String new: 3 withAll: $x >>> 'xxx'
   ```
   """
-  method: isEmpty ^<Boolean> [
-      ^self size = 0
+  classMethod: new: size <Integer> withAll: aCharacter ^<String> [
+      ^self withAll: (Array new: size withAll: aCharacter)
   ]
 
   """
-  Return true if the string has at least one character.
+  Answer the String of a carriage return.
 
   ```test
-  'hello' notEmpty >>> true
-  '' notEmpty >>> false
+  String cr size >>> 1
   ```
   """
-  method: notEmpty ^<Boolean> [
-      ^self isEmpty not
-  ]
+  classMethod: cr ^<String> [ ^self with: Character cr ]
 
   """
-  Return a new string that is the concatenation of the receiver and other.
-
-  ```test
-  'hello', ' world' >>> 'hello world'
-  '', 'abc' >>> 'abc'
-  'x', '' >>> 'x'
-  ```
-  """
-  method: , other <String> ^<String> [
-      ^self primConcat: other
-  ]
-
-  """
-  Return true if the receiver and other contain the same characters.
-
-  ```test
-  'abc' = 'abc' >>> true
-  'abc' = 'xyz' >>> false
-  ```
-  """
-  method: = other <Object> ^<Boolean> [
-      ^self primEquals: other
-  ]
-
-  """
-  Return true if the receiver sorts before other lexicographically.
-  """
-  method: < other <String> ^<Boolean> [
-      ^self primLessThan: other
-  ]
-
-  """
-  Return true if the receiver sorts after other lexicographically.
-  """
-  method: > other <String> ^<Boolean> [
-      ^other < self
-  ]
-
-  """
-  Return true if the receiver sorts before or equal to other.
-  """
-  method: <= other <String> ^<Boolean> [
-      ^(self > other) not
-  ]
-
-  """
-  Return true if the receiver sorts after or equal to other.
-  """
-  method: >= other <String> ^<Boolean> [
-      ^(self < other) not
-  ]
-
-  """
-  Return true if the string starts with the given prefix.
-
-  ```test
-  'hello' startsWith: 'hel' >>> true
-  'hello' startsWith: 'xyz' >>> false
-  '--key' startsWith: '--' >>> true
-  ```
-  """
-  method: startsWith: prefix <String> ^<Boolean> [
-      ^prefix size > self size
-          ifTrue: [false]
-          ifFalse: [(self copyFrom: 1 to: prefix size) = prefix]
-  ]
-
-  """
-  Return true if the string ends with the given suffix.
-
-  ```test
-  'hello' endsWith: 'llo' >>> true
-  'hello' endsWith: 'xyz' >>> false
-  ```
-  """
-  method: endsWith: suffix <String> ^<Boolean> [
-      ^suffix size > self size
-          ifTrue: [false]
-          ifFalse: [(self copyFrom: self size - suffix size + 1 to: self size) = suffix]
-  ]
-
-  """
-  Return true if the string contains the given character.
-
-  This uses element semantics, matching `String>>at:` which returns a
-  Character. To search for a multi-character substring, use
-  `includesSubstring:` instead.
-
-  ```test
-  'hello' includes: $l >>> true
-  'hello' includes: $z >>> false
-  'hello' includes: $h >>> true
-  ```
-  """
-  method: includes: char <Character> ^<Boolean> [
-      ^self primIncludes: char
-  ]
-
-  """
-  Return the 1-based index of the first occurrence of the character,
-  or 0 if not found.
-
-  This uses element semantics, matching `String>>at:` which returns a
-  Character. To find a multi-character substring, use `indexOfSubstring:`.
-
-  ```test
-  'hello' indexOf: $l >>> 3
-  'hello' indexOf: $z >>> 0
-  'hello' indexOf: $h >>> 1
-  ```
-  """
-  method: indexOf: char <Character> ^<Integer> [
-      ^self primIndexOf: char
-  ]
-
-  """
-  Return true if the string contains the given substring.
-
-  ```test
-  'hello' includesSubstring: 'ell' >>> true
-  'hello' includesSubstring: 'xyz' >>> false
-  'hello' includesSubstring: 'hello' >>> true
-  'hello' includesSubstring: '' >>> false
-  ```
-  """
-  method: includesSubstring: substring <String> ^<Boolean> [
-      ^self primIncludes: substring
-  ]
-
-  """
-  Return the 1-based index of the first occurrence of the substring,
-  or 0 if not found.
-
-  ```test
-  'hello' indexOfSubstring: 'l' >>> 3
-  'hello' indexOfSubstring: 'lo' >>> 4
-  'hello' indexOfSubstring: 'z' >>> 0
-  'hello world' indexOfSubstring: 'world' >>> 7
-  ```
-  """
-  method: indexOfSubstring: substring <String> ^<Integer> [
-      ^self primIndexOf: substring
-  ]
-
-  """
-  Return the string as a symbol (interned string).
-
-  ```test
-  'hello' asSymbol >>> #hello
-  ```
-  """
-  method: asSymbol ^<Symbol> [
-      ^self primAsSymbol
-  ]
-
-  """
-  Return a new string with all characters converted to uppercase.
-
-  ```test
-  'hello' asUppercase >>> 'HELLO'
-  'Hello World' asUppercase >>> 'HELLO WORLD'
-  ```
-  """
-  method: asUppercase ^<String> [
-      ^self primAsUppercase
-  ]
-
-  """
-  Return a new string with all characters converted to lowercase.
-
-  ```test
-  'HELLO' asLowercase >>> 'hello'
-  'Hello World' asLowercase >>> 'hello world'
-  ```
-  """
-  method: asLowercase ^<String> [
-      ^self primAsLowercase
-  ]
-
-  """
-  Return a substring from start to end (both inclusive, 1-based).
-
-  ```test
-  'hello' copyFrom: 2 to: 4 >>> 'ell'
-  'hello' copyFrom: 1 to: 5 >>> 'hello'
-  ```
-  """
-  method: copyFrom: start <Integer> to: end <Integer> ^<String> [
-      ^self primCopyFrom: start to: end
-  ]
-
-  """
-  Return a substring from start index to the end, 1-based.
-
-  ```test
-  'hello' copyFrom: 3 >>> 'llo'
-  'hello' copyFrom: 1 >>> 'hello'
-  ```
-  """
-  method: copyFrom: start <Integer> ^<String> [
-      ^self copyFrom: start to: self size
-  ]
-
-  """
-  Evaluate aBlock with each character (a Character) in order.
-
-  ```test
-  result := ''.
-  'abc' do: [:ch | result := result, ch asString, '-'].
-  result >>> 'a-b-c-'
-  ('abc' detect: [:c | c = $b]) >>> $b
-  ```
-  """
-  method: do: aBlock [
-      ^self primDo: aBlock
-  ]
-
-  """
-  Return a new string formed by applying block to each character. block should
-  answer a Character or String for each character.
-
-  ```test
-  ('abc' collect: [:c | c asUppercase]) >>> 'ABC'
-  ```
-  """
-  method: collect: block ^<String> [
-      | s <String> |
-      s := ''.
-      self do: [:c | s := s, (block value: c) asString].
-      ^s
-  ]
-
-  """
-  Return a new string containing only the characters for which block answers true.
-
-  ```test
-  ('hello' select: [:c | c = $l]) >>> 'll'
-  ```
-  """
-  method: select: block ^<String> [
-      | s <String> |
-      s := ''.
-      self do: [:c | (block value: c) ifTrue: [s := s, c asString]].
-      ^s
-  ]
-
-  """
-  Return a new string with the characters in reverse order.
-
-  ```test
-  'abc' reversed >>> 'cba'
-  '' reversed >>> ''
-  ```
-  """
-  method: reversed ^<String> [
-      | s <String> |
-      s := ''.
-      self do: [:c | s := c asString, s].
-      ^s
-  ]
-
-  """
-  Return true if every character is a digit (0-9). Empty strings answer
-  false.
-
-  ```test
-  '5' isDigit >>> true
-  '123' isDigit >>> true
-  '12a' isDigit >>> false
-  '' isDigit >>> false
-  ```
-  """
-  method: isDigit ^<Boolean> [
-      ^self primIsDigit
-  ]
-
-  """
-  Return true if every character is a letter (a-z, A-Z). Empty strings
-  answer false.
-
-  ```test
-  'a' isLetter >>> true
-  'abc' isLetter >>> true
-  'ab1' isLetter >>> false
-  ```
-  """
-  method: isLetter ^<Boolean> [
-      ^self primIsLetter
-  ]
-
-  """
-  Return true if the string is all letters or all digits.
-
-  ```test
-  'abc' isAlphanumeric >>> true
-  '123' isAlphanumeric >>> true
-  ' ' isAlphanumeric >>> false
-  ```
-  """
-  method: isAlphanumeric ^<Boolean> [
-      ^self isLetter or: [self isDigit]
-  ]
-
-  """
-  Return true if every character is whitespace. Empty strings answer
-  false.
-
-  ```test
-  ' ' isWhitespace >>> true
-  '  	' isWhitespace >>> true
-  ' a ' isWhitespace >>> false
-  ```
-  """
-  method: isWhitespace ^<Boolean> [
-      ^self primIsWhitespace
-  ]
-
-  """
-  Return a copy with leading and trailing whitespace removed
-  (Smalltalk-classic name; the trimBoth alias is gone).
-
-  ```test
-  '  hello  ' trimSeparators >>> 'hello'
-  'no spaces' trimSeparators >>> 'no spaces'
-  ```
-  """
-  method: trimSeparators ^<String> [
-      ^self primTrimBoth
-  ]
-
-  """Type test — returns true for String instances. Override of Object>>isString which returns false."""
-  method: isString ^<Boolean> [
-      ^true
-  ]
-
-  """
-  Return a new string with all occurrences of old replaced by new.
-
-  ```test
-  'hello world' replaceAll: 'o' with: '0' >>> 'hell0 w0rld'
-  'aaa' replaceAll: 'a' with: 'bb' >>> 'bbbbbb'
-  'hello' replaceAll: 'z' with: 'q' >>> 'hello'
-  'a-b-c' replaceAll: '-' with: '_' >>> 'a_b_c'
-  ```
-  """
-  method: replaceAll: old <String> with: new <String> ^<String> [
-      | result <String> remaining <String> idx <Integer> done <Boolean> |
-      result := ''.
-      remaining := self.
-      done := false.
-      [remaining isEmpty or: [done]] whileFalse: [
-          idx := remaining indexOfSubstring: old.
-          idx = 0
-              ifTrue: [
-                  result := result, remaining.
-                  done := true
-              ]
-              ifFalse: [
-                  result := result, (remaining copyFrom: 1 to: idx - 1), new.
-                  remaining := remaining copyFrom: idx + old size to: remaining size
-              ]
-      ].
-      ^result
-  ]
-
-  """
-  Return the receiver (strings are already strings).
-
-  ```test
-  'hello' asString >>> 'hello'
-  ```
-  """
-  method: asString ^<String> [
-      ^self
-  ]
-
-  """
-  Return the receiver unchanged: a string displays as its own characters,
-  without the surrounding quotes that printString adds.
-
-  ```test
-  'hello' displayString >>> 'hello'
-  ```
-  """
-  method: displayString ^<String> [
-      ^self
-  ]
-
-  """
-  Split the string by the given separator and return an Array of substrings.
-
-  ```test
-  'a,b,c' split: ',' >>> #('a' 'b' 'c' )
-  'hello' split: 'l' >>> #('he' '' 'o' )
-  'no-sep' split: ',' >>> #('no-sep' )
-  ```
-  """
-  method: split: separator <String> ^<Array> [
-      ^self primSplit: separator
-  ]
-
-  """
-  Return a quoted string representation suitable for display. Embedded
-  single quotes are doubled, so the result reads back as the same literal.
-
-  ```test
-  'hello' printString >>> '''hello'''
-  'it''s' printString >>> '''it''''s'''
-  ```
-  """
-  method: printString ^<String> [
-      ^'''', (self replaceAll: '''' with: ''''''), ''''
-  ]
-
-  """
-  Return a string containing a single newline character (LF).
-  Class method — call as `String lf`.
+  Answer the String of a line feed.
 
   ```test
   String lf size >>> 1
   ```
   """
-  classMethod: lf ^<String> [ ^self primLf ]
-
-  # --- Conversion primitives ---
+  classMethod: lf ^<String> [ ^self with: Character lf ]
 
   """
-  Convert the receiver, which must be decimal integer text, to an Integer.
-  Malformed text signals an Error; use `parseInteger` for untrusted input.
+  Answer the String of a tab.
+
+  ```test
+  String tab size >>> 1
+  ```
+  """
+  classMethod: tab ^<String> [ ^self with: Character tab ]
+
+  method: species ^<Class> [ ^String ]
+
+  # --- Accessing ---
+
+  """
+  Answer the number of characters.
+
+  ```test
+  'héllo' size >>> 5
+  ```
+  """
+  method: size ^<Integer> [ <primitive> ]
+
+  """
+  Answer the character at a position. Signal SubscriptOutOfBounds if there is
+  none.
+
+  ```test
+  'héllo' at: 2 >>> $é
+  ```
+  """
+  method: at: index <Integer> ^<Character> [ <primitive> ]
+
+  """
+  Answer the characters from one position to another.
+
+  ```test
+  'hello' copyFrom: 2 to: 4 >>> 'ell'
+  'hello' copyFrom: 3 to: 2 >>> ''
+  ```
+  """
+  method: copyFrom: start <Integer> to: stop <Integer> ^<String> [ <primitive> ]
+
+  # --- Testing ---
+
+  method: isString ^<Boolean> [ ^true ]
+
+  """
+  Answer whether there are characters and all are digits.
+
+  ```test
+  '042' isAllDigits >>> true
+  '' isAllDigits >>> false
+  ```
+  """
+  method: isAllDigits ^<Boolean> [ ^self notEmpty and: [self allSatisfy: [:each | each isDigit]] ]
+
+  """
+  Answer whether there are characters and all are letters.
+
+  ```test
+  'abc' isAllLetters >>> true
+  ```
+  """
+  method: isAllLetters ^<Boolean> [ ^self notEmpty and: [self allSatisfy: [:each | each isLetter]] ]
+
+  # --- Comparing ---
+
+  """
+  Answer whether other is a String of the same characters. A Symbol is not.
+
+  ```test
+  'abc' = 'abc' >>> true
+  'abc' = #abc >>> false
+  ```
+  """
+  method: = other <Object> ^<Boolean> [ <primitive> ]
+
+  """
+  Equal strings have equal hashes.
+
+  ```test
+  'abc' hash = 'abc' hash >>> true
+  ```
+  """
+  method: hash ^<Integer> [ <primitive> ]
+
+  """
+  Answer whether the receiver comes first in the order of code points.
+
+  ```test
+  'abc' < 'abd' >>> true
+  ```
+  """
+  method: < other <String> ^<Boolean> [ <primitive> ]
+
+  # --- Searching ---
+
+  """
+  Answer the position of the first occurrence of a character, or 0.
+
+  ```test
+  'hello' indexOf: $l >>> 3
+  'hello' indexOf: $z >>> 0
+  ```
+  """
+  method: indexOf: aCharacter ^<Integer> [ <primitive> ]
+
+  """
+  Answer the position of the first occurrence of a string, or 0.
+
+  ```test
+  'hello' indexOfSubstring: 'llo' >>> 3
+  ```
+  """
+  method: indexOfSubstring: aString <String> ^<Integer> [ <primitive> ]
+
+  """
+  Answer whether a string occurs in the receiver.
+
+  ```test
+  'hello' includesSubstring: 'ell' >>> true
+  ```
+  """
+  method: includesSubstring: aString <String> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver begins with a string.
+
+  ```test
+  'hello' startsWith: 'he' >>> true
+  ```
+  """
+  method: startsWith: aString <String> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver ends with a string.
+
+  ```test
+  'hello' endsWith: 'lo' >>> true
+  ```
+  """
+  method: endsWith: aString <String> ^<Boolean> [ <primitive> ]
+
+  # --- Copying ---
+
+  """
+  Answer the receiver followed by another string.
+
+  ```test
+  'ab', 'cd' >>> 'abcd'
+  ```
+  """
+  method: , aString <String> ^<String> [ <primitive> ]
+
+  """
+  Answer a copy with each occurrence of old replaced by new.
+
+  ```test
+  'banana' copyReplaceAll: 'an' with: 'AN' >>> 'bANANa'
+  ```
+  """
+  method: copyReplaceAll: old <String> with: new <String> ^<String> [ <primitive> ]
+
+  """
+  Answer a copy in the opposite order.
+
+  ```test
+  'héllo' reversed >>> 'olléh'
+  ```
+  """
+  method: reversed ^<String> [ <primitive> ]
+
+  """
+  Answer a copy in upper case.
+
+  ```test
+  'hello' asUppercase >>> 'HELLO'
+  ```
+  """
+  method: asUppercase ^<String> [ <primitive> ]
+
+  """
+  Answer a copy in lower case.
+
+  ```test
+  'HeLLo' asLowercase >>> 'hello'
+  ```
+  """
+  method: asLowercase ^<String> [ <primitive> ]
+
+  """
+  Answer a copy with its first letter in upper case.
+
+  ```test
+  'hello world' capitalized >>> 'Hello world'
+  ```
+  """
+  method: capitalized ^<String> [
+      self isEmpty ifTrue: [^self].
+      ^(self first: 1) asUppercase, self allButFirst
+  ]
+
+  """
+  Answer a copy without white space at either end.
+
+  ```test
+  '  hi ' trimSeparators >>> 'hi'
+  ```
+  """
+  method: trimSeparators ^<String> [ <primitive> ]
+
+  """
+  Answer the receiver filled on the left to the given width.
+
+  ```test
+  '7' padLeft: 3 with: $0 >>> '007'
+  ```
+  """
+  method: padLeft: width <Integer> with: aCharacter <Character> ^<String> [
+      ^(String new: (width - self size max: 0) withAll: aCharacter), self
+  ]
+
+  """
+  Answer the receiver filled on the right to the given width.
+
+  ```test
+  'ab' padRight: 4 with: $. >>> 'ab..'
+  ```
+  """
+  method: padRight: width <Integer> with: aCharacter <Character> ^<String> [
+      ^self, (String new: (width - self size max: 0) withAll: aCharacter)
+  ]
+
+  """
+  Answer the receiver with %1 replaced by the displayString of anObject.
+
+  ```test
+  '%1!' bindWith: 5 >>> '5!'
+  ```
+  """
+  method: bindWith: anObject ^<String> [ ^self bindWithArguments: {anObject} ]
+
+  """
+  Answer the receiver with %1 and %2 replaced by displayStrings.
+
+  ```test
+  '%2 and %1' bindWith: 1 with: 2 >>> '2 and 1'
+  ```
+  """
+  method: bindWith: a with: b ^<String> [ ^self bindWithArguments: {a. b} ]
+
+  """
+  Answer the receiver with %1, %2 and so on replaced by the displayStrings of
+  the elements of an Array. %% stands for a percent sign.
+
+  ```test
+  '%1%%' bindWithArguments: #(50) >>> '50%'
+  ```
+  """
+  method: bindWithArguments: anArray <Array> ^<String> [
+      ^String streamContents: [:out | | in |
+          in := self readStream.
+          [in atEnd] whileFalse: [
+              out nextPutAll: (in upTo: $%).
+              (in peek notNil and: [in peek isDigit])
+                  ifTrue: [out display: (anArray at: in next digitValue)]
+                  ifFalse: [in atEnd ifFalse: [out nextPut: in next]]]]
+  ]
+
+  # --- Splitting and joining ---
+
+  """
+  Answer the parts between occurrences of separator, which is a String or a
+  Character. Parts may be empty.
+
+  ```test
+  'a,b,,c' split: ',' >>> #('a' 'b' '' 'c')
+  ```
+  """
+  method: split: separator ^<Array> [ <primitive> ]
+
+  """
+  Answer the words: the parts between white space.
+
+  ```test
+  'to be  or' substrings >>> #('to' 'be' 'or')
+  ```
+  """
+  method: substrings ^<Array> [
+      ^self substrings: (String withAll: {Character space. Character tab. Character lf. Character cr})
+  ]
+
+  """
+  Answer the parts, none empty, between any of the characters in separators.
+
+  ```test
+  'a,b;,c' substrings: ',;' >>> #('a' 'b' 'c')
+  ```
+  """
+  method: substrings: separators <String> ^<Array> [ <primitive> ]
+
+  """
+  The same as substrings:.
+
+  ```test
+  'a,b,,c' subStrings: ',' >>> #('a' 'b' 'c')
+  ```
+  """
+  method: subStrings: separators <String> ^<Array> [ ^self substrings: separators ]
+
+  """
+  Answer the lines, without their line ends.
+
+  ```test
+  'one' lines >>> #('one')
+  ```
+  """
+  method: lines ^<Array> [ <primitive> ]
+
+  """
+  Answer the displayStrings of the elements of a collection, with the
+  receiver between them.
+
+  ```test
+  ', ' join: #('a' 'b') >>> 'a, b'
+  ```
+  """
+  method: join: aCollection ^<String> [ ^aCollection asOrderedCollection join: self ]
+
+  # --- Enumerating ---
+
+  """
+  Evaluate block for each character, in order.
+
+  ```test
+  | n | n := 0. 'abc' do: [:c | n := n + 1]. n >>> 3
+  ```
+  """
+  method: do: block [ <primitive> ]
+
+  # --- Converting ---
+
+  """
+  Answer the Symbol with the same characters.
+
+  ```test
+  'abc' asSymbol >>> #abc
+  ```
+  """
+  method: asSymbol ^<Symbol> [ <primitive> ]
+
+  """
+  Answer the receiver, or the characters of a Symbol.
+
+  ```test
+  #abc asString >>> 'abc'
+  ```
+  """
+  method: asString ^<String> [ <primitive> ]
+
+  method: displayString ^<String> [ ^self asString ]
+
+  """
+  Answer an Array of the characters.
+
+  ```test
+  'ab' asArray >>> #($a $b)
+  ```
+  """
+  method: asArray ^<Array> [ <primitive> ]
+
+  """
+  Answer the bytes of the receiver in UTF-8.
+
+  ```test
+  'é' asByteArray >>> #[195 169]
+  ```
+  """
+  method: asByteArray ^<ByteArray> [ <primitive> ]
+
+  """
+  Answer the Integer or Float that the receiver spells. Signal an Error if it
+  spells none.
+
+  ```test
+  '3.5' asNumber >>> 3.5
+  '42' asNumber >>> 42
+  ```
+  """
+  method: asNumber ^<Number> [ <primitive> ]
+
+  """
+  Answer the Integer that the receiver spells. Signal an Error if it spells none.
 
   ```test
   '42' asInteger >>> 42
-  (['oops' asInteger] on: Error do: [:e | #signalled]) >>> #signalled
-  ```
-
-  ```example
-  '42' asInteger + 1
+  ['x' asInteger] on: Error do: [:e | #no] >>> #no
   ```
   """
   method: asInteger ^<Integer> [ <primitive> ]
 
   """
-  Parse the receiver as a decimal integer, answering `Success` wrapping the
-  Integer or `Failure` describing why the text is not one.
-
-  ```test
-  '-7' parseInteger value >>> -7
-  'oops' parseInteger isFailure >>> true
-  ```
-
-  ```example
-  (userInput parseInteger) ifFailure: [:reason | reason println]
-  ```
-  """
-  method: parseInteger ^<Result> [ <primitive> ]
-
-  """
-  Convert the receiver, which must be numeric text, to a Float. Malformed
-  text signals an Error; use `parseFloat` for untrusted input.
+  Answer the Float that the receiver spells. Signal an Error if it spells none.
 
   ```test
   '3.5' asFloat >>> 3.5
-  ```
-
-  ```example
-  '3.5' asFloat * 2
   ```
   """
   method: asFloat ^<Float> [ <primitive> ]
 
   """
-  Parse the receiver as a float, answering `Success` wrapping the Float or
-  `Failure` describing why the text is not one.
+  Answer a Result with the Integer or Float that the receiver spells.
 
   ```test
-  '2.5' parseFloat value >>> 2.5
-  'x' parseFloat isFailure >>> true
+  ('x' parseNumber) isFailure >>> true
   ```
+  """
+  method: parseNumber ^<Result> [ <primitive> ]
 
-  ```example
-  '2.5' parseFloat value
+  """
+  Answer a Result with the Integer that the receiver spells.
+
+  ```test
+  '42' parseInteger value >>> 42
+  'x' parseInteger isFailure >>> true
+  ```
+  """
+  method: parseInteger ^<Result> [ <primitive> ]
+
+  """
+  Answer a Result with the Float that the receiver spells.
+
+  ```test
+  '3.5' parseFloat value >>> 3.5
   ```
   """
   method: parseFloat ^<Result> [ <primitive> ]
 
-  # --- Output primitives ---
-
-  """Print the receiver to stdout."""
-  method: print [ <primitive> ]
-
-  """Print the receiver to stdout followed by a newline."""
-  method: println [ <primitive> ]
+  # --- Printing ---
 
   """
-  Return an FNV-1a hash of the string content. Equal strings hash equally,
-  honoring the hash/= contract; use `identityHash` for identity.
+  Answer the receiver as a literal: in quotes, with quotes inside doubled.
 
   ```test
-  ('hel', 'lo') hash = 'hello' hash >>> true
-  ```
-
-  ```example
-  'hello' hash
+  'it''s' printString size >>> 7
   ```
   """
-  method: hash ^<Integer> [ <primitive> ]
+  method: printString ^<String> [ <primitive> ]
+
+  method: printOn: aStream [ aStream nextPutAll: self printString ]
+
+  """Write the characters to standard output."""
+  method: print ^<Self> [ <primitive> ]
+
+  """Write the characters and a line break to standard output."""
+  method: println ^<Self> [ <primitive> ]

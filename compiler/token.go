@@ -24,7 +24,7 @@ const (
 	TokenIdentifier // foo, Bar
 
 	// Keywords and selectors
-	TokenKeyword       // foo:, at:put:
+	TokenKeyword        // foo:, at:put:
 	TokenBinarySelector // +, -, *, /, <, >, =, @, etc.
 
 	// Delimiters
@@ -37,6 +37,7 @@ const (
 	TokenHash         // #
 	TokenHashLParen   // #(
 	TokenHashLBrace   // #{
+	TokenHashLBracket // #[
 	TokenCaret        // ^
 	TokenPeriod       // .
 	TokenSemicolon    // ;
@@ -54,38 +55,39 @@ const (
 )
 
 var tokenNames = map[TokenType]string{
-	TokenEOF:           "EOF",
-	TokenError:         "ERROR",
-	TokenInteger:       "INTEGER",
-	TokenFloat:         "FLOAT",
-	TokenString:        "STRING",
-	TokenDocstring:     "DOCSTRING",
-	TokenSymbol:        "SYMBOL",
-	TokenCharacter:     "CHARACTER",
-	TokenIdentifier:    "IDENTIFIER",
-	TokenKeyword:       "KEYWORD",
+	TokenEOF:            "EOF",
+	TokenError:          "ERROR",
+	TokenInteger:        "INTEGER",
+	TokenFloat:          "FLOAT",
+	TokenString:         "STRING",
+	TokenDocstring:      "DOCSTRING",
+	TokenSymbol:         "SYMBOL",
+	TokenCharacter:      "CHARACTER",
+	TokenIdentifier:     "IDENTIFIER",
+	TokenKeyword:        "KEYWORD",
 	TokenBinarySelector: "BINARY",
-	TokenLParen:        "(",
-	TokenRParen:        ")",
-	TokenLBracket:      "[",
-	TokenRBracket:      "]",
-	TokenLBrace:        "{",
-	TokenRBrace:        "}",
-	TokenHash:          "#",
-	TokenHashLParen:    "#(",
-	TokenHashLBrace:    "#{",
-	TokenCaret:         "^",
-	TokenPeriod:        ".",
-	TokenSemicolon:     ";",
-	TokenAssign:        ":=",
-	TokenColon:         ":",
-	TokenBar:           "|",
-	TokenSelf:          "self",
-	TokenSuper:         "super",
-	TokenNil:           "nil",
-	TokenTrue:          "true",
-	TokenFalse:         "false",
-	TokenThisContext:   "thisContext",
+	TokenLParen:         "(",
+	TokenRParen:         ")",
+	TokenLBracket:       "[",
+	TokenRBracket:       "]",
+	TokenLBrace:         "{",
+	TokenRBrace:         "}",
+	TokenHash:           "#",
+	TokenHashLParen:     "#(",
+	TokenHashLBrace:     "#{",
+	TokenHashLBracket:   "#[",
+	TokenCaret:          "^",
+	TokenPeriod:         ".",
+	TokenSemicolon:      ";",
+	TokenAssign:         ":=",
+	TokenColon:          ":",
+	TokenBar:            "|",
+	TokenSelf:           "self",
+	TokenSuper:          "super",
+	TokenNil:            "nil",
+	TokenTrue:           "true",
+	TokenFalse:          "false",
+	TokenThisContext:    "thisContext",
 }
 
 func (t TokenType) String() string {

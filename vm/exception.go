@@ -1,40 +1,73 @@
 package vm
 
 import (
+	"cmp"
 	"fmt"
+	"os"
+	"strings"
 )
 
 // ---------------------------------------------------------------------------
 // Exception Handling Infrastructure
 // ---------------------------------------------------------------------------
 
-// ExceptionHandler represents an installed exception handler (from on:do:).
-// The handler stack is maintained per-execution context.
+// ExceptionHandler is an active on:do:. Handlers form a linked list, innermost
+// first; Interpreter.exceptionHandlers is its head.
 type ExceptionHandler struct {
-	ExceptionClass *Class            // The exception class this handler catches
-	HandlerBlock   Value             // The block to evaluate [:ex | ...]
-	FrameIndex     int               // Frame where handler was installed
-	HomeFrame      int               // For non-local return from handler
-	HomeSelf       Value             // Self context for handler block
-	Captures       []Value           // Captures for handler block
-	Prev           *ExceptionHandler // Link to previous handler (stack)
+	Selector   Value             // a class, an ExceptionSet, or any object that answers handles:
+	Block      Value             // the handler block, [:ex | ...]
+	FrameIndex int               // frame that sent on:do:
+	Prev       *ExceptionHandler // next handler out
 }
 
-// ExceptionObject represents a signaled exception instance.
+// ExceptionObject is an instance of Exception or a subclass.
 type ExceptionObject struct {
-	ExceptionClass *Class // The exception class
-	MessageText    Value  // Optional message/description
-	Tag            Value  // Optional tag for identification
-	Signaler       Value  // The object that signaled the exception
-	Resumable      bool   // Whether the exception can be resumed
-	Handled        bool   // Whether the exception has been handled
+	heapHeader
 
-	// CapturedFrames is the call stack at the moment of signaling.
-	// Captured lazily by signalException/signalExceptionObject (only on first
-	// signal — subsequent re-signals via pass do not overwrite). Source line/
-	// column are resolved on demand via the Method/Block reference + IP, so
-	// the snapshot itself is cheap and tolerant of later recompilation.
+	ExceptionClass *Class
+	MessageText    Value   // Nil until set; Exception>>messageText then answers the description
+	Tag            Value   // optional tag for identification
+	Receiver       Value   // MessageNotUnderstood: the object that got the message
+	Message        Value   // MessageNotUnderstood: the Message it did not understand
+	Fields         *Object // instance variables declared by subclasses; nil if none
+
+	// handler is the on:do: whose handler block is running for this exception,
+	// nil when none is.
+	handler *ExceptionHandler
+	// signalFrame is the frame that signalled, valid while handler is set.
+	signalFrame int
+
+	// CapturedFrames is the call stack where the exception was first signalled.
+	// Source positions are resolved on demand, so the snapshot is cheap.
 	CapturedFrames []TraceFrame
+}
+
+// newException makes an exception of class cls. messageText may be Nil.
+func (vm *VM) newException(cls *Class, messageText Value) (Value, *ExceptionObject) {
+	ex := &ExceptionObject{ExceptionClass: cls, MessageText: messageText, Tag: Nil, Receiver: Nil, Message: Nil}
+	if cls.NumSlots > 0 {
+		ex.Fields = cls.NewInstance()
+	}
+	return vm.registry.RegisterExceptionValue(ex), ex
+}
+
+// instanceVars answers the object holding v's instance variables, or nil if v
+// is of a kind that has none.
+func instanceVars(v Value) *Object {
+	if v.ptr == nil {
+		return nil
+	}
+	switch v.hi {
+	case kindObject:
+		return (*Object)(v.ptr)
+	case kindException:
+		return (*ExceptionObject)(v.ptr).Fields
+	case kindList:
+		return (*ListObject)(v.ptr).fields
+	case kindDictionary:
+		return (*DictionaryObject)(v.ptr).fields
+	}
+	return nil
 }
 
 // TraceFrame is one entry in a captured stack trace. Designed to be cheap to
@@ -59,13 +92,59 @@ func (v Value) IsException() bool {
 }
 
 // ---------------------------------------------------------------------------
-// Exception signaling (uses Go panic/recover like NonLocalReturn)
+// Signalling
+//
+// An exception's handler runs on top of the stack that signalled it. Nothing
+// is unwound until the handler decides what to do:
+//
+//   - resume: answers a value from the signal, and execution goes on there;
+//   - return:, or simply finishing the handler block, unwinds to the on:do:
+//     and answers a value from it, running ensure: blocks on the way;
+//   - retry and retryUsing: unwind the same way and evaluate again;
+//   - pass and outer look for the next handler out.
+//
+// The unwinding cases use a Go panic, so Go code between the signal and the
+// on:do: is left properly.
 // ---------------------------------------------------------------------------
 
-// SignaledException is panicked when an exception is signaled.
+// SignaledException is the panic value for an exception that no handler took.
+// It unwinds the whole process.
 type SignaledException struct {
-	Exception Value // The exception value
+	Exception Value
 	Object    *ExceptionObject
+}
+
+// Error describes the exception, so that a stray one is readable in a Go trace.
+func (s SignaledException) Error() string {
+	msg := s.Object.ExceptionClass.Name
+	if IsStringValue(s.Object.MessageText) {
+		msg += ": " + (*StringObject)(s.Object.MessageText.ptr).Content
+	}
+	return msg
+}
+
+// handlerExit unwinds to the on:do: that installed handler.
+type handlerExit struct {
+	handler *ExceptionHandler
+	value   Value // value of the on:do:
+
+	retry       bool
+	replacement Value // block for retryUsing:, or Nil
+
+	nonLocal bool // the handler block did ^value, to frame target
+	target   int
+
+	goPanic *ExceptionObject // a Go run-time panic, turned into an Error
+	goValue Value
+}
+
+// signalExit ends a handler block by going back to where its exception was
+// signalled: to answer value there, or to signal another exception instead.
+type signalExit struct {
+	ex      *ExceptionObject
+	handler *ExceptionHandler
+	value   Value
+	instead Value // exception to signal there, or Nil
 }
 
 // DescribePanic renders a value recovered from a panic into a human-readable
@@ -86,73 +165,6 @@ func (vm *VM) DescribePanic(r any) string {
 		return "unhandled exception"
 	}
 	return fmt.Sprintf("%v", r)
-}
-
-// PassException is panicked when a handler calls "pass" to forward the
-// exception to the next outer handler.
-type PassException struct {
-	Exception Value
-	Object    *ExceptionObject
-}
-
-// RetryException is panicked when a handler calls "retry" to re-execute
-// the protected block from the beginning.
-type RetryException struct{}
-
-// ResumeException is panicked when a handler calls "resume:" to resume
-// execution after the signal point with a specific value.
-type ResumeException struct {
-	Value Value
-}
-
-// ---------------------------------------------------------------------------
-// Interpreter exception handler stack
-// ---------------------------------------------------------------------------
-
-// PushExceptionHandler adds a handler to the interpreter's exception stack.
-func (i *Interpreter) PushExceptionHandler(handler *ExceptionHandler) {
-	handler.Prev = i.exceptionHandlers
-	i.exceptionHandlers = handler
-}
-
-// PopExceptionHandler removes the top handler from the stack.
-func (i *Interpreter) PopExceptionHandler() *ExceptionHandler {
-	if i.exceptionHandlers == nil {
-		return nil
-	}
-	handler := i.exceptionHandlers
-	i.exceptionHandlers = handler.Prev
-	return handler
-}
-
-// FindHandler searches for a handler that can handle the given exception.
-// Returns nil if no handler is found.
-func (i *Interpreter) FindHandler(exceptionClass *Class) *ExceptionHandler {
-	for h := i.exceptionHandlers; h != nil; h = h.Prev {
-		// Check if this handler's class handles the exception
-		// (exception class must be the handler class or a subclass of it)
-		if i.isKindOf(exceptionClass, h.ExceptionClass) {
-			return h
-		}
-	}
-	return nil
-}
-
-// isKindOf checks if class is the same as or a subclass of targetClass.
-func (i *Interpreter) isKindOf(class, targetClass *Class) bool {
-	for c := class; c != nil; c = c.Superclass {
-		if c == targetClass {
-			return true
-		}
-	}
-	return false
-}
-
-// UnwindHandlersToFrame removes handlers installed after the given frame.
-func (i *Interpreter) UnwindHandlersToFrame(frameIndex int) {
-	for i.exceptionHandlers != nil && i.exceptionHandlers.FrameIndex > frameIndex {
-		i.exceptionHandlers = i.exceptionHandlers.Prev
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -189,6 +201,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	// nil, so sandboxed code fails at the access site rather than as a
 	// mysterious nil-DNU far from the cause.
 	vm.RestrictedGlobalClass = vm.createClass("RestrictedGlobal", vm.ErrorClass)
+	vm.RemoteErrorClass = vm.createClass("RemoteError", vm.ErrorClass)
 
 	// NotFound - removing (or demanding) an element that is not present,
 	// e.g. Set>>remove: of an absent element. A programmer error per the
@@ -200,6 +213,21 @@ func (vm *VM) bootstrapExceptionClasses() {
 	// Dictionary>>removeKey:. Subclass of NotFound so `on: NotFound` catches
 	// both.
 	vm.KeyNotFoundClass = vm.createClass("KeyNotFound", vm.NotFoundClass)
+
+	// WrongArgumentCount - a block was evaluated with too many or too few arguments
+	vm.WrongArgumentCountClass = vm.createClass("WrongArgumentCount", vm.ErrorClass)
+
+	// UndefinedVariable - code used a name that nothing defines
+	vm.UndefinedVariableClass = vm.createClass("UndefinedVariable", vm.ErrorClass)
+
+	// BlockCannotReturn - ^ in a block whose method has already returned
+	vm.BlockCannotReturnClass = vm.createClass("BlockCannotReturn", vm.ErrorClass)
+
+	// IllegalResumeAttempt - resume: sent to an exception that cannot resume
+	vm.IllegalResumeAttemptClass = vm.createClass("IllegalResumeAttempt", vm.ErrorClass)
+
+	// SubclassResponsibility - an abstract method was not overridden
+	vm.SubclassResponsibilityClass = vm.createClass("SubclassResponsibility", vm.ErrorClass)
 
 	// Warning is for non-fatal conditions
 	vm.WarningClass = vm.createClass("Warning", vm.ExceptionClass)
@@ -220,8 +248,14 @@ func (vm *VM) bootstrapExceptionClasses() {
 	vm.globals["TypeError"] = vm.classValue(vm.TypeErrorClass)
 	vm.globals["StackOverflow"] = vm.classValue(vm.StackOverflowClass)
 	vm.globals["RestrictedGlobal"] = vm.classValue(vm.RestrictedGlobalClass)
+	vm.globals["RemoteError"] = vm.classValue(vm.RemoteErrorClass)
 	vm.globals["NotFound"] = vm.classValue(vm.NotFoundClass)
 	vm.globals["KeyNotFound"] = vm.classValue(vm.KeyNotFoundClass)
+	vm.globals["WrongArgumentCount"] = vm.classValue(vm.WrongArgumentCountClass)
+	vm.globals["UndefinedVariable"] = vm.classValue(vm.UndefinedVariableClass)
+	vm.globals["BlockCannotReturn"] = vm.classValue(vm.BlockCannotReturnClass)
+	vm.globals["IllegalResumeAttempt"] = vm.classValue(vm.IllegalResumeAttemptClass)
+	vm.globals["SubclassResponsibility"] = vm.classValue(vm.SubclassResponsibilityClass)
 	vm.globals["Warning"] = vm.classValue(vm.WarningClass)
 	vm.globals["Halt"] = vm.classValue(vm.HaltClass)
 	vm.globals["Notification"] = vm.classValue(vm.NotificationClass)
@@ -234,160 +268,145 @@ func (vm *VM) bootstrapExceptionClasses() {
 func (vm *VM) registerExceptionPrimitives() {
 	ex := vm.ExceptionClass
 
-	// Exception class>>signal - create and signal a new exception
+	exceptionOf := func(v *VM, recv Value) *ExceptionObject {
+		return v.registry.GetExceptionFromValue(recv)
+	}
+
+	// Class side
 	ex.AddClassMethod0(vm.Selectors, "signal", func(v *VM, recv Value) Value {
-		// Get the class from the receiver (class-side)
-		exClass := v.classFromValue(recv)
-		if exClass == nil {
-			exClass = v.ExceptionClass
-		}
-		return v.signalException(exClass, Nil)
+		return v.Send(v.Send(recv, "new", nil), "signal", nil)
 	})
-
-	// Exception class>>signal: messageText - create and signal with message
 	ex.AddClassMethod1(vm.Selectors, "signal:", func(v *VM, recv Value, msg Value) Value {
-		exClass := v.classFromValue(recv)
-		if exClass == nil {
-			exClass = v.ExceptionClass
-		}
-		return v.signalException(exClass, msg)
+		return v.Send(v.Send(recv, "new", nil), "signal:", []Value{msg})
 	})
 
-	// Exception>>signal - signal this exception instance
+	// Signalling
 	ex.AddMethod0(vm.Selectors, "signal", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil {
-			// Not a registered exception, create one
-			return v.signalException(v.ExceptionClass, Nil)
-		}
+		return v.signalExceptionObject(recv, exceptionOf(v, recv))
+	})
+	ex.AddMethod1(vm.Selectors, "signal:", func(v *VM, recv Value, msg Value) Value {
+		exObj := exceptionOf(v, recv)
+		exObj.MessageText = msg
 		return v.signalExceptionObject(recv, exObj)
 	})
+	// defaultAction - what happens when nothing handles the exception. Its
+	// value is the value of the signal. Notification and Warning override it.
+	ex.AddMethod0(vm.Selectors, "defaultAction", func(v *VM, recv Value) Value {
+		panic(SignaledException{Exception: recv, Object: exceptionOf(v, recv)})
+	})
+	vm.NotificationClass.AddMethod0(vm.Selectors, "defaultAction", func(v *VM, recv Value) Value {
+		return Nil
+	})
+	vm.WarningClass.AddMethod0(vm.Selectors, "defaultAction", func(v *VM, recv Value) Value {
+		fmt.Fprintln(os.Stderr, v.exceptionSummary(recv, exceptionOf(v, recv)))
+		return Nil
+	})
+	ex.AddMethod0(vm.Selectors, "isResumable", func(v *VM, recv Value) Value {
+		cls := exceptionOf(v, recv).ExceptionClass
+		return FromBool(!cls.IsSubclassOf(v.ErrorClass) || cls.IsSubclassOf(v.MessageNotUnderstoodClass))
+	})
 
-	// Exception>>messageText - return the exception message
+	// State
 	ex.AddMethod0(vm.Selectors, "messageText", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil {
-			return Nil
+		if text := exceptionOf(v, recv).MessageText; text != Nil {
+			return text
 		}
-		return exObj.MessageText
+		return v.Send(recv, "description", nil)
 	})
-
-	// Exception>>messageText: - set the exception message
 	ex.AddMethod1(vm.Selectors, "messageText:", func(v *VM, recv Value, msg Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj != nil {
-			exObj.MessageText = msg
-		}
+		exceptionOf(v, recv).MessageText = msg
 		return recv
 	})
-
-	// Exception>>tag - return the exception tag
 	ex.AddMethod0(vm.Selectors, "tag", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil {
-			return Nil
-		}
-		return exObj.Tag
+		return exceptionOf(v, recv).Tag
 	})
-
-	// Exception>>tag: - set the exception tag
 	ex.AddMethod1(vm.Selectors, "tag:", func(v *VM, recv Value, tag Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj != nil {
-			exObj.Tag = tag
-		}
+		exceptionOf(v, recv).Tag = tag
 		return recv
 	})
-
-	// Exception>>resume - resume execution after the signal point
-	ex.AddMethod0(vm.Selectors, "resume", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil || !exObj.Resumable {
+	ex.AddMethod0(vm.Selectors, "description", func(v *VM, recv Value) Value {
+		return v.registry.NewStringValue(v.exceptionSummary(recv, exceptionOf(v, recv)))
+	})
+	ex.AddMethod0(vm.Selectors, "signalerContext", func(v *VM, recv Value) Value {
+		exObj := exceptionOf(v, recv)
+		if exObj.handler == nil {
 			return Nil
 		}
-		// Mark as handled and return nil to resume
-		exObj.Handled = true
-		return Nil
-	})
-
-	// Exception>>resume: value - resume with a specific value
-	ex.AddMethod1(vm.Selectors, "resume:", func(v *VM, recv Value, val Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil || !exObj.Resumable {
+		ctx := v.currentInterpreter().createContextForFrame(exObj.signalFrame)
+		if ctx == nil {
 			return Nil
 		}
-		// Panic with ResumeException; the enclosing evaluateHandlerBlock
-		// defer will catch it and use the value as the on:do: result.
-		panic(ResumeException{Value: val})
+		return v.registry.RegisterContextValue(ctx)
 	})
-
-	// Exception>>pass - pass the exception to the next handler
-	ex.AddMethod0(vm.Selectors, "pass", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil {
+	ex.AddMethod0(vm.Selectors, "selector", func(v *VM, recv Value) Value {
+		exObj := exceptionOf(v, recv)
+		if exObj.Message != Nil {
+			return v.Send(exObj.Message, "selector", nil)
+		}
+		if len(exObj.CapturedFrames) == 0 {
 			return Nil
 		}
-		// Panic with PassException; the enclosing evaluateBlockWithHandler
-		// defer will catch this, pop its handler, and re-panic with a
-		// SignaledException so the next outer handler can catch it.
-		panic(PassException{Exception: recv, Object: exObj})
+		return v.Symbols.SymbolValue(exObj.CapturedFrames[0].Selector)
+	})
+	mnu := vm.MessageNotUnderstoodClass
+	mnu.AddMethod0(vm.Selectors, "receiver", func(v *VM, recv Value) Value {
+		return exceptionOf(v, recv).Receiver
+	})
+	mnu.AddMethod0(vm.Selectors, "message", func(v *VM, recv Value) Value {
+		return exceptionOf(v, recv).Message
 	})
 
-	// Exception>>retry - retry the protected block
-	ex.AddMethod0(vm.Selectors, "retry", func(_ *VM, recv Value) Value {
-		// Panic with RetryException; the enclosing evaluateBlockWithHandler
-		// defer will catch this and re-execute the protected block.
-		panic(RetryException{})
-	})
-
-	// Exception>>return - return nil from the protected block
-	ex.AddMethod0(vm.Selectors, "return", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj != nil {
-			exObj.Handled = true
+	// Leaving a handler block. Outside one there is nothing to leave:
+	// return: just answers its argument and the others are errors.
+	handling := func(v *VM, recv Value, selector string) *ExceptionObject {
+		exObj := exceptionOf(v, recv)
+		if exObj.handler == nil {
+			v.SignalPrimitiveError(selector, "the exception is not being handled")
 		}
-		return Nil
-	})
-
-	// Exception>>return: value - return a specific value from the protected block
-	ex.AddMethod1(vm.Selectors, "return:", func(v *VM, recv Value, val Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj != nil {
-			exObj.Handled = true
+		return exObj
+	}
+	returnFn := func(v *VM, recv Value, val Value) Value {
+		if exObj := exceptionOf(v, recv); exObj.handler != nil {
+			panic(&handlerExit{handler: exObj.handler, value: val, replacement: Nil})
 		}
 		return val
+	}
+	ex.AddMethod0(vm.Selectors, "return", func(v *VM, recv Value) Value { return returnFn(v, recv, Nil) })
+	ex.AddMethod1(vm.Selectors, "return:", returnFn)
+	ex.AddMethod0(vm.Selectors, "retry", func(v *VM, recv Value) Value {
+		panic(&handlerExit{handler: handling(v, recv, "retry").handler, retry: true, replacement: Nil})
 	})
-
-	// Exception>>isResumable
-	ex.AddMethod0(vm.Selectors, "isResumable", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil {
-			return False
-		}
-		return FromBool(exObj.Resumable)
+	ex.AddMethod1(vm.Selectors, "retryUsing:", func(v *VM, recv Value, block Value) Value {
+		panic(&handlerExit{handler: handling(v, recv, "retryUsing:").handler, retry: true, replacement: block})
 	})
-
-	// Exception>>description - return a description string
-	ex.AddMethod0(vm.Selectors, "description", func(v *VM, recv Value) Value {
-		exObj := v.registry.GetExceptionFromValue(recv)
-		if exObj == nil {
-			return v.registry.NewStringValue("an Exception")
+	resumeFn := func(v *VM, recv Value, val Value) Value {
+		exObj := exceptionOf(v, recv)
+		if exObj.handler == nil || v.Send(recv, "isResumable", nil) != True {
+			return v.signalException(v.IllegalResumeAttemptClass, v.registry.NewStringValue(
+				exObj.ExceptionClass.Name+" cannot be resumed"))
 		}
-		className := "Exception"
-		if exObj.ExceptionClass != nil {
-			className = exObj.ExceptionClass.Name
-		}
-		if exObj.MessageText != Nil && IsStringValue(exObj.MessageText) {
-			msg := v.registry.GetStringContent(exObj.MessageText)
-			return v.registry.NewStringValue(fmt.Sprintf("%s: %s", className, msg))
-		}
-		return v.registry.NewStringValue(fmt.Sprintf("a %s", className))
+		panic(&signalExit{ex: exObj, handler: exObj.handler, value: val, instead: Nil})
+	}
+	ex.AddMethod0(vm.Selectors, "resume", func(v *VM, recv Value) Value { return resumeFn(v, recv, Nil) })
+	ex.AddMethod1(vm.Selectors, "resume:", resumeFn)
+	// outer - let the next handler out have a go; answers what it resumes with.
+	outerFn := func(v *VM, recv Value, selector string) Value {
+		exObj := handling(v, recv, selector)
+		return v.findAndRunHandler(v.currentInterpreter(), recv, exObj, exObj.handler.Prev)
+	}
+	ex.AddMethod0(vm.Selectors, "outer", func(v *VM, recv Value) Value { return outerFn(v, recv, "outer") })
+	// pass - like outer, but this handler gets no further say.
+	ex.AddMethod0(vm.Selectors, "pass", func(v *VM, recv Value) Value {
+		val := outerFn(v, recv, "pass")
+		exObj := exceptionOf(v, recv)
+		panic(&signalExit{ex: exObj, handler: exObj.handler, value: val, instead: Nil})
 	})
-
-	// Exception>>printString
-	ex.AddMethod0(vm.Selectors, "printString", func(v *VM, recv Value) Value {
-		// Delegate to description
-		return v.Send(recv, "description", nil)
+	ex.AddMethod1(vm.Selectors, "resignalAs:", func(v *VM, recv Value, other Value) Value {
+		exObj := handling(v, recv, "resignalAs:")
+		if !other.IsException() {
+			return v.SignalTypeError("resignalAs:", 1, "Exception", other)
+		}
+		panic(&signalExit{ex: exObj, handler: exObj.handler, instead: other})
 	})
 
 	// Exception>>stackTrace - return the captured stack trace as a string.
@@ -425,16 +444,8 @@ func (vm *VM) registerExceptionBlockPrimitives() {
 	b := vm.BlockClass
 
 	// Block>>on:do: - evaluate block with exception handler
-	onDoFn := func(v *VM, recv Value, exceptionClassVal Value, handlerBlock Value) Value {
-
-		// Get the exception class
-		exceptionClass := v.classFromValue(exceptionClassVal)
-		if exceptionClass == nil {
-			exceptionClass = v.ExceptionClass
-		}
-
-		// Evaluate the protected block with the handler installed
-		return v.evaluateBlockWithHandler(recv, exceptionClass, handlerBlock)
+	onDoFn := func(v *VM, recv Value, selector Value, handlerBlock Value) Value {
+		return v.evaluateBlockWithHandler(recv, selector, handlerBlock)
 	}
 	b.AddMethod2(vm.Selectors, "on:do:", onDoFn)
 	b.AddMethod2(vm.Selectors, "primOn:do:", onDoFn)
@@ -462,58 +473,124 @@ func (vm *VM) registerExceptionBlockPrimitives() {
 // VM helper methods for exception handling
 // ---------------------------------------------------------------------------
 
-// signalException creates and signals a new exception.
+// signalException creates and signals an exception. It returns only if a
+// handler resumes it or its default action answers a value; errors other than
+// MessageNotUnderstood never return.
 func (vm *VM) signalException(exClass *Class, messageText Value) Value {
-	ex := &ExceptionObject{
-		ExceptionClass: exClass,
-		MessageText:    messageText,
-		Resumable:      true, // Most exceptions are resumable by default
-	}
-	exVal := vm.registry.RegisterExceptionValue(ex)
-	return vm.signalExceptionObject(exVal, ex)
+	return vm.signalExceptionObject(vm.newException(exClass, messageText))
 }
 
-// signalExceptionObject signals an existing exception.
-// It always panics with SignaledException; the nearest enclosing
-// evaluateBlockWithHandler defer/recover will catch it.
-//
-// On first signal, snapshots the call stack into ex.CapturedFrames so that
-// later trace formatting reflects where the exception was raised rather than
-// where it was handled. Re-signals (e.g. via pass) preserve the original
-// trace.
+// signalExceptionObject signals an existing exception; see signalException.
 func (vm *VM) signalExceptionObject(exVal Value, ex *ExceptionObject) Value {
-	if ex != nil && ex.CapturedFrames == nil {
-		if interp := vm.currentInterpreter(); interp != nil {
-			ex.CapturedFrames = interp.CaptureTrace(MaxCapturedTraceDepth)
+	interp := vm.currentInterpreter()
+	if ex.CapturedFrames == nil {
+		ex.CapturedFrames = interp.CaptureTrace(MaxCapturedTraceDepth)
+	}
+	ex.signalFrame = interp.fp
+	return vm.findAndRunHandler(interp, exVal, ex, interp.exceptionHandlers)
+}
+
+// findAndRunHandler runs the first handler from h outwards that takes ex, or
+// the exception's default action if there is none.
+func (vm *VM) findAndRunHandler(interp *Interpreter, exVal Value, ex *ExceptionObject, h *ExceptionHandler) Value {
+	for ; h != nil; h = h.Prev {
+		if vm.handles(h, exVal, ex) {
+			return vm.runHandler(interp, h, exVal, ex)
 		}
 	}
-	panic(SignaledException{Exception: exVal, Object: ex})
+	return vm.Send(exVal, "defaultAction", nil)
 }
+
+// handles reports whether h takes ex.
+func (vm *VM) handles(h *ExceptionHandler, exVal Value, ex *ExceptionObject) bool {
+	if isClassValue(h.Selector) {
+		return ex.ExceptionClass.IsSubclassOf((*Class)(h.Selector.ptr))
+	}
+	return vm.Send(h.Selector, "handles:", []Value{exVal}) == True
+}
+
+// runHandler evaluates h's block for ex, on top of the signalling stack and
+// with only the handlers outside h in force. It returns if ex is resumed.
+func (vm *VM) runHandler(interp *Interpreter, h *ExceptionHandler, exVal Value, ex *ExceptionObject) Value {
+	savedHandlers, savedHandler := interp.exceptionHandlers, ex.handler
+	savedFP, savedSP := interp.fp, interp.sp
+	interp.exceptionHandlers, ex.handler = h.Prev, h
+
+	exit := &handlerExit{handler: h, replacement: Nil}
+	var back *signalExit
+	func() {
+		defer func() {
+			interp.exceptionHandlers, ex.handler = savedHandlers, savedHandler
+			r := recover()
+			if r == nil {
+				return
+			}
+			if e, ok := r.(*signalExit); ok && e.ex == ex && e.handler == h {
+				interp.unwindTo(savedFP, savedSP)
+				back = e
+				return
+			}
+			panic(r)
+		}()
+		exit.value = vm.evaluateBlockCull(h.Block, []Value{exVal})
+	}()
+
+	switch {
+	case back != nil && back.instead != Nil:
+		return vm.signalExceptionObject(back.instead, vm.registry.GetExceptionFromValue(back.instead))
+	case back != nil:
+		return back.value
+	case interp.unwinding:
+		exit.nonLocal, exit.value, exit.target = true, interp.unwindValue, interp.unwindTarget
+		interp.unwinding, interp.unwindValue = false, Nil
+	}
+	panic(exit)
+}
+
+// unwindTo drops every frame above fp and resets the operand stack to sp.
+func (i *Interpreter) unwindTo(fp, sp int) {
+	for i.fp > fp {
+		i.popFrame()
+	}
+	i.sp = sp
+}
+
+// exceptionSummary renders an exception as "Class: text", or just the class
+// name when it has no text.
+func (vm *VM) exceptionSummary(exVal Value, ex *ExceptionObject) string {
+	if text := vm.getStringLike(ex.MessageText); text != "" {
+		return ex.ExceptionClass.Name + ": " + text
+	}
+	return ex.ExceptionClass.Name
+}
+
+// withColon answers the selector ready to introduce an error message.
+func withColon(selector string) string { return strings.TrimSuffix(selector, ":") + ":" }
 
 // SignalPrimitiveError signals a PrimitiveError with a formatted message.
 func (vm *VM) SignalPrimitiveError(selector string, msg string) Value {
 	return vm.signalException(vm.PrimitiveErrorClass,
-		vm.registry.NewStringValue(selector+": "+msg))
+		vm.registry.NewStringValue(withColon(selector)+" "+msg))
 }
 
 // SignalSubscriptOutOfBounds signals a SubscriptOutOfBounds error.
 func (vm *VM) SignalSubscriptOutOfBounds(selector string, index int64, size int) Value {
 	return vm.signalException(vm.SubscriptOutOfBoundsClass,
-		vm.registry.NewStringValue(fmt.Sprintf("%s: index %d is out of bounds for size %d", selector, index, size)))
+		vm.registry.NewStringValue(fmt.Sprintf("%s index %d is out of bounds for size %d", withColon(selector), index, size)))
 }
 
 // SignalNotFound signals a NotFound error: selector was asked to remove an
 // element that is not present.
 func (vm *VM) SignalNotFound(selector string, elem Value) Value {
 	return vm.signalException(vm.NotFoundClass,
-		vm.registry.NewStringValue(fmt.Sprintf("%s: %s not found", selector, vm.describeForError(elem))))
+		vm.registry.NewStringValue(fmt.Sprintf("%s %s not found", withColon(selector), vm.describeForError(elem))))
 }
 
 // SignalKeyNotFound signals a KeyNotFound error: selector was asked to act on
 // a key that is not present.
 func (vm *VM) SignalKeyNotFound(selector string, key Value) Value {
 	return vm.signalException(vm.KeyNotFoundClass,
-		vm.registry.NewStringValue(fmt.Sprintf("%s: key %s not found", selector, vm.describeForError(key))))
+		vm.registry.NewStringValue(fmt.Sprintf("%s key %s not found", withColon(selector), vm.describeForError(key))))
 }
 
 // SignalZeroDivide signals a ZeroDivide error.
@@ -525,7 +602,7 @@ func (vm *VM) SignalZeroDivide() Value {
 // SignalTypeError signals a TypeError with a message describing expected vs actual type.
 func (vm *VM) SignalTypeError(selector string, argPos int, expected string, actual Value) Value {
 	typeName := vm.valueTypeName(actual)
-	msg := fmt.Sprintf("%s: argument %d must be %s, got %s", selector, argPos, expected, typeName)
+	msg := fmt.Sprintf("%s argument %d must be %s, got %s", withColon(selector), argPos, expected, typeName)
 	return vm.signalException(vm.TypeErrorClass, vm.registry.NewStringValue(msg))
 }
 
@@ -547,7 +624,18 @@ func (vm *VM) describeForError(v Value) string {
 	case v == False:
 		return "false"
 	}
-	return "a " + vm.valueTypeName(v)
+	if isClassValue(v) {
+		return (*Class)(v.ptr).Name + " class"
+	}
+	return withArticle(vm.valueTypeName(v))
+}
+
+// withArticle answers "a Foo" or "an Object".
+func withArticle(name string) string {
+	if name != "" && strings.ContainsRune("AEIOU", rune(name[0])) {
+		return "an " + name
+	}
+	return "a " + name
 }
 
 // valueTypeName returns a human-readable type name for a Value.
@@ -558,20 +646,7 @@ func (vm *VM) valueTypeName(v Value) string {
 	if v == True || v == False {
 		return "Boolean"
 	}
-	if v.IsSmallInt() {
-		return "SmallInteger"
-	}
-	if v.IsFloat() {
-		return "Float"
-	}
-	if v.IsSymbol() {
-		return "Symbol"
-	}
-	cls := vm.GetClassFromValue(v)
-	if cls != nil {
-		return cls.Name
-	}
-	return "unknown"
+	return vm.ClassFor(v).Name
 }
 
 // CaptureTrace snapshots the current call stack into a slice of TraceFrames.
@@ -613,419 +688,187 @@ func (i *Interpreter) CaptureTrace(maxDepth int) []TraceFrame {
 	return out
 }
 
-// FormatCapturedTrace renders captured frames in the same shape as
-// Interpreter.StackTrace — one line per frame with class>>selector and
-// resolved source location when available.
+// FormatCapturedTrace renders captured frames, one on a line, with the method
+// and the place in its source. What repeats, as in a recursion that does not
+// end, is shown once.
 func FormatCapturedTrace(frames []TraceFrame) string {
 	if len(frames) == 0 {
 		return "  (no captured stack)"
 	}
-	var b []byte
-	for j, f := range frames {
-		var line string
-		switch {
-		case f.Block != nil:
-			loc := f.Block.SourceLocation(f.IP)
-			ctx := ""
-			if f.ClassName != "" {
-				ctx = " in " + f.ClassName
-			}
-			if loc != nil {
-				line = fmt.Sprintf("  [%d] <block>%s at line %d, column %d", j, ctx, loc.Line, loc.Column)
-			} else {
-				line = fmt.Sprintf("  [%d] <block>%s at IP %d", j, ctx, f.IP)
-			}
-		case f.Method != nil:
-			cls := f.ClassName
-			if cls == "" {
-				cls = "<unknown>"
-			}
-			loc := f.Method.SourceLocation(f.IP)
-			if loc != nil {
-				line = fmt.Sprintf("  [%d] %s>>%s at line %d, column %d", j, cls, f.Selector, loc.Line, loc.Column)
-			} else {
-				line = fmt.Sprintf("  [%d] %s>>%s at IP %d", j, cls, f.Selector, f.IP)
-			}
-		default:
-			// No Method/Block ref (e.g. synthetic frame) — render whatever
-			// metadata we have.
-			cls := f.ClassName
-			if cls == "" {
-				cls = "<unknown>"
-			}
-			sel := f.Selector
-			if sel == "" {
-				sel = "<unknown>"
-			}
-			line = fmt.Sprintf("  [%d] %s>>%s", j, cls, sel)
+	lines := make([]string, len(frames))
+	for i, f := range frames {
+		lines[i] = f.String()
+	}
+	var b strings.Builder
+	for i := 0; i < len(lines); {
+		size, times := repetition(lines[i:])
+		for j := range size {
+			fmt.Fprintf(&b, "  [%d] %s\n", i+j, lines[i+j])
 		}
-		b = append(b, line...)
-		b = append(b, '\n')
+		if times > 1 {
+			fmt.Fprintf(&b, "  ... and the same %d more times\n", times-1)
+		}
+		i += size * times
 	}
-	return string(b)
+	return b.String()
 }
 
-// handlerAction represents the outcome of evaluating a handler block.
-type handlerAction int
-
-const (
-	handlerDone   handlerAction = iota // handler completed normally
-	handlerPass                        // handler called pass
-	handlerRetry                       // handler called retry
-	handlerResume                      // handler called resume: (result is the resume value)
-)
-
-// handlerOutcome captures the result and control-flow action from a handler.
-type handlerOutcome struct {
-	action  handlerAction
-	result  Value
-	passExc SignaledException // valid when action == handlerPass
+// repetition reports how many lines at the start repeat, and how often.
+func repetition(lines []string) (size, times int) {
+	for size := 1; size <= 8; size++ {
+		same := size
+		for same < len(lines) && lines[same] == lines[same-size] {
+			same++
+		}
+		if same >= 4*size {
+			return size, same / size
+		}
+	}
+	return 1, 1
 }
 
-// evaluateBlockWithHandler evaluates a block with an exception handler installed.
-func (vm *VM) evaluateBlockWithHandler(blockVal Value, exceptionClass *Class, handlerBlock Value) Value {
-	// Use the current goroutine's interpreter (not vm.interpreter which is
-	// the main interpreter — wrong when called from a forked goroutine).
+func (f TraceFrame) String() string {
+	var name string
+	var loc *SourceLoc
+	switch {
+	case f.Block != nil:
+		name, loc = "<block>", f.Block.SourceLocation(f.IP)
+		if f.ClassName != "" {
+			name += " in " + f.ClassName
+		}
+	case f.Method != nil:
+		name, loc = f.Selector, f.Method.SourceLocation(f.IP) // statements outside a method have no class
+		if f.ClassName != "" {
+			name = f.ClassName + ">>" + name
+		}
+	default:
+		return cmp.Or(f.ClassName, "<unknown>") + ">>" + cmp.Or(f.Selector, "<unknown>")
+	}
+	if loc == nil {
+		return fmt.Sprintf("%s at IP %d", name, f.IP)
+	}
+	return fmt.Sprintf("%s at line %d, column %d", name, loc.Line, loc.Column)
+}
+
+// evaluateBlockWithHandler implements on:do:.
+func (vm *VM) evaluateBlockWithHandler(block, selector, handlerBlock Value) Value {
+	if !isClassValue(selector) && !vm.respondsTo(selector, "handles:") {
+		return vm.SignalTypeError("on:do:", 1, "an exception class or set", selector)
+	}
 	interp := vm.currentInterpreter()
-
-	// Get the protected block
-	bv := interp.getBlockValue(blockVal)
-	if bv == nil {
-		return Nil
-	}
-
-	// Get handler block info
-	hbv := interp.getBlockValue(handlerBlock)
-	if hbv == nil {
-		// No valid handler, just evaluate the block
-		return vm.evaluateBlock(blockVal, nil)
-	}
-
-	// Install the exception handler
-	handler := &ExceptionHandler{
-		ExceptionClass: exceptionClass,
-		HandlerBlock:   handlerBlock,
-		FrameIndex:     interp.fp,
-		HomeFrame:      hbv.HomeFrame,
-		HomeSelf:       hbv.HomeSelf,
-		Captures:       hbv.Captures,
-	}
-	interp.PushExceptionHandler(handler)
-
-	// Retry loop: if the handler calls retry, we re-execute the protected block.
+	h := &ExceptionHandler{Selector: selector, Block: handlerBlock, FrameIndex: interp.fp, Prev: interp.exceptionHandlers}
+	body := func() Value { return vm.valueOf(block, nil) }
 	for {
-		outcome := vm.executeProtectedBlock(bv, hbv, handler, exceptionClass)
-
-		switch outcome.action {
-		case handlerRetry:
-			// Re-install the handler and loop to re-execute the protected block
-			interp.PushExceptionHandler(handler)
-			continue
-		case handlerPass:
-			// Re-signal as a panic so the next outer handler catches it
-			panic(SignaledException{
-				Exception: outcome.passExc.Exception,
-				Object:    outcome.passExc.Object,
-			})
+		result, exit := vm.evaluateProtected(interp, h, body)
+		switch {
+		case exit == nil:
+			return result
+		case exit.goPanic != nil:
+			// Signal it from here, with the handler in force again.
+			body = func() Value { return vm.signalExceptionObject(exit.goValue, exit.goPanic) }
+		case exit.retry && exit.replacement != Nil:
+			return vm.valueOf(exit.replacement, nil)
+		case exit.retry:
+			body = func() Value { return vm.valueOf(block, nil) }
+		case exit.nonLocal:
+			interp.unwinding, interp.unwindValue, interp.unwindTarget = true, exit.value, exit.target
+			return Nil
 		default:
-			// Normal completion or handler completed
-			return outcome.result
+			return exit.value
 		}
 	}
 }
 
-// executeProtectedBlock runs the protected block inside a defer/recover.
-// If an exception is caught, it evaluates the handler block and returns
-// the outcome (which may indicate pass or retry).
-func (vm *VM) executeProtectedBlock(
-	bv *BlockValue,
-	hbv *BlockValue,
-	handler *ExceptionHandler,
-	exceptionClass *Class,
-) handlerOutcome {
-	interp := vm.currentInterpreter()
-	var result Value
-	var outcome handlerOutcome
-	caught := false
-
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				if _, killed := r.(processKilled); killed {
-					panic(r) // a kill is not an exception: no handler catches it
-				}
-				if sigEx, ok := r.(SignaledException); ok {
-					// Exception was signaled - check if our handler handles it
-					if interp.isKindOf(sigEx.Object.ExceptionClass, exceptionClass) {
-						caught = true
-						// Pop our handler so it does not catch its own
-						// re-signals or passes from within the handler block.
-						interp.PopExceptionHandler()
-						// Unwind the frame stack back to where the handler
-						// was installed so the handler block executes cleanly.
-						for interp.fp > handler.FrameIndex {
-							interp.popFrame()
-						}
-						// Evaluate the handler block
-						outcome = vm.evaluateHandlerBlock(hbv, sigEx)
-						return
-					}
-				}
-				// Not a SignaledException — convert raw panics to Error exceptions
-				// so on:do: can catch them instead of crashing the program.
-				if interp.isKindOf(vm.ErrorClass, exceptionClass) {
-					var msg string
-					switch v := r.(type) {
-					case string:
-						msg = v
-					case error:
-						msg = v.Error()
-					default:
-						msg = fmt.Sprintf("%v", v)
-					}
-					caught = true
-					interp.PopExceptionHandler()
-					for interp.fp > handler.FrameIndex {
-						interp.popFrame()
-					}
-					ex := &ExceptionObject{
-						ExceptionClass: vm.ErrorClass,
-						MessageText:    vm.registry.NewStringValue(msg),
-						Resumable:      false,
-					}
-					// Capture stack at the point the raw panic was converted.
-					// The handler has already unwound to its install point but
-					// the interpreter's frame state at this instant still
-					// reflects (approximately) where the panic surfaced.
-					ex.CapturedFrames = interp.CaptureTrace(MaxCapturedTraceDepth)
-					exVal := vm.registry.RegisterExceptionValue(ex)
-					outcome = vm.evaluateHandlerBlock(hbv, SignaledException{Exception: exVal, Object: ex})
-					return
-				}
-				// Handler doesn't catch Error - re-panic
+// evaluateProtected runs body with h in force. exit is nil if body finished,
+// or says how h's handler block ended.
+func (vm *VM) evaluateProtected(interp *Interpreter, h *ExceptionHandler, body func() Value) (result Value, exit *handlerExit) {
+	savedSP := interp.sp
+	interp.exceptionHandlers = h
+	defer func() {
+		interp.exceptionHandlers = h.Prev
+		r := recover()
+		switch e := r.(type) {
+		case nil:
+			return
+		case *handlerExit:
+			if e.handler != h {
 				panic(r)
 			}
-		}()
-		result = interp.ExecuteBlock(bv.Block, bv.Captures, nil, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}()
-
-	// If NLR is unwinding through us, pop handler and propagate
-	if interp.unwinding {
-		interp.PopExceptionHandler()
-		return handlerOutcome{action: handlerDone, result: Nil}
-	}
-
-	if !caught {
-		// Normal completion - remove the handler
-		interp.PopExceptionHandler()
-		return handlerOutcome{action: handlerDone, result: result}
-	}
-	return outcome
-}
-
-// evaluateHandlerBlock evaluates the handler block for a caught exception,
-// handling pass, retry, and resume control flow.
-func (vm *VM) evaluateHandlerBlock(hbv *BlockValue, sigEx SignaledException) handlerOutcome {
-	interp := vm.currentInterpreter()
-	var handlerResult Value
-	var outcome handlerOutcome
-
-	// retry/pass/resume escape the handler block via panic, which bypasses the
-	// normal popFrame, leaving the handler block's frame(s) on the stack. Record
-	// fp here and pop any leaked frames in the recover so the caller resumes at
-	// the correct frame — otherwise a successful retry (or resume:) returns into
-	// the leaked frame and the code after on:do: is silently skipped. popFrame
-	// also restores sp to each frame's base and releases its GC-visible refs.
-	savedFP := interp.fp
-	unwindLeakedFrames := func() {
-		for interp.fp > savedFP {
-			interp.popFrame()
-		}
-	}
-
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				switch pe := r.(type) {
-				case PassException:
-					unwindLeakedFrames()
-					// pass: signal back to evaluateBlockWithHandler
-					outcome = handlerOutcome{
-						action:  handlerPass,
-						passExc: SignaledException{Exception: pe.Exception, Object: pe.Object},
-					}
-					return
-				case RetryException:
-					unwindLeakedFrames()
-					// retry: signal back to evaluateBlockWithHandler
-					outcome = handlerOutcome{action: handlerRetry}
-					return
-				case ResumeException:
-					unwindLeakedFrames()
-					// resume: use the provided value as the result. Must use a
-					// distinct action — handlerDone here would be overwritten by
-					// the normal-completion fall-through below with the unset
-					// handlerResult (zero Value), dropping the resume value.
-					sigEx.Object.Handled = true
-					outcome = handlerOutcome{action: handlerResume, result: pe.Value}
-					return
-				default:
-					panic(r)
-				}
+			exit = e
+		default:
+			if isUnwinding(r) {
+				panic(r)
 			}
-		}()
-		handlerResult = interp.ExecuteBlock(
-			hbv.Block,
-			hbv.Captures,
-			[]Value{sigEx.Exception},
-			hbv.HomeFrame,
-			hbv.HomeSelf,
-			hbv.HomeMethod,
-		)
-		sigEx.Object.Handled = true
+			// A Go run-time panic: make it an Error, so that on: Error do:
+			// catches it like any other failure.
+			exVal, ex := vm.newException(vm.ErrorClass, vm.registry.NewStringValue(fmt.Sprint(r)))
+			if !vm.handles(h, exVal, ex) {
+				panic(r)
+			}
+			ex.CapturedFrames = interp.CaptureTrace(MaxCapturedTraceDepth)
+			exit = &handlerExit{goPanic: ex, goValue: exVal}
+		}
+		interp.unwindTo(h.FrameIndex, savedSP)
+		interp.unwinding = false
 	}()
-
-	// If a special action was set by the defer, return it
-	if outcome.action != handlerDone {
-		return outcome
-	}
-	return handlerOutcome{action: handlerDone, result: handlerResult}
+	return body(), nil
 }
 
-// evaluateBlockWithEnsure evaluates a block, then always evaluates the ensure block.
-func (vm *VM) evaluateBlockWithEnsure(blockVal Value, ensureBlock Value) Value {
-	interp := vm.currentInterpreter()
-	bv := interp.getBlockValue(blockVal)
-	if bv == nil {
-		return Nil
+// isUnwinding reports whether a recovered panic is the VM unwinding on purpose,
+// rather than a Go run-time error. Code that recovers part way must pass it on.
+func isUnwinding(r any) bool {
+	switch r.(type) {
+	case *handlerExit, *signalExit, SignaledException, processKilled:
+		return true
 	}
+	return false
+}
 
-	ebv := interp.getBlockValue(ensureBlock)
+// evaluateBlockWithEnsure implements ensure:. cleanup runs exactly once,
+// however block is left.
+func (vm *VM) evaluateBlockWithEnsure(block, cleanup Value) Value {
+	return vm.evaluateBlockThen(block, cleanup, false)
+}
+
+// evaluateBlockIfCurtailed implements ifCurtailed:. cleanup runs only if block
+// does not finish.
+func (vm *VM) evaluateBlockIfCurtailed(block, cleanup Value) Value {
+	return vm.evaluateBlockThen(block, cleanup, true)
+}
+
+func (vm *VM) evaluateBlockThen(block, cleanup Value, onlyIfCurtailed bool) Value {
+	interp := vm.currentInterpreter()
+	savedFP, savedSP, savedHandlers := interp.fp, interp.sp, interp.exceptionHandlers
 
 	var result Value
-	var didPanic bool
-	var panicValue interface{}
-
+	var panicked any
 	func() {
-		defer func() {
-			// If there was a panic (SignaledException etc.), run ensure then re-panic
-			if r := recover(); r != nil {
-				// Save/clear any NLR unwinding state before running ensure
-				wasUnwinding := interp.unwinding
-				savedValue := interp.unwindValue
-				savedTarget := interp.unwindTarget
-				interp.unwinding = false
-
-				if ebv != nil {
-					interp.ExecuteBlock(ebv.Block, ebv.Captures, nil, ebv.HomeFrame, ebv.HomeSelf, ebv.HomeMethod)
-				}
-
-				// Restore unwinding state
-				interp.unwinding = wasUnwinding
-				interp.unwindValue = savedValue
-				interp.unwindTarget = savedTarget
-
-				didPanic = true
-				panicValue = r
-			}
-		}()
-		result = interp.ExecuteBlock(bv.Block, bv.Captures, nil, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
+		defer func() { panicked = recover() }()
+		result = vm.valueOf(block, nil)
 	}()
 
-	if didPanic {
-		panic(panicValue)
-	}
-
-	// Check for NLR unwinding — save/clear state, run ensure, restore
-	if interp.unwinding {
-		savedValue := interp.unwindValue
-		savedTarget := interp.unwindTarget
+	if panicked != nil {
+		interp.unwindTo(savedFP, savedSP)
+		interp.exceptionHandlers = savedHandlers
 		interp.unwinding = false
-
-		if ebv != nil {
-			interp.ExecuteBlock(ebv.Block, ebv.Captures, nil, ebv.HomeFrame, ebv.HomeSelf, ebv.HomeMethod)
+		vm.valueOf(cleanup, nil)
+		if interp.unwinding {
+			return Nil // cleanup did a ^ of its own, which wins
 		}
-
-		// Restore unwinding state (ensure block's own NLR replaces if it did one)
-		if !interp.unwinding {
-			interp.unwinding = true
-			interp.unwindValue = savedValue
-			interp.unwindTarget = savedTarget
-		}
-		return Nil
+		panic(panicked)
 	}
-
-	// Normal completion — always run ensure
-	if ebv != nil {
-		interp.ExecuteBlock(ebv.Block, ebv.Captures, nil, ebv.HomeFrame, ebv.HomeSelf, ebv.HomeMethod)
-	}
-
-	return result
-}
-
-// evaluateBlockIfCurtailed evaluates a block; if an exception occurs, evaluates curtailBlock.
-func (vm *VM) evaluateBlockIfCurtailed(blockVal Value, curtailBlock Value) Value {
-	interp := vm.currentInterpreter()
-	bv := interp.getBlockValue(blockVal)
-	if bv == nil {
-		return Nil
-	}
-
-	cbv := interp.getBlockValue(curtailBlock)
-
-	var result Value
-	var didPanic bool
-	var panicValue interface{}
-
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				// Exception occurred (SignaledException etc.) - evaluate curtail block
-				// Save/clear NLR state before running curtail
-				wasUnwinding := interp.unwinding
-				savedValue := interp.unwindValue
-				savedTarget := interp.unwindTarget
-				interp.unwinding = false
-
-				if cbv != nil {
-					interp.ExecuteBlock(cbv.Block, cbv.Captures, nil, cbv.HomeFrame, cbv.HomeSelf, cbv.HomeMethod)
-				}
-
-				// Restore unwinding state
-				interp.unwinding = wasUnwinding
-				interp.unwindValue = savedValue
-				interp.unwindTarget = savedTarget
-
-				didPanic = true
-				panicValue = r
-			}
-		}()
-		result = interp.ExecuteBlock(bv.Block, bv.Captures, nil, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}()
-
-	if didPanic {
-		panic(panicValue)
-	}
-
-	// NLR unwinding through us — curtailed, so run the curtail block
 	if interp.unwinding {
-		savedValue := interp.unwindValue
-		savedTarget := interp.unwindTarget
+		value, target := interp.unwindValue, interp.unwindTarget
 		interp.unwinding = false
-
-		if cbv != nil {
-			interp.ExecuteBlock(cbv.Block, cbv.Captures, nil, cbv.HomeFrame, cbv.HomeSelf, cbv.HomeMethod)
-		}
-
-		// Restore unwinding state (curtail block's own NLR replaces if it did one)
+		vm.valueOf(cleanup, nil)
 		if !interp.unwinding {
-			interp.unwinding = true
-			interp.unwindValue = savedValue
-			interp.unwindTarget = savedTarget
+			interp.unwinding, interp.unwindValue, interp.unwindTarget = true, value, target
 		}
 		return Nil
 	}
-
+	if !onlyIfCurtailed {
+		vm.valueOf(cleanup, nil)
+	}
 	return result
 }
 
@@ -1043,3 +886,5 @@ func (vm *VM) classFromValue(v Value) *Class {
 	// Otherwise, get the class of the value
 	return vm.ClassFor(v)
 }
+
+func isExceptionValue(v Value) bool { return v.ptr != nil && v.hi == kindException }

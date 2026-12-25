@@ -40,9 +40,7 @@ Mutex subclass: Object
   Mutex new isLocked  "=> false"
   ```
   """
-  classMethod: new ^<Mutex> [
-      ^self primNew
-  ]
+  classMethod: new ^<Mutex> [ <primitive> ]
 
   """
   Acquire the lock. Blocks the caller if the mutex is already
@@ -55,9 +53,7 @@ Mutex subclass: Object
   m isLocked  "=> true"
   ```
   """
-  method: lock ! <Process> [
-      ^self primLock
-  ]
+  method: lock ! <Process> [ <primitive> ]
 
   """
   Release the lock, allowing other processes to acquire it.
@@ -70,9 +66,7 @@ Mutex subclass: Object
   m isLocked  "=> false"
   ```
   """
-  method: unlock [
-      ^self primUnlock
-  ]
+  method: unlock [ <primitive> ]
 
   """
   Try to acquire the lock without blocking. Returns `true` if
@@ -87,9 +81,7 @@ Mutex subclass: Object
   m tryLock                     "=> false"
   ```
   """
-  method: tryLock ^<Boolean> [
-      ^self primTryLock
-  ]
+  method: tryLock ^<Boolean> [ <primitive> ]
 
   """
   Return `true` if the mutex is currently locked.
@@ -98,9 +90,7 @@ Mutex subclass: Object
   Mutex new isLocked  "=> false"
   ```
   """
-  method: isLocked ^<Boolean> [
-      ^self primIsLocked
-  ]
+  method: isLocked ^<Boolean> [ <primitive> ]
 
   """
   Evaluate `aBlock` while holding the lock. The lock is
@@ -117,9 +107,7 @@ Mutex subclass: Object
   m isLocked                     "=> false"
   ```
   """
-  method: critical: aBlock ! <Process> [
-      ^self primCritical: aBlock
-  ]
+  method: critical: aBlock ! <Process> [ <primitive> ]
 
   """
   Alias for `critical:`. Evaluate `aBlock` while holding the lock.
@@ -160,8 +148,6 @@ Mutex subclass: Object
   Mutex new printString  "=> 'a Mutex (unlocked)'"
   ```
   """
-  method: printString ^<String> [
-      self isLocked
-          ifTrue: [^'a Mutex (locked)']
-          ifFalse: [^'a Mutex (unlocked)']
+  method: printOn: aStream [
+      aStream nextPutAll: (self isLocked ifTrue: ['a Mutex (locked)'] ifFalse: ['a Mutex (unlocked)'])
   ]

@@ -13,7 +13,6 @@ func TestExceptionValueCreation(t *testing.T) {
 	vm := NewVM()
 	ex := &ExceptionObject{
 		MessageText: vm.registry.NewStringValue("test error"),
-		Resumable:   true,
 	}
 
 	val := vm.registry.RegisterExceptionValue(ex)
@@ -113,40 +112,6 @@ func TestExceptionClassHierarchy(t *testing.T) {
 // Exception Signaling Tests
 // ---------------------------------------------------------------------------
 
-func TestExceptionSignalWithHandler(t *testing.T) {
-	vm := NewVM()
-
-	// Test that the handler infrastructure is set up correctly
-	// by verifying handler stack operations
-
-	// Create a mock handler
-	handler := &ExceptionHandler{
-		ExceptionClass: vm.ErrorClass,
-		FrameIndex:     0,
-	}
-
-	// Push and verify
-	vm.interpreter.PushExceptionHandler(handler)
-	if vm.interpreter.exceptionHandlers != handler {
-		t.Error("Handler should be installed")
-	}
-
-	// Find handler for Error
-	found := vm.interpreter.FindHandler(vm.ErrorClass)
-	if found != handler {
-		t.Error("Should find the installed handler")
-	}
-
-	// Find handler for subclass (ZeroDivide)
-	found = vm.interpreter.FindHandler(vm.ZeroDivideClass)
-	if found != handler {
-		t.Error("Should find handler for subclass")
-	}
-
-	// Cleanup
-	vm.interpreter.PopExceptionHandler()
-}
-
 func TestOnDoBasic(t *testing.T) {
 	vm := NewVM()
 
@@ -236,7 +201,6 @@ func TestExceptionIsResumable(t *testing.T) {
 	// Resumable exception
 	ex1 := &ExceptionObject{
 		ExceptionClass: vm.ExceptionClass,
-		Resumable:      true,
 	}
 	exVal1 := vm.registry.RegisterExceptionValue(ex1)
 
@@ -247,8 +211,7 @@ func TestExceptionIsResumable(t *testing.T) {
 
 	// Non-resumable exception
 	ex2 := &ExceptionObject{
-		ExceptionClass: vm.ExceptionClass,
-		Resumable:      false,
+		ExceptionClass: vm.ErrorClass,
 	}
 	exVal2 := vm.registry.RegisterExceptionValue(ex2)
 
@@ -261,124 +224,6 @@ func TestExceptionIsResumable(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Exception Handler Stack Tests
 // ---------------------------------------------------------------------------
-
-func TestExceptionHandlerStack(t *testing.T) {
-	vm := NewVM()
-	i := vm.interpreter
-
-	// Initially empty
-	if i.exceptionHandlers != nil {
-		t.Error("Handler stack should be initially empty")
-	}
-
-	// Push a handler
-	h1 := &ExceptionHandler{
-		ExceptionClass: vm.ErrorClass,
-		FrameIndex:     0,
-	}
-	i.PushExceptionHandler(h1)
-
-	if i.exceptionHandlers != h1 {
-		t.Error("Handler should be on top of stack")
-	}
-
-	// Push another handler
-	h2 := &ExceptionHandler{
-		ExceptionClass: vm.ExceptionClass,
-		FrameIndex:     1,
-	}
-	i.PushExceptionHandler(h2)
-
-	if i.exceptionHandlers != h2 {
-		t.Error("New handler should be on top")
-	}
-	if h2.Prev != h1 {
-		t.Error("Previous handler should be linked")
-	}
-
-	// Pop handlers
-	popped := i.PopExceptionHandler()
-	if popped != h2 {
-		t.Error("Should pop h2 first")
-	}
-
-	popped = i.PopExceptionHandler()
-	if popped != h1 {
-		t.Error("Should pop h1 second")
-	}
-
-	popped = i.PopExceptionHandler()
-	if popped != nil {
-		t.Error("Should return nil when stack is empty")
-	}
-}
-
-func TestFindHandler(t *testing.T) {
-	vm := NewVM()
-	i := vm.interpreter
-
-	// Install handlers for different exception types
-	h1 := &ExceptionHandler{
-		ExceptionClass: vm.ErrorClass,
-		FrameIndex:     0,
-	}
-	h2 := &ExceptionHandler{
-		ExceptionClass: vm.ExceptionClass,
-		FrameIndex:     1,
-	}
-	i.PushExceptionHandler(h1)
-	i.PushExceptionHandler(h2)
-
-	// Find handler for ZeroDivide (subclass of Error)
-	handler := i.FindHandler(vm.ZeroDivideClass)
-	if handler != h2 {
-		t.Error("Should find Exception handler for ZeroDivide (it's checked first)")
-	}
-
-	// With only h1 installed
-	i.PopExceptionHandler()
-
-	handler = i.FindHandler(vm.ZeroDivideClass)
-	if handler != h1 {
-		t.Error("Should find Error handler for ZeroDivide")
-	}
-
-	// Find handler for Warning (not a subclass of Error)
-	handler = i.FindHandler(vm.WarningClass)
-	if handler != nil {
-		t.Error("Should not find Error handler for Warning")
-	}
-}
-
-func TestIsKindOf(t *testing.T) {
-	vm := NewVM()
-	i := vm.interpreter
-
-	// ZeroDivide isKindOf: Error -> true
-	if !i.isKindOf(vm.ZeroDivideClass, vm.ErrorClass) {
-		t.Error("ZeroDivide should be kind of Error")
-	}
-
-	// ZeroDivide isKindOf: Exception -> true
-	if !i.isKindOf(vm.ZeroDivideClass, vm.ExceptionClass) {
-		t.Error("ZeroDivide should be kind of Exception")
-	}
-
-	// Error isKindOf: ZeroDivide -> false
-	if i.isKindOf(vm.ErrorClass, vm.ZeroDivideClass) {
-		t.Error("Error should not be kind of ZeroDivide")
-	}
-
-	// Warning isKindOf: Error -> false
-	if i.isKindOf(vm.WarningClass, vm.ErrorClass) {
-		t.Error("Warning should not be kind of Error")
-	}
-
-	// Warning isKindOf: Exception -> true
-	if !i.isKindOf(vm.WarningClass, vm.ExceptionClass) {
-		t.Error("Warning should be kind of Exception")
-	}
-}
 
 // ---------------------------------------------------------------------------
 // ClassFor Tests
@@ -407,9 +252,10 @@ func TestClassForException(t *testing.T) {
 // forwards the exception to the next outer handler.
 //
 // Equivalent Smalltalk:
-//   [[Error signal]
-//       on: Error do: [:ex | ex pass]]
-//       on: Error do: [:ex | 99]
+//
+//	[[Error signal]
+//	    on: Error do: [:ex | ex pass]]
+//	    on: Error do: [:ex | 99]
 //
 // The inner handler passes, so the outer handler should return 99.
 func TestPassForwardsToOuterHandler(t *testing.T) {
@@ -496,7 +342,7 @@ func TestPassForwardsToOuterHandler(t *testing.T) {
 	innerBlockVal := makeBlockValue(innerBV)
 
 	// Outer: [inner] on: Error do: [:ex | 99]
-	result := vm.evaluateBlockWithHandler(innerBlockVal, vm.ErrorClass, outerHandlerVal)
+	result := vm.evaluateBlockWithHandler(innerBlockVal, vm.classValue(vm.ErrorClass), outerHandlerVal)
 
 	if !result.IsSmallInt() || result.SmallInt() != 99 {
 		t.Errorf("pass should forward to outer handler, got %v, want 99", result)
@@ -507,9 +353,10 @@ func TestPassForwardsToOuterHandler(t *testing.T) {
 // with multiple levels of nesting.
 //
 // Equivalent Smalltalk:
-//   [[[signaler trigger] on: Error do: [:e | e pass]]
-//       on: Error do: [:e | e pass]]
-//       on: Error do: [:e | 42]
+//
+//	[[[signaler trigger] on: Error do: [:e | e pass]]
+//	    on: Error do: [:e | e pass]]
+//	    on: Error do: [:e | 42]
 //
 // Both inner handlers pass, so the outermost handler returns 42.
 func TestNestedExceptionHandlersWithPass(t *testing.T) {
@@ -620,7 +467,7 @@ func TestNestedExceptionHandlersWithPass(t *testing.T) {
 	middleBlockVal := makeBlockValue(middleBV)
 
 	// Outermost: [middle] on: Error do: [:ex | 42]
-	result := vm.evaluateBlockWithHandler(middleBlockVal, vm.ErrorClass, outerHandlerVal)
+	result := vm.evaluateBlockWithHandler(middleBlockVal, vm.classValue(vm.ErrorClass), outerHandlerVal)
 
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Errorf("double pass should forward to outermost handler, got %v, want 42", result)
@@ -631,10 +478,11 @@ func TestNestedExceptionHandlersWithPass(t *testing.T) {
 // a handler re-executes the protected block from the beginning.
 //
 // Equivalent Smalltalk:
-//   | count |
-//   count := 0.
-//   [count := count + 1.
-//    count < 3 ifTrue: [Error signal]] on: Error do: [:ex | ex retry].
+//
+//	| count |
+//	count := 0.
+//	[count := count + 1.
+//	 count < 3 ifTrue: [Error signal]] on: Error do: [:ex | ex retry].
 //
 // After retry, count should be 3 (block executes 3 times: signals at 1, 2, succeeds at 3).
 func TestRetryReexecutesProtectedBlock(t *testing.T) {
@@ -667,8 +515,8 @@ func TestRetryReexecutesProtectedBlock(t *testing.T) {
 		Arity: 0, NumTemps: 0, NumCaptures: 1,
 		Bytecode: func() []byte {
 			bb := NewBytecodeBuilder()
-			bb.EmitByte(OpPushCaptured, 0)                    // push counter
-			bb.EmitSend(OpSend, uint16(checkSelID), 0)        // counter check
+			bb.EmitByte(OpPushCaptured, 0)             // push counter
+			bb.EmitSend(OpSend, uint16(checkSelID), 0) // counter check
 			bb.Emit(OpBlockReturn)
 			return bb.Bytes()
 		}(),
@@ -697,7 +545,7 @@ func TestRetryReexecutesProtectedBlock(t *testing.T) {
 	protectedBlockVal := makeBlockValue(protectedBV)
 	retryHandlerVal := makeBlockValue(retryHandlerBV)
 
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.ErrorClass, retryHandlerVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.ErrorClass), retryHandlerVal)
 
 	if count != 3 {
 		t.Errorf("retry should have caused 3 executions, got %d", count)
@@ -717,44 +565,8 @@ func BenchmarkExceptionCreation(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		ex := &ExceptionObject{
 			MessageText: vm.registry.NewStringValue("test"),
-			Resumable:   true,
 		}
 		_ = vm.registry.RegisterExceptionValue(ex)
-	}
-}
-
-func BenchmarkHandlerStackPushPop(b *testing.B) {
-	vm := NewVM()
-	i := vm.interpreter
-
-	h := &ExceptionHandler{
-		ExceptionClass: vm.ExceptionClass,
-		FrameIndex:     0,
-	}
-
-	b.ResetTimer()
-	for n := 0; n < b.N; n++ {
-		i.PushExceptionHandler(h)
-		i.PopExceptionHandler()
-	}
-}
-
-func BenchmarkFindHandler(b *testing.B) {
-	vm := NewVM()
-	i := vm.interpreter
-
-	// Install several handlers
-	for j := 0; j < 5; j++ {
-		h := &ExceptionHandler{
-			ExceptionClass: vm.ExceptionClass,
-			FrameIndex:     j,
-		}
-		i.PushExceptionHandler(h)
-	}
-
-	b.ResetTimer()
-	for n := 0; n < b.N; n++ {
-		i.FindHandler(vm.ErrorClass)
 	}
 }
 
@@ -823,7 +635,7 @@ func runSignalAndCapture(t *testing.T, exClass *Class) *ExceptionObject {
 	}
 	handlerVal := makeBlockValue(handlerBV)
 
-	result := vm.evaluateBlockWithHandler(protectedBlockVal, exClass, handlerVal)
+	result := vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(exClass), handlerVal)
 	if !result.IsException() {
 		t.Fatalf("handler block should have returned the exception value, got %v", result)
 	}
@@ -865,7 +677,6 @@ func TestCapturedTracePreservedAcrossPass(t *testing.T) {
 	ex := &ExceptionObject{
 		ExceptionClass: vm.ErrorClass,
 		MessageText:    vm.registry.NewStringValue("first"),
-		Resumable:      false,
 		CapturedFrames: []TraceFrame{{Selector: "preset"}},
 	}
 	exVal := vm.registry.RegisterExceptionValue(ex)
@@ -1038,3 +849,15 @@ func TestCaptureTraceRespectsMaxDepth(t *testing.T) {
 	}
 }
 
+// TestFormatCapturedTrace_Recursion: a runaway recursion fits on a screen.
+func TestFormatCapturedTrace_Recursion(t *testing.T) {
+	frames := []TraceFrame{{ClassName: "A", Selector: "top"}}
+	for range 100 {
+		frames = append(frames, TraceFrame{ClassName: "A", Selector: "x"}, TraceFrame{ClassName: "A", Selector: "y"})
+	}
+	frames = append(frames, TraceFrame{ClassName: "A", Selector: "start"})
+	want := "  [0] A>>top\n  [1] A>>x\n  [2] A>>y\n  ... and the same 99 more times\n  [201] A>>start\n"
+	if got := FormatCapturedTrace(frames); got != want {
+		t.Errorf("got\n%s", got)
+	}
+}

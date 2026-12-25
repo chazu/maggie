@@ -31,3 +31,32 @@ Boolean subclass: Object
   method: ifFalse: falseBlock ifTrue: trueBlock [
       ^self subclassResponsibility
   ]
+
+  """
+  Answer whether both the receiver and other are true. Unlike with and:, other
+  is always evaluated.
+
+  ```test
+  true & false >>> false
+  ```
+  """
+  method: & other <Boolean> ^<Boolean> [ ^self ifTrue: [other] ifFalse: [false] ]
+
+  """
+  Answer whether the receiver or other is true. Unlike with or:, other is
+  always evaluated.
+
+  ```test
+  false | true >>> true
+  ```
+  """
+  method: | other <Boolean> ^<Boolean> [ ^self ifTrue: [true] ifFalse: [other] ]
+
+  """
+  Append true or false.
+
+  ```test
+  true printString >>> 'true'
+  ```
+  """
+  method: printOn: aStream [ aStream nextPutAll: (self ifTrue: ['true'] ifFalse: ['false']) ]

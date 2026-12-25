@@ -1,0 +1,44 @@
+"""
+A reference that does not keep its target from being garbage collected.
+
+```test
+(WeakReference on: Object) get >>> Object
+```
+"""
+WeakReference subclass: Object
+
+  """Answer a weak reference to an object."""
+  classMethod: on: anObject ^<WeakReference> [ <primitive> ]
+
+  """
+  Answer the target, or nil if it has been collected or cleared.
+
+  ```test
+  o := Object new. (WeakReference on: o) get == o >>> true
+  ```
+  """
+  method: get [ <primitive> ]
+
+  """
+  Answer whether the target still exists.
+
+  ```test
+  (WeakReference on: Object new) clear; isAlive >>> false
+  ```
+  """
+  method: isAlive ^<Boolean> [ <primitive> ]
+
+  """Evaluate a block with one argument, the target, once it is collected."""
+  method: onFinalize: aBlock <Block> ^<Self> [ <primitive> ]
+
+  """
+  Forget the target.
+
+  ```test
+  (WeakReference on: Object new) clear; get >>> nil
+  ```
+  """
+  method: clear ^<Self> [ <primitive> ]
+
+  method: printString ^<String> [ <primitive> ]
+  method: printOn: aStream [ aStream nextPutAll: self printString ]

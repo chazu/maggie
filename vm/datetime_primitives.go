@@ -14,6 +14,8 @@ import (
 var dateTimeType = reflect.TypeOf((*time.Time)(nil))
 
 func (vm *VM) registerDateTimePrimitives() {
+	vm.dateTimeClass = vm.createClass("DateTime", vm.MagnitudeClass)
+	vm.SetGlobal("DateTime", vm.classValue(vm.dateTimeClass))
 	dtClass := vm.RegisterGoType("DateTime", dateTimeType)
 
 	// -------------------------------------------------------------------
@@ -192,6 +194,22 @@ func (vm *VM) registerDateTimePrimitives() {
 			return Nil
 		}
 		return v.dateTimeDifferenceSeconds(*t, *other)
+	})
+
+	dtClass.AddMethod1(vm.Selectors, "=", func(v *VM, recv Value, otherVal Value) Value {
+		t, other := v.unwrapDateTime(recv), v.unwrapDateTime(otherVal)
+		return FromBool(t != nil && other != nil && t.Equal(*other))
+	})
+	dtClass.AddMethod0(vm.Selectors, "hash", func(v *VM, recv Value) Value {
+		t := v.unwrapDateTime(recv)
+		return FromSmallInt((t.Unix()*1_000_003 ^ int64(t.Nanosecond())) & MaxSmallInt)
+	})
+	dtClass.AddMethod1(vm.Selectors, "<", func(v *VM, recv Value, otherVal Value) Value {
+		other := v.unwrapDateTime(otherVal)
+		if other == nil {
+			return v.SignalTypeError("<", 1, "a DateTime", otherVal)
+		}
+		return FromBool(v.unwrapDateTime(recv).Before(*other))
 	})
 
 	// printString — ISO 8601 representation

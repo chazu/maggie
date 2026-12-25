@@ -1,0 +1,89 @@
+namespace: 'JobQueue'
+
+"""
+Uses the service hard, as many clients at once would, and checks what comes back:
+right answers, errors that stay with their job, crashes that cost nothing but a
+retry, and no job lost or answered twice.
+
+    mag -m JobQueue::Soak.start -- 3600     (seconds)
+"""
+Soak subclass: Object
+  instanceVars: service errors tally lock
+
+  "`mag test` runs this."
+  classMethod: test [ ^self new runFor: 2 clients: 16 ]
+
+  classMethod: start [
+      ^self new runFor: (System args isEmpty ifTrue: [60] ifFalse: [System args first asInteger]) clients: 16
+  ]
+
+  method: initialize [
+      errors := OrderedCollection new.
+      tally := Bag new.
+      lock := Mutex new
+  ]
+
+  "Answer the exit code: 0 if all went well."
+  method: runFor: seconds clients: count [
+      | deadline group stats |
+      service := Service port: 0 workers: 8 capacity: 40 timeLimit: 500.
+      service start value.
+      deadline := DateTime now epochMillis + (seconds * 1000).
+      group := WaitGroup new.
+      1 to: count do: [:n | group wrap: [self clientUntil: deadline random: (Random new: n)]].
+      group wait.
+      service stop.
+
+      stats := service queue stats.
+      self check: (stats at: #waiting) = 0 or: 'jobs were left waiting'.
+      self check: (stats at: #accepted) = ((stats at: #done) + (stats at: #failed)) or: 'jobs were lost: ', stats printString.
+      self check: (stats at: #accepted) = tally size or: 'clients saw ', tally size printString, ' jobs of ', stats printString.
+      #('sum' 'mistake' 'loop' 'escape' 'crash') do: [:kind |
+          self check: (tally occurrencesOf: kind) > 0 or: 'nobody tried a ', kind
+      ].
+      (errors isEmpty ifTrue: ['All was well.'] ifFalse: [errors size printString, ' errors']) println.
+      (errors size > 20 ifTrue: [errors first: 20] ifFalse: [errors]) do: [:text | text println].
+      ^errors size
+  ]
+
+  method: check: aBoolean or: aString [ aBoolean ifFalse: [lock critical: [errors add: aString]] ]
+
+  method: clientUntil: deadline random: random [
+      | http |
+      http := HttpClient new.
+      [
+          [DateTime now epochMillis < deadline] whileTrue: [self oneJob: random with: http]
+      ] on: Error do: [:e | self check: false or: 'client: ', e class name, ': ', e messageText]
+  ]
+
+  method: oneJob: random with: http [
+      | dice n |
+      dice := random nextInt: 1000.
+      n := random nextInt: 300.
+      dice < 900 ifTrue: [^self submit: '(1 to: ', n printString, ') inject: 0 into: [:a :b | a + b]' kind: 'sum'
+          expect: 'done' with: (n * (n + 1) // 2) printString via: http].
+      dice < 960 ifTrue: [^self submit: n printString, ' zork' kind: 'mistake'
+          expect: 'failed' with: 'MessageNotUnderstood: ', n printString, ' does not understand #zork' via: http].
+      dice < 980 ifTrue: [^self submit: 'File exists: ''/''' kind: 'escape'
+          expect: 'failed' with: 'RestrictedGlobal: access to restricted global ''File'' (read) from a restricted process' via: http].
+      dice < 995 ifTrue: [^self submit: 'crash' kind: 'crash'
+          expect: 'failed' with: 'killed 3 workers' via: http].
+      self submit: '[true] whileTrue: []' kind: 'loop'
+          expect: 'failed' with: 'Error: took too long' via: http
+  ]
+
+  method: submit: source kind: kind expect: state with: result via: http [
+      | response job |
+      response := (http post: service url, '/jobs' body: source) value.
+      response status = 503 ifTrue: [^Process sleep: 5].
+      job := Json decode: response body.
+      lock critical: [tally add: kind].
+      [#('done' 'failed') includes: (job at: 'state')] whileFalse: [
+          response := (http get: service url, '/jobs/', (job at: 'id') printString, '?wait=1000') value.
+          response status = 200 ifFalse: [^self check: false or: 'job got lost: ', response body].
+          job := Json decode: response body
+      ].
+      self
+          check: ((job at: 'state') = state and: [(job at: 'result') = result and: [(job at: 'source') = source]])
+          or: 'expected ', state, ' ', result, ' but got ', job printString
+  ]

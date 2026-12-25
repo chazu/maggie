@@ -77,7 +77,7 @@ func TestMailboxPrimitive_ForkedProcessCurrent(t *testing.T) {
 	done := make(chan Value)
 	go func() {
 		interp := vm.newForkedInterpreter(nil)
-		interp.processID = proc.id
+		interp.bindProcess(proc)
 		vm.registerInterpreter(interp)
 		defer vm.unregisterInterpreter()
 

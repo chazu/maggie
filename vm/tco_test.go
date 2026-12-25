@@ -50,7 +50,7 @@ func buildTCOFactorial(interp *Interpreter) (*Class, *CompiledMethod) {
 	// arg2: acc * n
 	bc.EmitByte(OpPushTemp, 1) // acc
 	bc.EmitByte(OpPushTemp, 0) // n
-	bc.Emit(OpSendTimes) // acc * n
+	bc.Emit(OpSendTimes)       // acc * n
 
 	// Tail send
 	bc.EmitSend(OpTailSend, uint16(selID), 2)

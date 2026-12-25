@@ -176,8 +176,7 @@ Guide08ErrorHandling subclass: Object
   error reason.
 
   This is the stdlib's own doctrine (see docs/CONVENTIONS.md): `File`
-  reads and writes, every `HttpClient` request, `Regex`, and the Cue
-  bindings all return Results. For example:
+  reads and writes, every `HttpClient` request and `Regex` all return Results. For example:
 
   ```example
   (File readFileContents: '/etc/hosts')
@@ -187,7 +186,7 @@ Guide08ErrorHandling subclass: Object
 
   ```example
   (HttpClient new get: 'http://example.com/api')
-      onSuccess: [:body | body print]
+      onSuccess: [:response | response body print]
       onFailure: [:reason | ('request failed: ', reason) print]
   ```
 

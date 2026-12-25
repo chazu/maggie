@@ -28,7 +28,7 @@ func expectSignal(t *testing.T, what string, fn func()) {
 // corrupted — later `wait` returned immediately and a subsequent done/fork
 // panicked 'negative WaitGroup counter'.
 func TestWaitGroupNegativeAddSignalsWithoutCorrupting(t *testing.T) {
-	for _, sel := range []string{"add:", "primAdd:"} {
+	for _, sel := range []string{"add:"} {
 		v := NewVM()
 		wg := v.Send(v.classValue(v.WaitGroupClass), "new", nil)
 

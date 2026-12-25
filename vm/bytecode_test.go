@@ -435,11 +435,11 @@ func TestBuildAndReadComplete(t *testing.T) {
 	b := NewBytecodeBuilder()
 
 	// Build a simple method: push 1, push 2, add, return
-	b.Emit(OpPushSelf)                // push receiver
-	b.EmitInt8(OpPushInt8, 1)         // push 1
-	b.EmitInt8(OpPushInt8, 2)         // push 2
-	b.Emit(OpSendPlus)                // send +
-	b.Emit(OpReturnTop)               // return result
+	b.Emit(OpPushSelf)        // push receiver
+	b.EmitInt8(OpPushInt8, 1) // push 1
+	b.EmitInt8(OpPushInt8, 2) // push 2
+	b.Emit(OpSendPlus)        // send +
+	b.Emit(OpReturnTop)       // return result
 
 	// Read it back
 	r := NewBytecodeReader(b.Bytes())
@@ -481,12 +481,12 @@ func TestBuildConditional(t *testing.T) {
 	endLabel := b.NewLabel()
 
 	// if condition then trueValue else falseValue
-	b.EmitByte(OpPushTemp, 0)        // push condition
+	b.EmitByte(OpPushTemp, 0) // push condition
 	b.EmitJump(OpJumpFalse, elseLabel)
-	b.Emit(OpPushTrue)               // true branch
+	b.Emit(OpPushTrue) // true branch
 	b.EmitJump(OpJump, endLabel)
 	b.Mark(elseLabel)
-	b.Emit(OpPushFalse)              // false branch
+	b.Emit(OpPushFalse) // false branch
 	b.Mark(endLabel)
 	b.Emit(OpReturnTop)
 

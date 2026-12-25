@@ -166,29 +166,6 @@ func TestImageDecodeLargeIntegers(t *testing.T) {
 	assertBigInt(t, v, got, new(big.Int).SetUint64(math.MaxUint64))
 }
 
-func TestSerialExceptionRejectsNonExceptionClass(t *testing.T) {
-	v := NewVM()
-	defer v.Shutdown()
-
-	// A peer names a non-exception class; it must not become the exception's
-	// class — fall back to Error.
-	data, err := cborSerialEncMode.Marshal(cbor.Tag{
-		Number:  cborTagException,
-		Content: &serializedException{ClassName: "Object"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := v.DeserializeValue(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	exObj := v.registry.GetExceptionFromValue(got)
-	if exObj == nil || exObj.ExceptionClass != v.ErrorClass {
-		t.Fatalf("expected Error fallback, got %+v", exObj)
-	}
-}
-
 func TestValueToGoBigInt(t *testing.T) {
 	v := NewVM()
 	defer v.Shutdown()

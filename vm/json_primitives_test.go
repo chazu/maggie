@@ -84,7 +84,7 @@ func TestJsonEncodeDictionary(t *testing.T) {
 	d := vm.registry.GetDictionaryObject(dict)
 	key := vm.registry.NewStringValue("name")
 	val := vm.registry.NewStringValue("Alice")
-	d.Set(vm.registry, key, val)
+	d.SetKey(vm, key, val)
 
 	result := vm.Send(jsonClass, "primEncode:", []Value{dict})
 	assertStringResult(t, vm, result, `{"name":"Alice"}`)
@@ -101,10 +101,10 @@ func TestJsonEncodeNested(t *testing.T) {
 	d := vm.registry.GetDictionaryObject(dict)
 
 	key1 := vm.registry.NewStringValue("items")
-	d.Set(vm.registry, key1, innerArr)
+	d.SetKey(vm, key1, innerArr)
 
 	key2 := vm.registry.NewStringValue("ok")
-	d.Set(vm.registry, key2, True)
+	d.SetKey(vm, key2, True)
 
 	result := vm.Send(jsonClass, "primEncode:", []Value{dict})
 	if !IsStringValue(result) {
@@ -148,7 +148,7 @@ func TestJsonEncodePretty(t *testing.T) {
 	d := vm.registry.GetDictionaryObject(dict)
 	key := vm.registry.NewStringValue("key")
 	val := vm.registry.NewStringValue("value")
-	d.Set(vm.registry, key, val)
+	d.SetKey(vm, key, val)
 
 	result := vm.Send(jsonClass, "primEncodePretty:", []Value{dict})
 	if !IsStringValue(result) {
@@ -272,7 +272,7 @@ func TestJsonDecodeDictionary(t *testing.T) {
 	}
 	// Check name
 	nameKey := vm.registry.NewStringValue("name")
-		nameVal, ok := dict.Get(vm.registry, nameKey)
+	nameVal, ok := dict.GetKey(vm, nameKey)
 	if !ok {
 		t.Fatal("Missing 'name' key")
 	}
@@ -280,7 +280,7 @@ func TestJsonDecodeDictionary(t *testing.T) {
 
 	// Check age
 	ageKey := vm.registry.NewStringValue("age")
-		ageVal, ok := dict.Get(vm.registry, ageKey)
+	ageVal, ok := dict.GetKey(vm, ageKey)
 	if !ok {
 		t.Fatal("Missing 'age' key")
 	}
@@ -299,7 +299,7 @@ func TestJsonDecodeNested(t *testing.T) {
 	}
 	dict := vm.registry.GetDictionaryObject(result)
 	itemsKey := vm.registry.NewStringValue("items")
-		items, ok := dict.Get(vm.registry, itemsKey)
+	items, ok := dict.GetKey(vm, itemsKey)
 	if !ok {
 		t.Fatal("Missing 'items' key")
 	}
@@ -636,7 +636,7 @@ func TestJsonLargePayload(t *testing.T) {
 		d := vm.registry.GetDictionaryObject(dict)
 		key := vm.registry.NewStringValue("index")
 		val := FromSmallInt(int64(i))
-		d.Set(vm.registry, key, val)
+		d.SetKey(vm, key, val)
 		elems[i] = dict
 	}
 	arr := vm.NewArrayWithElements(elems)

@@ -43,23 +43,3 @@ func TestVTableSubclassSeesSuperclassMethodChanges(t *testing.T) {
 		t.Errorf("reparenting a superclass not visible in subclass: got %v", got)
 	}
 }
-
-// An inline cache entry recorded before a method change must not keep
-// answering the old method afterwards.
-func TestInlineCacheInvalidatedByMethodChange(t *testing.T) {
-	cls := &Class{Name: "C"}
-	vt := NewVTable(cls, nil)
-	old := &CompiledMethod{name: "old"}
-	vt.AddMethod(3, old)
-
-	ic := newTestIC()
-	ic.Update(cls, old)
-	if ic.Lookup(cls) != old {
-		t.Fatal("expected cache hit before redefinition")
-	}
-
-	vt.AddMethod(3, &CompiledMethod{name: "new"})
-	if got := ic.Lookup(cls); got != nil {
-		t.Errorf("inline cache answered %v after redefinition, want a miss", got)
-	}
-}

@@ -1,0 +1,73 @@
+"""An account, for tests that need ordinary objects with state."""
+Account subclass: Object
+  instanceVars: owner balance
+  classMethod: owner: aName [ ^self new setOwner: aName ]
+  method: setOwner: aName [ owner := aName. balance := 0 ]
+  method: owner [ ^owner ]
+  method: balance [ ^balance ]
+  method: deposit: n [ balance := balance + n ]
+  method: withdraw: n [
+      n > balance ifTrue: [^InsufficientFunds new amount: n - balance; signal: 'short'].
+      balance := balance - n
+  ]
+  method: printOn: aStream [
+      super printOn: aStream.
+      aStream nextPutAll: ' of '; print: owner
+  ]
+
+InsufficientFunds subclass: Error
+  instanceVars: amount
+  method: amount [ ^amount ]
+  method: amount: n [ amount := n ]
+
+"""A value object with its own = and hash."""
+Point2 subclass: Object
+  instanceVars: x y
+  classMethod: x: ax y: ay [ ^self new setX: ax y: ay ]
+  method: setX: ax y: ay [ x := ax. y := ay ]
+  method: x [ ^x ]
+  method: y [ ^y ]
+  method: + other [ ^self class x: x + other x y: y + other y ]
+  method: = other [ ^(other isKindOf: Point2) and: [x = other x and: [y = other y]] ]
+  method: hash [ ^x hash bitXor: y hash ]
+  method: printOn: aStream [ aStream print: x; nextPut: $@; print: y ]
+
+Shape subclass: Object
+  method: area [ ^self subclassResponsibility ]
+  method: describe [ ^'area ', self area printString ]
+  method: missingSuper [ ^super noSuchMethodAnywhere ]
+
+Square subclass: Shape
+  instanceVars: side
+  classVars: Made
+  classMethod: side: n [ Made := (Made ifNil: [0]) + 1. ^self new setSide: n ]
+  classMethod: made [ ^Made ]
+  method: setSide: n [ side := n ]
+  method: area [ ^side * side ]
+  method: describe [ ^'square ', super describe ]
+
+"""Escaping blocks and non-local return."""
+Escape subclass: Object
+  method: firstOver: n in: coll [ coll do: [:e | e > n ifTrue: [^e]]. ^#none ]
+  method: returner [ ^[:x | ^x] ]
+  method: callReturner [ self returner value: 1. ^#unreachable ]
+  method: counter [ | n | n := 0. ^[n := n + 1] ]
+  method: ensureLog: log [ [^#returned] ensure: [log add: #ensured] ]
+  method: through: aBlock [ ^aBlock value ]
+  method: nested [ self through: [self through: [^#inner]]. ^#outer ]
+  method: detectIn: coll [ ^coll inject: 0 into: [:a :b | b = 3 ifTrue: [^#found]. a + b] ]
+  method: sortEscape [ #(3 1 2) asSortedCollection: [:a :b | ^#escaped]. ^#no ]
+  method: undefinedName [ ^NoSuchThing ]
+
+"""Overrides doesNotUnderstand:, as proxies do."""
+Proxy subclass: Object
+  method: doesNotUnderstand: aMessage [ ^aMessage selector -> aMessage arguments ]
+
+"""A key that hashes like every other of its kind."""
+Collider subclass: Object
+  instanceVars: value
+  classMethod: with: v [ ^self new setValue: v ]
+  method: setValue: v [ value := v ]
+  method: value [ ^value ]
+  method: hash [ ^1 ]
+  method: = other [ ^(other isKindOf: Collider) and: [value = other value] ]

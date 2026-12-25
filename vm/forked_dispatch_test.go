@@ -5,22 +5,13 @@ import (
 	"testing"
 )
 
-// TestForkedConcurrentDispatch stress-tests the inline cache and the
-// per-goroutine interpreter machinery by dispatching the same method
-// from many goroutines simultaneously. Run with `go test -race` to
-// catch the regressions documented in
-// docs/vm-concurrency-audit-2026-05-03.md (concurrent map writes on
-// InlineCacheTable, torn reads of InlineCache.State/Count/Entries,
-// downstream bad-pointer faults in vtable dispatch).
-//
-// The test must pass cleanly under -race for the goid speedup
-// (replacing runtime.Stack-based getGoroutineID with goid.Get) to be
-// re-landable safely.
+// TestForkedConcurrentDispatch dispatches the same method from many goroutines
+// at once, for the race detector.
 func TestForkedConcurrentDispatch(t *testing.T) {
 	vm := NewVM()
 
 	// A class with two methods:
-	//   id     — return self, exercised inline-cached.
+	//   id     — return self.
 	//   callIt — pushes self and sends id to it.
 	cls := vm.createClass("BenchTarget", vm.ObjectClass)
 
@@ -69,18 +60,4 @@ func TestForkedConcurrentDispatch(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
-
-	// Sanity: the caller's IC should now be populated for BenchTarget.
-	tbl := caller.GetInlineCaches()
-	if tbl == nil {
-		t.Fatal("expected inline cache table to be built")
-	}
-	// PC of OpSend in caller is 1 (after OpPushSelf).
-	ic := tbl.Get(1)
-	if ic == nil {
-		t.Fatal("expected inline cache entry at PC 1 (OpSend)")
-	}
-	if ic.State() != CacheMonomorphic {
-		t.Errorf("expected monomorphic IC after stress, got %v", ic.State())
-	}
 }

@@ -21,7 +21,7 @@ func TestEvaluateWithLocals_ReadLocal(t *testing.T) {
 	locals := vmInst.Registry().NewDictionaryValue()
 	dict := vmInst.Registry().GetDictionaryObject(locals)
 	xKey := vmInst.Symbols.SymbolValue("x")
-	dict.Set(vmInst.Registry(), xKey, vm.FromSmallInt(42))
+	dict.SetKey(vmInst, xKey, vm.FromSmallInt(42))
 
 	// Evaluate: x + 1 (should read x from locals)
 	source := vmInst.Registry().NewStringValue("x + 1")
@@ -55,7 +55,7 @@ func TestEvaluateWithLocals_WriteLocal(t *testing.T) {
 	// Verify y is in the locals dictionary
 	dict := vmInst.Registry().GetDictionaryObject(locals)
 	yKey := vmInst.Symbols.SymbolValue("y")
-	val, ok := dict.Get(vmInst.Registry(), yKey)
+	val, ok := dict.GetKey(vmInst, yKey)
 	if !ok {
 		t.Fatal("Expected y to be in locals dictionary")
 	}
@@ -79,14 +79,14 @@ func TestEvaluateWithLocals_ModifyExistingLocal(t *testing.T) {
 	locals := vmInst.Registry().NewDictionaryValue()
 	dict := vmInst.Registry().GetDictionaryObject(locals)
 	xKey := vmInst.Symbols.SymbolValue("x")
-	dict.Set(vmInst.Registry(), xKey, vm.FromSmallInt(10))
+	dict.SetKey(vmInst, xKey, vm.FromSmallInt(10))
 
 	// Evaluate: x := x * 5 (should modify x in locals)
 	source := vmInst.Registry().NewStringValue("x := x * 5")
 	vmInst.Send(compilerClass, "evaluate:withLocals:", []vm.Value{source, locals})
 
 	// Verify x was updated in locals
-	val, _ := dict.Get(vmInst.Registry(), xKey)
+	val, _ := dict.GetKey(vmInst, xKey)
 	if !val.IsSmallInt() || val.SmallInt() != 50 {
 		t.Errorf("Expected x=50 in locals, got: %v", val)
 	}
@@ -126,7 +126,7 @@ func TestEvaluateWithLocals_LocalShadowsGlobal(t *testing.T) {
 	locals := vmInst.Registry().NewDictionaryValue()
 	dict := vmInst.Registry().GetDictionaryObject(locals)
 	xKey := vmInst.Symbols.SymbolValue("x")
-	dict.Set(vmInst.Registry(), xKey, vm.FromSmallInt(5))
+	dict.SetKey(vmInst, xKey, vm.FromSmallInt(5))
 
 	// Evaluate: x (should read local x=5, not global x=1000)
 	source := vmInst.Registry().NewStringValue("x")
@@ -165,14 +165,14 @@ func TestEvaluateWithLocals_ScopeIsolation(t *testing.T) {
 	// Verify scope 1 still has x = 42
 	dict1 := vmInst.Registry().GetDictionaryObject(locals1)
 	xKey := vmInst.Symbols.SymbolValue("x")
-	val1, _ := dict1.Get(vmInst.Registry(), xKey)
+	val1, _ := dict1.GetKey(vmInst, xKey)
 	if !val1.IsSmallInt() || val1.SmallInt() != 42 {
 		t.Errorf("Scope 1: expected x=42, got: %v", val1)
 	}
 
 	// Verify scope 2 has x = 99
 	dict2 := vmInst.Registry().GetDictionaryObject(locals2)
-	val2, _ := dict2.Get(vmInst.Registry(), xKey)
+	val2, _ := dict2.GetKey(vmInst, xKey)
 	if !val2.IsSmallInt() || val2.SmallInt() != 99 {
 		t.Errorf("Scope 2: expected x=99, got: %v", val2)
 	}
@@ -212,10 +212,10 @@ func TestEvaluateWithLocals_MultipleLocals(t *testing.T) {
 	dict := vmInst.Registry().GetDictionaryObject(locals)
 
 	aKey := vmInst.Symbols.SymbolValue("a")
-	dict.Put(vmInst.Registry(), aKey, vm.FromSmallInt(10))
+	dict.SetKey(vmInst, aKey, vm.FromSmallInt(10))
 
 	bKey := vmInst.Symbols.SymbolValue("b")
-	dict.Put(vmInst.Registry(), bKey, vm.FromSmallInt(20))
+	dict.SetKey(vmInst, bKey, vm.FromSmallInt(20))
 
 	// Evaluate: a + b
 	source := vmInst.Registry().NewStringValue("a + b")

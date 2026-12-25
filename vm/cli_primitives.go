@@ -371,6 +371,9 @@ func (vm *VM) runCliBlock(w *CliCommandWrapper, args []string) {
 		if r == nil {
 			return
 		}
+		if _, unhandled := r.(SignaledException); isUnwinding(r) && !unhandled {
+			panic(r) // on its way to an on:do: outside the run block
+		}
 		// Unwind the interpreter back to where the run block started so the
 		// outer dispatch loop doesn't try to continue executing block bytecode.
 		if interp != nil {
@@ -389,12 +392,6 @@ func (vm *VM) runCliBlock(w *CliCommandWrapper, args []string) {
 			fmt.Fprintln(w.Cobra.ErrOrStderr(), "Error: "+reason)
 			w.exitCode = 1
 			return
-		}
-		if _, ok := r.(NonLocalReturn); ok {
-			// A non-local return escaping the run block means the block's
-			// home method is still on the caller's stack — propagate so the
-			// interpreter's usual unwinding logic runs.
-			panic(r)
 		}
 		// Raw panics surface as stderr messages too.
 		fmt.Fprintf(w.Cobra.ErrOrStderr(), "Error: %v\n", r)
@@ -447,4 +444,3 @@ func (vm *VM) cliResolveWriter(v Value) (io.Writer, bool) {
 	w, ok := goVal.(io.Writer)
 	return w, ok
 }
-

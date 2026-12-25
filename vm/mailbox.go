@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"math"
 	"sync"
 	"time"
 )
@@ -15,9 +16,8 @@ const DefaultMailboxCapacity = 4096
 type Mailbox struct {
 	mu       sync.Mutex
 	cond     *sync.Cond
-	buf      []Value
+	buf      []Value // a ring that grows as needed
 	head     int
-	tail     int
 	count    int
 	capacity int
 	closed   bool
@@ -27,7 +27,6 @@ type Mailbox struct {
 // NewMailbox creates a mailbox with the given capacity.
 func NewMailbox(capacity int) *Mailbox {
 	m := &Mailbox{
-		buf:      make([]Value, capacity),
 		capacity: capacity,
 	}
 	m.cond = sync.NewCond(&m.mu)
@@ -35,16 +34,27 @@ func NewMailbox(capacity int) *Mailbox {
 }
 
 // TrySend enqueues a message. Returns false if the mailbox is full or closed.
-// This is the only send operation — it never blocks. Backpressure is the
-// caller's responsibility.
-func (m *Mailbox) TrySend(msg Value) bool {
+// It never blocks: backpressure is the caller's responsibility.
+func (m *Mailbox) TrySend(msg Value) bool { return m.send(msg, m.capacity) }
+
+// sendNotice enqueues news of a process's death. A full mailbox does not stop
+// it: a supervisor that missed the news would wait forever.
+func (m *Mailbox) sendNotice(msg Value) bool { return m.send(msg, math.MaxInt) }
+
+func (m *Mailbox) send(msg Value, limit int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.count >= m.capacity {
+	if m.closed || m.count >= limit {
 		return false
 	}
-	m.buf[m.tail] = msg
-	m.tail = (m.tail + 1) % m.capacity
+	if m.count == len(m.buf) { // full, or never used: most processes get no mail
+		grown := make([]Value, max(8, 2*len(m.buf)))
+		for i := range m.count {
+			grown[i] = m.buf[(m.head+i)%len(m.buf)]
+		}
+		m.buf, m.head = grown, 0
+	}
+	m.buf[(m.head+m.count)%len(m.buf)] = msg
 	m.count++
 	m.version++
 	m.cond.Broadcast()
@@ -114,7 +124,7 @@ func (m *Mailbox) Snapshot() ([]Value, uint64) {
 	defer m.mu.Unlock()
 	snap := make([]Value, m.count)
 	for i := 0; i < m.count; i++ {
-		snap[i] = m.buf[(m.head+i)%m.capacity]
+		snap[i] = m.buf[(m.head+i)%len(m.buf)]
 	}
 	return snap, m.version
 }
@@ -127,7 +137,7 @@ func (m *Mailbox) RemoveAtVersion(logicalIndex int, expectedVersion uint64) (Val
 	if m.version != expectedVersion || logicalIndex >= m.count {
 		return Nil, false
 	}
-	idx := (m.head + logicalIndex) % m.capacity
+	idx := (m.head + logicalIndex) % len(m.buf)
 	val := m.buf[idx]
 	m.removeAt(logicalIndex)
 	m.version++
@@ -171,7 +181,7 @@ func (m *Mailbox) Count() int {
 func (m *Mailbox) dequeue() Value {
 	val := m.buf[m.head]
 	m.buf[m.head] = Nil // clear for GC
-	m.head = (m.head + 1) % m.capacity
+	m.head = (m.head + 1) % len(m.buf)
 	m.count--
 	m.version++
 	return val
@@ -185,11 +195,11 @@ func (m *Mailbox) removeAt(logicalIndex int) {
 	}
 	// Shift elements toward the head to fill the gap
 	for j := logicalIndex; j > 0; j-- {
-		dst := (m.head + j) % m.capacity
-		src := (m.head + j - 1) % m.capacity
+		dst := (m.head + j) % len(m.buf)
+		src := (m.head + j - 1) % len(m.buf)
 		m.buf[dst] = m.buf[src]
 	}
 	m.buf[m.head] = Nil // clear for GC
-	m.head = (m.head + 1) % m.capacity
+	m.head = (m.head + 1) % len(m.buf)
 	m.count--
 }

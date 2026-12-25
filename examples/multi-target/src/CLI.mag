@@ -1,3 +1,5 @@
+namespace: 'MultiTarget'
+
 CLI subclass: Object
 
   classMethod: main [

@@ -17,23 +17,21 @@ type RuntimeConfig struct {
 	InitialStack    int    `toml:"initial-stack"`
 	InitialFrames   int    `toml:"initial-frames"`
 	MailboxCapacity int    `toml:"mailbox-capacity"`
-	GCInterval      string `toml:"gc-interval"` // e.g. "30s", "1m"
 }
 
 // Manifest represents a maggie.toml project configuration.
 type Manifest struct {
-	Project         Project                `toml:"project"`
-	Source          Source                 `toml:"source"`
-	Dependencies    map[string]Dependency  `toml:"dependencies"`
-	DevDependencies map[string]Dependency  `toml:"dev-dependencies"`
-	Image           ImageConfig            `toml:"image"`
-	GoWrap          GoWrapConfig           `toml:"go-wrap"`
-	Sync            SyncConfig             `toml:"sync"`
-	Trust           TrustConfig            `toml:"trust"`
-	Test            TestConfig             `toml:"test"`
-	Scripts         ScriptsConfig          `toml:"scripts"`
-	Targets         []TargetConfig         `toml:"target"`
-	Runtime         RuntimeConfig          `toml:"runtime"`
+	Project         Project               `toml:"project"`
+	Source          Source                `toml:"source"`
+	Dependencies    map[string]Dependency `toml:"dependencies"`
+	DevDependencies map[string]Dependency `toml:"dev-dependencies"`
+	Image           ImageConfig           `toml:"image"`
+	GoWrap          GoWrapConfig          `toml:"go-wrap"`
+	Trust           []TrustedNode         `toml:"trust"`
+	Test            TestConfig            `toml:"test"`
+	Scripts         ScriptsConfig         `toml:"scripts"`
+	Targets         []TargetConfig        `toml:"target"`
+	Runtime         RuntimeConfig         `toml:"runtime"`
 
 	// Dir is the directory containing the maggie.toml file (set at load time).
 	Dir string `toml:"-"`
@@ -70,7 +68,7 @@ type Dependency struct {
 
 // ImageConfig configures image output.
 type ImageConfig struct {
-	Output        string `toml:"output"`
+	Output string `toml:"output"`
 	// IncludeSource is nil when unset: source is kept by default, and a
 	// [[target]] inherits the top-level value unless it sets its own.
 	IncludeSource *bool `toml:"include-source"`
@@ -84,7 +82,7 @@ func (c ImageConfig) KeepsSource() bool {
 
 // GoWrapConfig configures Go package wrapping.
 type GoWrapConfig struct {
-	Output   string         `toml:"output"`
+	Output   string          `toml:"output"`
 	Packages []GoWrapPackage `toml:"packages"`
 }
 
@@ -94,26 +92,11 @@ type GoWrapPackage struct {
 	Include []string `toml:"include"`
 }
 
-// SyncConfig configures the content distribution protocol.
-type SyncConfig struct {
-	Capabilities []string `toml:"capabilities"` // e.g., ["File", "HTTP"]
-	Listen       string   `toml:"listen"`       // e.g., ":8081"
-	Peers        []string `toml:"peers"`        // e.g., ["localhost:8082"]
-}
-
-// TrustConfig configures the node trust model.
-type TrustConfig struct {
-	Default           string      `toml:"default"`            // default perms for unknown peers
-	BanThreshold      int         `toml:"ban-threshold"`      // hash mismatches before auto-ban
-	SpawnRestrictions []string    `toml:"spawn-restrictions"` // globals hidden from remote spawns
-	Peers             []TrustPeer `toml:"peer"`               // explicitly configured peers
-}
-
-// TrustPeer is an explicitly configured peer with permissions.
-type TrustPeer struct {
-	ID    string `toml:"id"`    // Ed25519 public key, hex-encoded
-	Name  string `toml:"name"`  // human-readable label
-	Perms string `toml:"perms"` // comma-separated: sync, message, spawn, all
+// TrustedNode is another node that may connect, and what it may do here.
+type TrustedNode struct {
+	Name string   `toml:"name"` // for the reader of the file
+	ID   string   `toml:"id"`   // what `mag node` prints over there
+	May  []string `toml:"may"`  // any of "message" and "spawn"
 }
 
 // TestConfig configures test execution.

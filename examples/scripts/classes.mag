@@ -1,0 +1,72 @@
+"Classes and exceptions: a bank that never loses a cent."
+
+InsufficientFunds subclass: Error
+  instanceVars: missing
+
+  method: missing [ ^missing ]
+
+  method: missing: amount [ missing := amount ]
+
+  method: messageText [ ^'short of ' , missing printString ]
+
+Account subclass: Object
+  instanceVars: owner balance
+
+  classMethod: for: aName [
+      ^self new setOwner: aName
+  ]
+
+  "`new` sends initialize."
+  method: initialize [ balance := 0 ]
+
+  method: setOwner: aName [ owner := aName ]
+
+  method: balance [ ^balance ]
+
+  method: deposit: amount [
+      amount > 0 ifFalse: [^self error: 'deposit something'].
+      balance := balance + amount
+  ]
+
+  method: withdraw: amount [
+      amount > balance ifTrue: [
+        ^InsufficientFunds new missing: amount - balance;
+           signal
+      ].
+      balance := balance - amount
+  ]
+
+  "Either both sides change or neither does."
+  method: transfer: amount to: anAccount [
+      self withdraw: amount.
+      [anAccount deposit: amount] ifCurtailed: [balance := balance + amount]
+  ]
+
+  method: printOn: aStream [
+      aStream nextPutAll: owner;
+         nextPutAll: ' has ';
+         print: balance
+  ]
+
+SavingsAccount subclass: Account
+
+  "A rate of 1/50 is 2%, exactly."
+  method: addInterest: rate [ self deposit: balance * rate ]
+
+| ann bob |
+ann := Account for: 'Ann'.
+bob := SavingsAccount for: 'Bob'.
+ann deposit: 100.
+ann transfer: 30 to: bob.
+bob addInterest: 1 / 50.
+{ann. bob} do: [:account | account println].
+[ann transfer: 500 to: bob] on: InsufficientFunds
+  do: [:e | ('Refused: ' , e messageText) println].
+
+"A handler can also mend the problem and try again."
+[ann transfer: 100 to: bob] on: InsufficientFunds
+  do: [:e |
+  ann deposit: e missing.
+  e retry
+].
+{ann. bob} do: [:account | account println]

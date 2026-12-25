@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,8 +19,8 @@ import (
 type VMConfig struct {
 	MaxStackDepth   int // Operand stack depth limit (default: 131072)
 	MaxFrameDepth   int // Call frame depth limit (default: 8192)
-	InitialStack    int // Initial stack allocation (default: 2048)
-	InitialFrames   int // Initial frame allocation (default: 512)
+	InitialStack    int // Initial stack allocation (default: 128)
+	InitialFrames   int // Initial frame allocation (default: 16)
 	MailboxCapacity int // Process mailbox capacity (default: 4096)
 }
 
@@ -80,59 +81,69 @@ type VM struct {
 	globalsMu sync.RWMutex // protects globals for concurrent access
 
 	// Well-known classes (for fast-path checks and bootstrapping)
-	ObjectClass              *Class
-	ClassClass               *Class
-	MetaclassClass           *Class
-	BlockClass               *Class
-	BooleanClass             *Class
-	TrueClass                *Class
-	FalseClass               *Class
-	UndefinedObjectClass     *Class
-	MagnitudeClass           *Class
-	NumberClass              *Class
-	SmallIntegerClass        *Class
-	BigIntegerClass          *Class
-	FloatClass               *Class
-	CollectionClass          *Class
-	StringClass              *Class
-	SymbolClass              *Class
-	ArrayClass               *Class
-	ByteArrayClass           *Class
-	AssociationClass         *Class
-	DictionaryClass          *Class
-	SetClass                 *Class
-	CompiledMethodClass      *Class
-	ChannelClass             *Class
-	ProcessClass             *Class
-	MutexClass               *Class
-	WaitGroupClass           *Class
-	SemaphoreClass           *Class
-	CancellationContextClass *Class
-	ResultClass              *Class
-	SuccessClass             *Class
-	FailureClass             *Class
-	ContextClass             *Class
-	WeakReferenceClass       *Class
-	CharacterClass           *Class
-	MessageClass             *Class
-	RandomClass              *Class
-	ArrayListClass           *Class
+	ObjectClass                 *Class
+	ClassClass                  *Class
+	MetaclassClass              *Class
+	BlockClass                  *Class
+	BooleanClass                *Class
+	TrueClass                   *Class
+	FalseClass                  *Class
+	UndefinedObjectClass        *Class
+	MagnitudeClass              *Class
+	NumberClass                 *Class
+	IntegerClass                *Class
+	FractionClass               *Class
+	SmallIntegerClass           *Class
+	BigIntegerClass             *Class
+	FloatClass                  *Class
+	CollectionClass             *Class
+	StringClass                 *Class
+	SymbolClass                 *Class
+	ArrayClass                  *Class
+	ByteArrayClass              *Class
+	AssociationClass            *Class
+	DictionaryClass             *Class
+	IdentityDictionaryClass     *Class
+	CompiledMethodClass         *Class
+	ChannelClass                *Class
+	ProcessClass                *Class
+	MutexClass                  *Class
+	WaitGroupClass              *Class
+	SemaphoreClass              *Class
+	CancellationContextClass    *Class
+	ResultClass                 *Class
+	SuccessClass                *Class
+	FailureClass                *Class
+	ContextClass                *Class
+	WeakReferenceClass          *Class
+	CharacterClass              *Class
+	MessageClass                *Class
+	RandomClass                 *Class
+	SequenceableCollectionClass *Class
+	OrderedCollectionClass      *Class
 
 	// Exception hierarchy
 	ExceptionClass            *Class
 	ErrorClass                *Class
 	MessageNotUnderstoodClass *Class
-	ZeroDivideClass           *Class
-	SubscriptOutOfBoundsClass *Class
-	PrimitiveErrorClass       *Class
-	TypeErrorClass            *Class
-	StackOverflowClass        *Class
-	RestrictedGlobalClass     *Class
-	NotFoundClass             *Class
-	KeyNotFoundClass          *Class
-	WarningClass              *Class
-	HaltClass                 *Class
-	NotificationClass         *Class
+
+	WrongArgumentCountClass     *Class
+	UndefinedVariableClass      *Class
+	BlockCannotReturnClass      *Class
+	IllegalResumeAttemptClass   *Class
+	SubclassResponsibilityClass *Class
+	ZeroDivideClass             *Class
+	SubscriptOutOfBoundsClass   *Class
+	PrimitiveErrorClass         *Class
+	TypeErrorClass              *Class
+	StackOverflowClass          *Class
+	RestrictedGlobalClass       *Class
+	RemoteErrorClass            *Class
+	NotFoundClass               *Class
+	KeyNotFoundClass            *Class
+	WarningClass                *Class
+	HaltClass                   *Class
+	NotificationClass           *Class
 
 	// Interpreter
 	interpreter *Interpreter
@@ -140,6 +151,7 @@ type VM struct {
 	// Goroutine-local interpreter tracking (for forked processes)
 	// Maps goroutine ID to the interpreter running in that goroutine
 	interpreters     sync.Map // int64 -> *Interpreter
+	unreported       sync.Map // *ProcessObject -> string: how it died, until somebody asks or it is printed
 	interpreterCount int32    // number of registered forked interpreters (atomic)
 
 	// Debugger for IDE integration
@@ -163,39 +175,10 @@ type VM struct {
 	FutureClass         *Class
 	NodeClass           *Class
 	RemoteProcessClass  *Class
-	ClusterMemberClass  *Class
+	RemoteChannelClass  *Class
+	dateTimeClass       *Class
 
-	RemoteChannelClass *Class
-
-	// Remote channel registries
-	remoteChannels *remoteChannelRegistry
-	channelExports *channelExportRegistry
-
-	// nodeRefs tracks every live NodeRefData so findNodeRefByID can route
-	// inbound distributed messages by node public key. NodeRef Values are
-	// pointer-carrying kindRemoteRef (Go GC owns their lifetime); this set is a
-	// purely functional reverse index, not a liveness root.
-	nodeRefs   map[*NodeRefData]struct{}
-	nodeRefsMu sync.RWMutex
-
-	// Local node identity keys (loaded lazily; atomic — read on concurrent
-	// serializer/deserializer goroutines, written by nodeIdentity()/
-	// SetNodeIdentityKeys)
-	localIdentity   atomic.Pointer[nodeIdentityHolder]
-	localIdentityMu sync.Mutex // serializes lazy generation
-
-	// NodeRefFactory, LocalListenAddr, RemoteChannelFactory now live
-	// in lateBoundFields with atomic accessors. Use:
-	//   vm.GetNodeRefFactory() / SetNodeRefFactory()
-	//   vm.GetLocalListenAddr() / SetLocalListenAddr()
-	//   vm.GetRemoteChannelFactory() / SetRemoteChannelFactory()
-
-	// Cross-node monitor/link tracking and health monitoring.
-	// healthMonitorMu guards lazy creation of healthMonitor (ensureHealthMonitor
-	// is called from interpreter goroutines and server handlers concurrently).
-	remoteWatches   *RemoteWatchStore
-	healthMonitor   *NodeHealthMonitor
-	healthMonitorMu sync.Mutex
+	nodes nodeRegistry
 
 	// registry holds all VM-local object registries (concurrency, exceptions,
 	// results, contexts, dictionaries, strings, gRPC, HTTP, cells, class vars, etc.).
@@ -210,31 +193,6 @@ type VM struct {
 
 	// goTypeRegistry maps Go reflect.Types to Maggie classes for GoObject dispatch.
 	goTypeRegistry *GoTypeRegistry
-
-	// contentStore indexes compiled methods and class digests by content hash
-	// for the distribution protocol.
-	contentStore *ContentStore
-
-	// RehydratedClasses, samplingProfiler now live in lateBoundFields
-	// (atomic CoW for the map; atomic.Pointer for the profiler).
-
-	// syncRestrictions is the default list of global names to hide when
-	// running received code in a sandbox. Populated from the manifest's
-	// [sync].capabilities at startup.
-	syncRestrictions []string
-
-	// pendingSpawns tracks Futures for forkOn: calls awaiting results from
-	// remote nodes. Keyed by futureID embedded in the SpawnBlock.
-	pendingSpawns *pendingSpawnRegistry
-
-	// pendingReplies tracks Futures for asyncSend:with: request-response calls
-	// awaiting a reply. Keyed by the correlation id carried in the envelope's
-	// ReplyAddress; resolved by the inbound __reply__ handler.
-	pendingReplies *pendingReplyRegistry
-
-	// clusterCore is the membership handle the Cluster/ClusterMember primitives
-	// delegate to (set by the wiring layer; nil = no cluster configured).
-	clusterCore ClusterCore
 
 	// dependents maps objects to their dependent lists for the ST-80
 	// change/update notification protocol. Uses Value identity (==) as key.
@@ -275,12 +233,6 @@ func NewVM(configs ...VMConfig) *VM {
 		processNames:     make(map[string]uint64),
 		processNamesByID: make(map[uint64]string),
 		dependents:       make(map[Value][]Value),
-		remoteChannels:   newRemoteChannelRegistry(),
-		channelExports:   newChannelExportRegistry(),
-		nodeRefs:         make(map[*NodeRefData]struct{}),
-		remoteWatches:    NewRemoteWatchStore(),
-		pendingSpawns:    newPendingSpawnRegistry(),
-		pendingReplies:   newPendingReplyRegistry(),
 	}
 
 	// Bootstrap core classes
@@ -339,17 +291,20 @@ func (vm *VM) newRequestInterpreter() *Interpreter {
 	interp.Classes = vm.Classes
 	interp.globals = vm.globals
 	interp.vm = vm
-	interp.internWellKnownSelectors()
+	interp.wellKnownSelectors = vm.interpreter.wellKnownSelectors
 	return interp
 }
 
-func (vm *VM) newForkedInterpreter(hidden map[string]bool) *Interpreter {
+func (vm *VM) newForkedInterpreter(limits *restriction) *Interpreter {
 	interp := vm.newRequestInterpreter()
 	// Forked processes get copy-on-write global isolation: writes land in a
 	// process-local overlay (localWrites) rather than the shared map, and
-	// `hidden` names are invisible. This is the fork/forkRestricted: semantics.
+	// names that limits hides cannot be used.
 	interp.forked = true
-	interp.hidden = hidden
+	interp.restriction = limits
+	if limits != nil {
+		interp.localWrites = maps.Clone(limits.globals)
+	}
 	return interp
 }
 
@@ -387,36 +342,6 @@ func (vm *VM) RunIsolated(fn func()) {
 	fn()
 }
 
-// inheritedHidden returns the restriction set a fork must run under: a copy of
-// the CALLER's hidden globals merged with any extra restrictions requested for
-// this fork. Restrictions are inherited so a child process can never widen its
-// parent's global view (e.g. a restricted process must not be able to reach
-// Compiler via `[ Compiler evaluate: … ] fork`). Returns nil when there is
-// nothing to hide.
-//
-// MUST be called on the forking (caller's) goroutine, BEFORE the fork goroutine
-// starts — currentInterpreter() has to resolve to the parent process, not the
-// not-yet-registered child.
-func (vm *VM) inheritedHidden(extra map[string]bool) map[string]bool {
-	var callerHidden map[string]bool
-	if caller := vm.currentInterpreter(); caller != nil {
-		callerHidden = caller.hidden
-	}
-	if len(callerHidden) == 0 && len(extra) == 0 {
-		return nil
-	}
-	merged := make(map[string]bool, len(callerHidden)+len(extra))
-	for k := range callerHidden {
-		merged[k] = true
-	}
-	for k, v := range extra {
-		if v {
-			merged[k] = true
-		}
-	}
-	return merged
-}
-
 // ---------------------------------------------------------------------------
 // Bootstrap: Create core classes
 // ---------------------------------------------------------------------------
@@ -447,20 +372,23 @@ func (vm *VM) bootstrap() {
 	// Phase 3: Create magnitude/number hierarchy
 	vm.MagnitudeClass = vm.createClass("Magnitude", vm.ObjectClass)
 	vm.NumberClass = vm.createClass("Number", vm.MagnitudeClass)
-	vm.SmallIntegerClass = vm.createClass("SmallInteger", vm.NumberClass)
-	vm.BigIntegerClass = vm.createClass("BigInteger", vm.NumberClass)
+	vm.IntegerClass = vm.createClass("Integer", vm.NumberClass)
+	vm.SmallIntegerClass = vm.createClass("SmallInteger", vm.IntegerClass)
+	vm.BigIntegerClass = vm.createClass("BigInteger", vm.IntegerClass)
 	vm.FloatClass = vm.createClass("Float", vm.NumberClass)
+	vm.FractionClass = vm.createClassWithIvars("Fraction", vm.NumberClass, []string{"numerator", "denominator"})
 
 	// Phase 4: Create collection hierarchy
 	vm.CollectionClass = vm.createClass("Collection", vm.ObjectClass)
-	vm.StringClass = vm.createClass("String", vm.CollectionClass)
+	vm.SequenceableCollectionClass = vm.createClass("SequenceableCollection", vm.CollectionClass)
+	vm.StringClass = vm.createClass("String", vm.SequenceableCollectionClass)
 	vm.SymbolClass = vm.createClass("Symbol", vm.StringClass)
-	vm.ArrayClass = vm.createClass("Array", vm.CollectionClass)
-	vm.ByteArrayClass = vm.createClass("ByteArray", vm.CollectionClass)
+	vm.ArrayClass = vm.createClass("Array", vm.SequenceableCollectionClass)
+	vm.ByteArrayClass = vm.createClass("ByteArray", vm.SequenceableCollectionClass)
 	vm.AssociationClass = vm.createClassWithIvars("Association", vm.ObjectClass, []string{"key", "value"})
-	vm.DictionaryClass = vm.createClassWithIvars("Dictionary", vm.CollectionClass, []string{"table", "size"})
-	vm.SetClass = vm.createClassWithIvars("Set", vm.CollectionClass, []string{"dict"})
-	vm.ArrayListClass = vm.createClass("ArrayList", vm.CollectionClass)
+	vm.DictionaryClass = vm.createClass("Dictionary", vm.CollectionClass)
+	vm.IdentityDictionaryClass = vm.createClass("IdentityDictionary", vm.DictionaryClass)
+	vm.OrderedCollectionClass = vm.createClass("OrderedCollection", vm.SequenceableCollectionClass)
 
 	// Phase 5: Create method/block classes
 	vm.BlockClass = vm.createClass("Block", vm.ObjectClass)
@@ -479,8 +407,6 @@ func (vm *VM) bootstrap() {
 	vm.SuccessClass = vm.createClass("Success", vm.ResultClass)
 	vm.FailureClass = vm.createClass("Failure", vm.ResultClass)
 
-	// GrpcClient/GrpcStream classes are created by the gRPC contrib plugin.
-
 	// Phase 5e: Create Context class for thisContext
 	vm.ContextClass = vm.createClass("Context", vm.ObjectClass)
 
@@ -488,7 +414,7 @@ func (vm *VM) bootstrap() {
 	vm.WeakReferenceClass = vm.createClass("WeakReference", vm.ObjectClass)
 
 	// Phase 5h: Create Character class
-	vm.CharacterClass = vm.createClass("Character", vm.ObjectClass)
+	vm.CharacterClass = vm.createClass("Character", vm.MagnitudeClass)
 
 	// Phase 5i: Create Message class (for doesNotUnderstand:)
 	vm.bootstrapMessageClass()
@@ -502,12 +428,10 @@ func (vm *VM) bootstrap() {
 	// Phase 6: Register primitives on core classes
 	vm.registerObjectPrimitives()
 	vm.registerBooleanPrimitives()
-	vm.registerSmallIntegerPrimitives()
-	vm.registerBigIntegerPrimitives()
-	vm.registerFloatPrimitives()
+	vm.registerNumberPrimitives()
 	vm.registerSymbolPrimitives()
 	vm.registerStringPrimitives()
-	vm.registerArrayPrimitives()
+	vm.registerSequencePrimitives()
 	vm.registerBlockPrimitives()
 	vm.registerChannelPrimitives()
 	vm.registerChannelSelectPrimitives()
@@ -516,17 +440,12 @@ func (vm *VM) bootstrap() {
 	vm.registerLinkMonitorPrimitives()
 	vm.registerFuturePrimitives()
 	vm.registerNodePrimitives()
-	vm.registerRemoteProcessPrimitives()
-	vm.registerSpawnPrimitives()
-	vm.registerClusterPrimitives()
-	vm.registerRemoteChannelPrimitives()
 	vm.registerMutexPrimitives()
 	vm.registerWaitGroupPrimitives()
 	vm.registerSemaphorePrimitives()
 	vm.registerCancellationContextPrimitives()
 	vm.registerResultPrimitives()
 	vm.registerDictionaryPrimitives()
-	vm.registerSetPrimitives()
 	vm.registerContextPrimitives()
 	vm.registerExceptionPrimitives()
 	vm.registerExceptionBlockPrimitives()
@@ -537,7 +456,7 @@ func (vm *VM) bootstrap() {
 	vm.registerClassReflectionPrimitives()
 	vm.registerDocstringPrimitives()
 	vm.registerCompilerPrimitives()
-	vm.registerSandboxPrimitives()
+	vm.registerRestrictionPrimitives()
 	vm.registerFilePrimitives()
 	vm.registerDebuggerPrimitives()
 	vm.registerHttpPrimitives()
@@ -545,51 +464,20 @@ func (vm *VM) bootstrap() {
 	vm.registerExecPrimitives()
 	vm.registerUnixSocketPrimitives()
 	vm.registerJSONPrimitives()
-	// CUE, TupleSpace, ConstraintStore are registered via contrib plugins
 	initContribPlugins(vm)
 	vm.registerProquintPrimitives()
 	vm.registerCryptoPrimitives()
 	vm.registerSystemPrimitives()
 	vm.registerRandomPrimitives()
-	vm.registerArrayListPrimitives()
 	vm.registerSignalPrimitives()
 	vm.registerRegexPrimitives()
 	vm.registerDateTimePrimitives()
 
-	// Phase 7: Set up globals
-	vm.globals["Object"] = vm.classValue(vm.ObjectClass)
-	vm.globals["Class"] = vm.classValue(vm.ClassClass)
-	vm.globals["Metaclass"] = vm.classValue(vm.MetaclassClass)
-	vm.globals["Boolean"] = vm.classValue(vm.BooleanClass)
-	vm.globals["True"] = vm.classValue(vm.TrueClass)
-	vm.globals["False"] = vm.classValue(vm.FalseClass)
-	vm.globals["UndefinedObject"] = vm.classValue(vm.UndefinedObjectClass)
-	vm.globals["Magnitude"] = vm.classValue(vm.MagnitudeClass)
-	vm.globals["Number"] = vm.classValue(vm.NumberClass)
-	vm.globals["SmallInteger"] = vm.classValue(vm.SmallIntegerClass)
-	vm.globals["BigInteger"] = vm.classValue(vm.BigIntegerClass)
-	vm.globals["Float"] = vm.classValue(vm.FloatClass)
-	vm.globals["Collection"] = vm.classValue(vm.CollectionClass)
-	vm.globals["String"] = vm.classValue(vm.StringClass)
-	vm.globals["Symbol"] = vm.classValue(vm.SymbolClass)
-	vm.globals["Array"] = vm.classValue(vm.ArrayClass)
-	vm.globals["Block"] = vm.classValue(vm.BlockClass)
-	vm.globals["Channel"] = vm.classValue(vm.ChannelClass)
-	vm.globals["Process"] = vm.classValue(vm.ProcessClass)
-	vm.globals["Mutex"] = vm.classValue(vm.MutexClass)
-	vm.globals["WaitGroup"] = vm.classValue(vm.WaitGroupClass)
-	vm.globals["Semaphore"] = vm.classValue(vm.SemaphoreClass)
-	vm.globals["CancellationContext"] = vm.classValue(vm.CancellationContextClass)
-	vm.globals["Result"] = vm.classValue(vm.ResultClass)
-	vm.globals["Success"] = vm.classValue(vm.SuccessClass)
-	vm.globals["Failure"] = vm.classValue(vm.FailureClass)
-	vm.globals["Dictionary"] = vm.classValue(vm.DictionaryClass)
-	vm.globals["Set"] = vm.classValue(vm.SetClass)
-	vm.globals["Context"] = vm.classValue(vm.ContextClass)
-	vm.globals["WeakReference"] = vm.classValue(vm.WeakReferenceClass)
-	vm.globals["Character"] = vm.classValue(vm.CharacterClass)
-	vm.globals["Random"] = vm.classValue(vm.RandomClass)
-	vm.globals["ArrayList"] = vm.classValue(vm.ArrayListClass)
+	// Phase 7: every class is a global
+	for _, c := range vm.Classes.All() {
+		vm.globals[c.Name] = vm.classValue(c)
+	}
+	vm.MarkLibrary()
 
 	// Well-known symbols
 	vm.globals["nil"] = Nil
@@ -630,8 +518,6 @@ func (vm *VM) registerSymbolDispatch() {
 	// Concurrency primitives. Process is still a symbol-encoded id (its Values
 	// are constructed by-id in monitor/link/distribution paths); the rest are
 	// pointer-carrying heap kinds resolved via classForHeap.
-
-	// gRPC symbol dispatch is registered by the gRPC contrib plugin.
 
 	// WeakReference is a pointer-carrying kindWeakRef Value resolved via classForHeap.
 
@@ -683,6 +569,7 @@ func (vm *VM) MetaclassFor(c *Class) *Class {
 	meta := &Class{
 		Name:       metaName,
 		Superclass: metaSuperclass,
+		isMeta:     true,
 	}
 
 	// The metaclass's VTable reuses the class's ClassVTable.
@@ -774,10 +661,7 @@ func (vm *VM) currentProcess() *ProcessObject {
 	if interp == vm.interpreter {
 		return vm.mainProcess
 	}
-	if interp.processID == 0 {
-		return nil
-	}
-	return vm.GetProcessByID(interp.processID)
+	return interp.proc
 }
 
 // currentProcessValue returns the Value for the current process.
@@ -852,57 +736,33 @@ func (vm *VM) UnregisterProcessNamesFor(procID uint64) {
 	vm.processNamesMu.Unlock()
 }
 
-// MailboxMessage slot layout. Slots 0-2 (sender/selector/payload) have public
-// accessors; slots 3-4 hold the request-response reply address and are read only
-// by MailboxMessage>>reply:/isRequest (no accessor — effectively hidden).
+// The slots of a MailboxMessage. The last one has no name, so that Maggie code
+// does not see it.
 const (
-	mailboxSlotSender      = 0
-	mailboxSlotSelector    = 1
-	mailboxSlotPayload     = 2
-	mailboxSlotReplyNode   = 3 // String of the requester's raw 32-byte node id, or Nil
-	mailboxSlotCorrelation = 4 // SmallInt correlation id, or Nil
-	mailboxNumSlots        = 5
+	mailboxSlotSender = iota
+	mailboxSlotSelector
+	mailboxSlotPayload
+	mailboxSlotRequest // the Future that gets the reply, or nil if none is wanted
+	mailboxNumSlots
 )
 
-// CreateMailboxMessage creates a fire-and-forget MailboxMessage (no reply address).
-func (vm *VM) CreateMailboxMessage(sender Value, selector string, payload Value) Value {
-	var zero [32]byte
-	return vm.CreateMailboxMessageWithReply(sender, selector, payload, zero, 0)
+// MarkLibrary says that the classes there are now come with Maggie.
+func (vm *VM) MarkLibrary() {
+	for _, c := range vm.Classes.All() {
+		c.Library = true
+	}
 }
 
-// CreateMailboxMessageWithReply creates a MailboxMessage carrying an optional
-// reply address. A non-zero correlation marks the message as a request the
-// receiver can answer with `msg reply:`; replyNode is the requester's node id.
-func (vm *VM) CreateMailboxMessageWithReply(sender Value, selector string, payload Value, replyNode [32]byte, correlation uint64) Value {
-	if vm.MailboxMessageClass == nil {
-		return payload // fallback if class not bootstrapped
-	}
+// CreateMailboxMessage makes a message that wants no reply. The selector may be
+// empty.
+func (vm *VM) CreateMailboxMessage(sender Value, selector string, payload Value) Value {
 	instance := NewObject(vm.MailboxMessageClass.VTable, mailboxNumSlots)
 	instance.SetSlot(mailboxSlotSender, sender)
 	if selector != "" {
 		instance.SetSlot(mailboxSlotSelector, vm.Symbols.SymbolValue(selector))
-	} else {
-		instance.SetSlot(mailboxSlotSelector, Nil)
 	}
 	instance.SetSlot(mailboxSlotPayload, payload)
-	if correlation != 0 {
-		instance.SetSlot(mailboxSlotReplyNode, vm.registry.NewStringValue(string(replyNode[:])))
-		instance.SetSlot(mailboxSlotCorrelation, FromSmallInt(int64(correlation)))
-	} else {
-		instance.SetSlot(mailboxSlotReplyNode, Nil)
-		instance.SetSlot(mailboxSlotCorrelation, Nil)
-	}
 	return instance.ToValue()
-}
-
-// --- ArrayList helpers ---
-
-func (vm *VM) registerArrayList(al *ArrayListObject) Value {
-	return vm.registry.RegisterArrayList(al)
-}
-
-func (vm *VM) getArrayList(v Value) *ArrayListObject {
-	return vm.registry.GetArrayList(v)
 }
 
 // --- Mutex helpers ---
@@ -943,12 +803,6 @@ func (vm *VM) getCancellationContext(v Value) *CancellationContextObject {
 	return vm.registry.GetCancellationContext(v)
 }
 
-// registerStringPrimitives delegates to the extended string primitives.
-func (vm *VM) registerStringPrimitives() {
-	// Register the extended string primitives from string_primitives.go
-	vm.registerStringPrimitivesExtended()
-}
-
 // ---------------------------------------------------------------------------
 // Class lookup for values
 // ---------------------------------------------------------------------------
@@ -958,8 +812,10 @@ func (vm *VM) primitiveClass(v Value) Value {
 	if isClassValue(v) {
 		cls := vm.registry.GetClassFromValue(v)
 		if cls != nil {
-			meta := vm.MetaclassFor(cls)
-			return vm.classValue(meta)
+			if cls.isMeta {
+				return vm.classValue(vm.MetaclassClass)
+			}
+			return vm.classValue(vm.MetaclassFor(cls))
 		}
 	}
 	// For instances, return the class as a first-class class value
@@ -1027,9 +883,15 @@ func (vm *VM) classForHeap(v Value) *Class {
 	case kindString:
 		return vm.StringClass
 	case kindDictionary:
+		if c := (*DictionaryObject)(v.ptr).class; c != nil {
+			return c
+		}
 		return vm.DictionaryClass
-	case kindArrayList:
-		return vm.ArrayListClass
+	case kindList:
+		if c := (*ListObject)(v.ptr).class; c != nil {
+			return c
+		}
+		return vm.OrderedCollectionClass
 	case kindClassValue:
 		// The class OF a class value is that class's metaclass; the metaclass's
 		// instance-side VTable is the class's ClassVTable, so class-side sends
@@ -1067,7 +929,9 @@ func (vm *VM) classForHeap(v Value) *Class {
 		return vm.FutureClass
 	case kindRemoteChannel:
 		return vm.RemoteChannelClass
-	case kindRemoteRef:
+	case kindRemoteProcess:
+		return vm.RemoteProcessClass
+	case kindNode:
 		return vm.NodeClass
 	case kindWeakRef:
 		return vm.WeakReferenceClass
@@ -1116,7 +980,18 @@ func (vm *VM) DebugVariables(frameID int) []Variable {
 // queue serialised external Go callers — see Patch 5 in
 // docs/vm-concurrency-audit-2026-05-03.md.
 func (vm *VM) Execute(method *CompiledMethod, receiver Value, args []Value) Value {
-	return vm.currentInterpreter().Execute(method, receiver, args)
+	interp := vm.currentInterpreter()
+	fp, sp := interp.fp, interp.sp
+	completed := false
+	defer func() {
+		if !completed { // an unhandled exception: drop the frames it left
+			interp.fp, interp.sp = fp, sp
+			interp.unwinding, interp.unwindValue = false, Nil
+		}
+	}()
+	result := interp.Execute(method, receiver, args)
+	completed = true
+	return result
 }
 
 // ExecuteSafe runs a compiled method and catches Maggie errors, returning them as Go errors.
@@ -1200,6 +1075,9 @@ func (vm *VM) EnableProfiler() {
 
 // Send sends a message to a receiver.
 func (vm *VM) Send(receiver Value, selector string, args []Value) Value {
+	if vm.currentInterpreter().unwinding {
+		return Nil // a ^ is on its way out through Go code; see evaluateBlock
+	}
 	selectorID := vm.Selectors.Intern(selector)
 
 	// Determine the class for method dispatch
@@ -1252,24 +1130,23 @@ func (vm *VM) Send(receiver Value, selector string, args []Value) Value {
 // If doesNotUnderstand: is not defined (e.g. before .mag libraries are loaded),
 // falls back to returning Nil for backward compatibility.
 func (vm *VM) sendDoesNotUnderstand(receiver Value, selector string, args []Value) Value {
-	dnuSelectorID := vm.Selectors.Intern("doesNotUnderstand:")
-	class := vm.ClassFor(receiver)
-	if class == nil {
-		return Nil
-	}
+	return vm.currentInterpreter().sendDoesNotUnderstand(receiver, vm.Selectors.Intern(selector), args)
+}
 
-	dnuMethod := class.VTable.Lookup(dnuSelectorID)
-	if dnuMethod == nil {
-		return Nil
-	}
+// respondsTo reports whether receiver has a method for selector.
+func (vm *VM) respondsTo(receiver Value, selector string) bool {
+	vt := vm.currentInterpreter().vtableFor(receiver)
+	return vt != nil && vt.Lookup(vm.Selectors.Intern(selector)) != nil
+}
 
-	// If the doesNotUnderstand: method is a primitive (Go function), pass a Message.
-	// If it's a compiled method (from .mag files), also pass a Message — but the
-	// compiled method must expect a Message object (not a bare selector string).
-	selectorSym := vm.Symbols.SymbolValue(selector)
-	msg := vm.createMessage(selectorSym, args)
-
-	return dnuMethod.Invoke(vm, receiver, []Value{msg})
+// signalNotUnderstood signals MessageNotUnderstood. A handler may resume it
+// with a value for the send.
+func (vm *VM) signalNotUnderstood(receiver, message Value) Value {
+	exVal, ex := vm.newException(vm.MessageNotUnderstoodClass, Nil)
+	ex.Receiver, ex.Message = receiver, message
+	ex.MessageText = vm.registry.NewStringValue(vm.describeForError(receiver) +
+		" does not understand #" + vm.getStringLike(ObjectFromValue(message).GetSlot(0)))
+	return vm.signalExceptionObject(exVal, ex)
 }
 
 // Intern returns the symbol ID for a name.
@@ -1362,41 +1239,6 @@ func (vm *VM) LookupClass(name string) *Class {
 	return vm.Classes.Lookup(name)
 }
 
-// ContentStore returns the VM's content store, creating it lazily if needed.
-func (vm *VM) ContentStore() *ContentStore {
-	if vm.contentStore == nil {
-		vm.contentStore = NewContentStore()
-	}
-	return vm.contentStore
-}
-
-// SetContentStore replaces the content store. Used by tests.
-func (vm *VM) SetContentStore(cs *ContentStore) {
-	vm.contentStore = cs
-}
-
-// SetSyncRestrictions sets the default restriction list for sandboxed execution
-// of received code. Typically called at startup from the manifest config.
-func (vm *VM) SetSyncRestrictions(names []string) {
-	vm.syncRestrictions = names
-}
-
-// SyncRestrictions returns the default restriction list for sandboxed execution.
-func (vm *VM) SyncRestrictions() []string {
-	return vm.syncRestrictions
-}
-
-// MarkRehydrated records a class name as having been installed via the
-// sync/rehydration pipeline (received from the network).
-func (vm *VM) MarkRehydrated(className string) {
-	vm.markRehydrated(className)
-}
-
-// IsRehydrated returns true if the class was installed via rehydration.
-func (vm *VM) IsRehydrated(className string) bool {
-	return vm.isRehydrated(className)
-}
-
 // GoTypeRegistry returns the VM's Go type registry, creating it if needed.
 func (vm *VM) GoTypeRegistry() *GoTypeRegistry {
 	if vm.goTypeRegistry == nil {
@@ -1477,14 +1319,14 @@ func (vm *VM) currentInterpreter() *Interpreter {
 // Shutdown stops background goroutines and releases resources. Call this
 // when the VM is no longer needed.
 func (vm *VM) Shutdown() {
+	vm.unreported.Range(func(proc, _ any) bool {
+		vm.reportDeath(proc.(*ProcessObject))
+		return true
+	})
 	if sp := vm.SamplingProfiler(); sp != nil {
 		sp.Stop()
 	}
-	vm.healthMonitorMu.Lock()
-	if vm.healthMonitor != nil {
-		vm.healthMonitor.Stop()
-	}
-	vm.healthMonitorMu.Unlock()
+	vm.closeNodes()
 }
 
 // StartSamplingProfiler creates and starts a wall-clock sampling profiler.

@@ -333,8 +333,8 @@ func (vm *VM) valueToGoJSON(v Value, depth int) (interface{}, error) {
 			m[keyStr] = val
 		}
 		return m, nil
-	case isArrayListValue(v):
-		return vm.jsonArray(vm.registry.GetArrayList(v).Snapshot(), depth)
+	case isListValue(v):
+		return vm.jsonArray((*ListObject)(v.ptr).Snapshot(), depth)
 	case v.IsObject():
 		if obj := ObjectFromValue(v); obj != nil && vm.ArrayClass != nil && obj.VTablePtr() == vm.ArrayClass.VTable {
 			return vm.jsonArray(obj.AllSlots(), depth)
@@ -409,7 +409,7 @@ func (vm *VM) goJSONToValue(v interface{}) Value {
 		for k, vv := range val {
 			key := vm.registry.NewStringValue(k)
 			value := vm.goJSONToValue(vv)
-			d.Put(vm.registry, key, value)
+			d.SetKey(vm, key, value)
 		}
 		return dict
 	}

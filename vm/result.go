@@ -1,6 +1,5 @@
 package vm
 
-
 // ---------------------------------------------------------------------------
 // Result: Functional error handling pattern
 // Result is the abstract base. Success wraps a value, Failure wraps an error.
@@ -16,6 +15,8 @@ const (
 
 // ResultObject wraps either a success value or failure reason.
 type ResultObject struct {
+	heapHeader
+
 	vtable     *VTable
 	resultType ResultType
 	value      Value // The success value or failure reason
@@ -33,7 +34,6 @@ func createResult(rtype ResultType, val Value) *ResultObject {
 		value:      val,
 	}
 }
-
 
 func isResultValue(v Value) bool {
 	return v.ptr != nil && v.hi == kindResult

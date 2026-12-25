@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -42,11 +43,11 @@ func TestParserVariables(t *testing.T) {
 		name  string
 	}{
 		{"foo", "foo"},
-		{"self", ""},    // Self is its own type
-		{"super", ""},   // Super is its own type
-		{"nil", ""},     // NilLiteral is its own type
-		{"true", ""},    // TrueLiteral is its own type
-		{"false", ""},   // FalseLiteral is its own type
+		{"self", ""},  // Self is its own type
+		{"super", ""}, // Super is its own type
+		{"nil", ""},   // NilLiteral is its own type
+		{"true", ""},  // TrueLiteral is its own type
+		{"false", ""}, // FalseLiteral is its own type
 	}
 
 	for _, tc := range tests {
@@ -1673,5 +1674,33 @@ func TestParseMethodRejectsClassDefinitionKeyword(t *testing.T) {
 	p := NewParser("getX [ ^42 ]")
 	if m := p.ParseMethod(); m == nil || m.Selector != "getX" {
 		t.Errorf("ParseMethod(\"getX [ ^42 ]\") should yield selector getX, got %v (errs %v)", m, p.Errors())
+	}
+}
+
+// A list of variables ends where the next definition starts.
+func TestVariablesBeforeNextDefinition(t *testing.T) {
+	sf, err := ParseSourceFileFromString(`
+A subclass: Object
+  instanceVars: a b
+
+B subclass: Object
+  classVars: C D
+
+T trait
+  method: x [ ^1 ]
+
+E subclass: Object
+  instanceVars: trait protocol
+  class method: y [ ^2 ]
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sf.Classes) != 3 || len(sf.Traits) != 1 {
+		t.Fatalf("%d classes and %d traits", len(sf.Classes), len(sf.Traits))
+	}
+	got := fmt.Sprint(sf.Classes[0].InstanceVariables, sf.Classes[1].ClassVariables, sf.Classes[2].InstanceVariables)
+	if want := "[a b] [C D] [trait protocol]"; got != want {
+		t.Errorf("got %s, but want %s", got, want)
 	}
 }

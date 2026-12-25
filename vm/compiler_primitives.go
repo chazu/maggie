@@ -204,7 +204,7 @@ func (vm *VM) registerCompilerPrimitives() {
 			if val, ok := layer.get(name); ok {
 				// Write current value back to locals dict
 				symKey := v.Symbols.SymbolValue(name)
-				dict.Set(v.registry, symKey, val)
+				dict.SetKey(v, symKey, val)
 			}
 		}
 
@@ -216,7 +216,7 @@ func (vm *VM) registerCompilerPrimitives() {
 					// This is a new variable created during evaluation
 					// Write it to the locals dictionary
 					symKey := v.Symbols.SymbolValue(name)
-					dict.Set(v.registry, symKey, val)
+					dict.SetKey(v, symKey, val)
 					localNames[name] = true
 				}
 			}
@@ -252,6 +252,7 @@ func (vm *VM) registerCompilerPrimitives() {
 	// fileIn: - Load and compile a .mag file into the VM
 	// Returns the number of methods compiled, or a Failure
 	compilerClass.AddClassMethod1(vm.Selectors, "fileIn:", func(v *VM, recv Value, pathVal Value) Value {
+		v.refuseRestricted("Compiler fileIn:")
 
 		var path string
 		if IsStringValue(pathVal) {
@@ -271,6 +272,7 @@ func (vm *VM) registerCompilerPrimitives() {
 	// fileInAll: - Recursively load all .mag files from a directory
 	// Returns the total number of methods compiled, or a Failure
 	compilerClass.AddClassMethod1(vm.Selectors, "fileInAll:", func(v *VM, recv Value, pathVal Value) Value {
+		v.refuseRestricted("Compiler fileInAll:")
 
 		var path string
 		if IsStringValue(pathVal) {
@@ -290,6 +292,7 @@ func (vm *VM) registerCompilerPrimitives() {
 	// fileOut:to: - Write a class to a .mag file
 	// Returns the path written, or a Failure
 	compilerClass.AddClassMethod2(vm.Selectors, "fileOut:to:", func(v *VM, recv Value, classNameVal, pathVal Value) Value {
+		v.refuseRestricted("Compiler fileOut:to:")
 
 		var className, path string
 		if IsStringValue(classNameVal) {
@@ -322,6 +325,7 @@ func (vm *VM) registerCompilerPrimitives() {
 	// fileOutNamespace:to: - Write all classes in a namespace to a directory
 	// One file per class. Returns the number of files written, or a Failure.
 	compilerClass.AddClassMethod2(vm.Selectors, "fileOutNamespace:to:", func(v *VM, recv Value, nsVal, dirVal Value) Value {
+		v.refuseRestricted("Compiler fileOutNamespace:to:")
 
 		var namespace, dir string
 		if IsStringValue(nsVal) {
@@ -360,6 +364,7 @@ func (vm *VM) registerCompilerPrimitives() {
 	// saveImage: - Save the current VM state as an image file
 	// Returns the path written, or a Failure
 	compilerClass.AddClassMethod1(vm.Selectors, "saveImage:", func(v *VM, recv Value, pathVal Value) Value {
+		v.refuseRestricted("Compiler saveImage:")
 
 		var path string
 		if IsStringValue(pathVal) {
@@ -379,6 +384,7 @@ func (vm *VM) registerCompilerPrimitives() {
 	// Writes to .tmp, fsyncs, renames .prev as rollback, renames .tmp to target.
 	// Returns the path written, or a Failure
 	compilerClass.AddClassMethod1(vm.Selectors, "saveImageAtomic:", func(v *VM, recv Value, pathVal Value) Value {
+		v.refuseRestricted("Compiler saveImageAtomic:")
 
 		var path string
 		if IsStringValue(pathVal) {
@@ -466,6 +472,7 @@ func (vm *VM) registerCompilerPrimitives() {
 	// Returns the file path on success, or a Failure.
 	compilerClass.AddClassMethod3(vm.Selectors, "updateMethodInFile:selector:source:",
 		func(v *VM, recv Value, fileVal, selectorVal, sourceVal Value) Value {
+			v.refuseRestricted("Compiler updateMethodInFile:selector:source:")
 			var filePath, selector, source string
 
 			if IsStringValue(fileVal) {
@@ -504,6 +511,7 @@ func (vm *VM) registerCompilerPrimitives() {
 
 	// startProfiling - Start wall-clock sampling profiler at 1000 Hz
 	startProf := &Method0{name: "startProfiling", fn: func(v *VM, recv Value) Value {
+		v.refuseRestricted("the profiler")
 		v.StartSamplingProfiler(time.Millisecond) // 1000 Hz
 		return True
 	}}
@@ -512,6 +520,7 @@ func (vm *VM) registerCompilerPrimitives() {
 
 	// startProfiling: - Start profiler at custom Hz
 	startProfHz := &Method1{name: "startProfiling:", fn: func(v *VM, recv Value, hzVal Value) Value {
+		v.refuseRestricted("the profiler")
 		hz := int64(1000)
 		if hzVal.IsSmallInt() {
 			hz = hzVal.SmallInt()
@@ -528,6 +537,7 @@ func (vm *VM) registerCompilerPrimitives() {
 
 	// stopProfiling - Stop profiler and return folded-stacks string
 	stopProf := &Method0{name: "stopProfiling", fn: func(v *VM, recv Value) Value {
+		v.refuseRestricted("the profiler")
 		sp := v.StopSamplingProfiler()
 		if sp == nil {
 			return Nil
@@ -610,7 +620,7 @@ func (vm *VM) methodInfoDict(method *CompiledMethod) Value {
 
 	// Helper to add key-value pair
 	put := func(key, value Value) {
-		dict.Put(vm.registry, key, value)
+		dict.SetKey(vm, key, value)
 	}
 
 	// Add selector

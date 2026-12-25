@@ -65,14 +65,14 @@ Guide02Basics subclass: Object
   """
   Binary messages take exactly one argument and use an operator symbol
   as the selector. Common binary messages include arithmetic (`+`, `-`,
-  `*`, `/`, `\\`), comparison (`<`, `>`, `<=`, `>=`, `=`, `~=`),
+  `*`, `/`, `//`, `\\`), comparison (`<`, `>`, `<=`, `>=`, `=`, `~=`),
   string concatenation (`,`), and logical operators (`&`, `|`).
 
   ```test
   3 + 4 >>> 7
   10 - 3 >>> 7
   6 * 7 >>> 42
-  10 / 3 >>> 3
+  10 // 3 >>> 3
   10 \\ 3 >>> 1
   5 < 10 >>> true
   'hello' , ' world' >>> 'hello world'

@@ -32,3 +32,10 @@ func ExitException(err error, exVal Value) ExitReason {
 func ExitSignal(signal string, originResult Value) ExitReason {
 	return ExitReason{Normal: false, Signal: signal, Result: originResult, ExceptionValue: Nil}
 }
+
+// ExitReason answers how the process ended, once it has.
+func (p *ProcessObject) ExitReason() ExitReason {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.exitReason
+}

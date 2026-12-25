@@ -149,14 +149,14 @@ func TestEncodeImageValue(t *testing.T) {
 		if err := cbor.Unmarshal(raw, &tag); err != nil {
 			t.Fatal(err)
 		}
-		if tag.Number != cborTagCharacter {
-			t.Fatalf("expected tag %d, got %d", cborTagCharacter, tag.Number)
+		if tag.Number != imgTagCharacter {
+			t.Fatalf("expected tag %d, got %d", imgTagCharacter, tag.Number)
 		}
 	})
 
 	t.Run("object_ref", func(t *testing.T) {
 		obj := NewObject(vm.ObjectClass.VTable, 0)
-		ptr := uintptr(unsafe.Pointer(obj))
+		ptr := unsafe.Pointer(obj)
 		enc.RegisterObject(ptr)
 		val := obj.ToValue()
 

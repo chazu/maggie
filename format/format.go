@@ -2,7 +2,9 @@ package format
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/chazu/maggie/compiler"
 )
@@ -63,6 +65,11 @@ func (f *formatter) flushCommentsBefore(pos compiler.Position) bool {
 		emitted = true
 	}
 	return emitted
+}
+
+// commentBefore reports whether a pending comment precedes pos.
+func (f *formatter) commentBefore(pos compiler.Position) bool {
+	return f.cursor < len(f.comments) && f.comments[f.cursor].Pos.Offset < pos.Offset
 }
 
 // flushRemainingComments emits any comments left after the last AST
@@ -193,11 +200,11 @@ func (f *formatter) formatSourceFile(sf *compiler.SourceFile) {
 		f.formatTraitDef(trait)
 	}
 
-	// Top-level statements (scripts/REPL)
-	for _, stmt := range sf.Statements {
-		f.flushCommentsBefore(stmt.Span().Start)
-		f.formatStmt(stmt)
-		f.writeln(".")
+	if sf.Script != nil {
+		if len(sf.Classes)+len(sf.Protocols)+len(sf.Traits) > 0 {
+			f.newline()
+		}
+		f.formatBody(sf.Script)
 	}
 }
 
@@ -239,22 +246,22 @@ func (f *formatter) formatClassDef(cls *compiler.ClassDef) {
 		f.writeln("  classVars: " + strings.Join(cls.ClassVariables, " "))
 	}
 
-	// Instance methods
-	for _, method := range cls.Methods {
-		f.newline()
-		f.indent = 1
-		f.flushCommentsBefore(method.Span().Start)
-		f.indent = 0
-		f.formatMethodDef(method, "method:", 1)
+	// Methods, in the order they were written
+	methods := make(map[*compiler.MethodDef]string, len(cls.Methods)+len(cls.ClassMethods))
+	for _, m := range cls.Methods {
+		methods[m] = "method:"
 	}
-
-	// Class methods
-	for _, method := range cls.ClassMethods {
+	for _, m := range cls.ClassMethods {
+		methods[m] = "classMethod:"
+	}
+	all := append(slices.Clone(cls.Methods), cls.ClassMethods...)
+	slices.SortStableFunc(all, func(a, b *compiler.MethodDef) int { return a.Span().Start.Offset - b.Span().Start.Offset })
+	for _, m := range all {
 		f.newline()
 		f.indent = 1
-		f.flushCommentsBefore(method.Span().Start)
+		f.flushCommentsBefore(m.Span().Start)
 		f.indent = 0
-		f.formatMethodDef(method, "classMethod:", 1)
+		f.formatMethodDef(m, methods[m], 1)
 	}
 }
 
@@ -277,6 +284,9 @@ func (f *formatter) formatTraitDef(trait *compiler.TraitDef) {
 		for i, req := range trait.Requires {
 			if i > 0 {
 				f.write(" ")
+			}
+			if c := req[0]; c == '_' || unicode.IsLetter(rune(c)) {
+				f.write("#")
 			}
 			f.write(req)
 		}
@@ -376,6 +386,15 @@ func (f *formatter) formatMethodDef(method *compiler.MethodDef, keyword string, 
 		return
 	}
 
+	// A method written on one line stays there.
+	if !strings.Contains(strings.TrimSpace(method.SourceText), "\n") && !f.commentBefore(method.Span().End) {
+		body := blockToSingleLine(&compiler.Block{Temps: method.Temps, Statements: method.Statements})
+		if !strings.Contains(body, "\n") {
+			f.writeln(" [ " + strings.TrimSuffix(strings.TrimPrefix(body, "["), "]") + " ]")
+			return
+		}
+	}
+
 	f.writeln(" [")
 
 	// Set the formatter indent to match the method body content level
@@ -383,8 +402,17 @@ func (f *formatter) formatMethodDef(method *compiler.MethodDef, keyword string, 
 	savedIndent := f.indent
 	f.indent = baseIndent + 2
 
-	// Temporaries
+	f.formatBody(method)
+
+	f.indent = savedIndent
+	f.writeNIndent(baseIndent)
+	f.writeln("]")
+}
+
+// formatBody writes a method's temporaries and statements at f.indent.
+func (f *formatter) formatBody(method *compiler.MethodDef) {
 	if len(method.Temps) > 0 {
+		f.flushCommentsBefore(method.Span().Start)
 		f.writeIndent()
 		f.write("| ")
 		for i, temp := range method.Temps {
@@ -410,10 +438,6 @@ func (f *formatter) formatMethodDef(method *compiler.MethodDef, keyword string, 
 		}
 		f.newline()
 	}
-
-	f.indent = savedIndent
-	f.writeNIndent(baseIndent)
-	f.writeln("]")
 }
 
 // formatMethodSignature produces the canonical selector with parameters.
@@ -557,14 +581,7 @@ func (f *formatter) formatExpr(expr compiler.Expr) {
 		f.write("$" + string(e.Value))
 
 	case *compiler.ArrayLiteral:
-		f.write("#(")
-		for i, elem := range e.Elements {
-			if i > 0 {
-				f.write(" ")
-			}
-			f.formatLiteralArrayElement(elem)
-		}
-		f.write(")")
+		f.formatArrayLiteral(e)
 
 	case *compiler.DynamicArray:
 		f.write("{")
@@ -745,7 +762,8 @@ func (f *formatter) formatBlock(block *compiler.Block) {
 	singleLine := blockToSingleLine(block)
 	isMultiLine := len(block.Statements) > 1 ||
 		(len(block.Statements) == 1 && isComplexExpr(block.Statements[0])) ||
-		(f.indent*2+len(singleLine) > maxLineWidth)
+		(f.indent*2+len(singleLine) > maxLineWidth) ||
+		strings.Contains(singleLine, "\n")
 
 	if !isMultiLine {
 		f.write(singleLine)
@@ -933,18 +951,25 @@ func (f *formatter) formatLiteralArrayElement(expr compiler.Expr) {
 			f.formatSymbol(e)
 		}
 	case *compiler.ArrayLiteral:
-		// Nested literal array
-		f.write("#(")
-		for i, elem := range e.Elements {
-			if i > 0 {
-				f.write(" ")
-			}
-			f.formatLiteralArrayElement(elem)
-		}
-		f.write(")")
+		f.formatArrayLiteral(e)
 	default:
 		f.formatExpr(expr)
 	}
+}
+
+func (f *formatter) formatArrayLiteral(e *compiler.ArrayLiteral) {
+	open, end := "#(", ")"
+	if e.Bytes {
+		open, end = "#[", "]"
+	}
+	f.write(open)
+	for i, elem := range e.Elements {
+		if i > 0 {
+			f.write(" ")
+		}
+		f.formatLiteralArrayElement(elem)
+	}
+	f.write(end)
 }
 
 // isBareArraySymbol reports whether a symbol can be written without # inside

@@ -2,6 +2,7 @@ package vm
 
 import (
 	"testing"
+	"unsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -29,31 +30,32 @@ func TestImageEncoderNewEmpty(t *testing.T) {
 
 func TestImageEncoderRegisterObject(t *testing.T) {
 	enc := NewImageEncoder()
+	a, b, unknown := new(int), new(int), new(int)
 
 	// Register first object
-	idx1 := enc.RegisterObject(0x1000)
+	idx1 := enc.RegisterObject(unsafe.Pointer(a))
 	if idx1 != 0 {
 		t.Errorf("First object index = %d, want 0", idx1)
 	}
 
 	// Register second object
-	idx2 := enc.RegisterObject(0x2000)
+	idx2 := enc.RegisterObject(unsafe.Pointer(b))
 	if idx2 != 1 {
 		t.Errorf("Second object index = %d, want 1", idx2)
 	}
 
 	// Re-register first object should return same index
-	idx1Again := enc.RegisterObject(0x1000)
+	idx1Again := enc.RegisterObject(unsafe.Pointer(a))
 	if idx1Again != 0 {
 		t.Errorf("Re-registered first object index = %d, want 0", idx1Again)
 	}
 
 	// Lookup
-	if idx, ok := enc.LookupObject(0x1000); !ok || idx != 0 {
-		t.Errorf("LookupObject(0x1000) = %d, %v; want 0, true", idx, ok)
+	if idx, ok := enc.LookupObject(unsafe.Pointer(a)); !ok || idx != 0 {
+		t.Errorf("LookupObject(a) = %d, %v; want 0, true", idx, ok)
 	}
-	if _, ok := enc.LookupObject(0x9999); ok {
-		t.Error("LookupObject(0x9999) should return false")
+	if _, ok := enc.LookupObject(unsafe.Pointer(unknown)); ok {
+		t.Error("LookupObject of an unregistered object should return false")
 	}
 
 	if enc.ObjectCount() != 2 {

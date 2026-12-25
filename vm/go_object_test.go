@@ -115,8 +115,6 @@ func TestGoObjectRegistry_GetNonGoObject(t *testing.T) {
 
 func TestGoObjectMarker_NoCollision(t *testing.T) {
 	markers := map[string]uint32{
-		"grpcClient":   grpcClientMarker,
-		"grpcStream":   grpcStreamMarker,
 		"character":    characterMarker,
 		"httpServer":   httpServerMarker,
 		"httpRequest":  httpRequestMarker,
@@ -240,7 +238,7 @@ func TestVM_GoToValue_LargeIntPromotes(t *testing.T) {
 	if !IsBigIntValue(vu) {
 		t.Errorf("GoToValue(uint64 1<<63) = %v, want a BigInteger", vu)
 	}
-	bi := getBigIntOperand(vmInst, vu)
+	bi := bigOf(vu)
 	if bi == nil || bi.Sign() < 0 {
 		t.Errorf("GoToValue(uint64 1<<63) produced a non-positive bigint: %v", bi)
 	}

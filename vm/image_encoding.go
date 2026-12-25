@@ -1,14 +1,20 @@
 package vm
 
-import "github.com/fxamacker/cbor/v2"
+import (
+	"unsafe"
+
+	"github.com/fxamacker/cbor/v2"
+)
 
 // ---------------------------------------------------------------------------
-// CBOR tag constants for image format serialization (27100-27115 range).
-// These are separate from the serial.go tags (27001-27015) used for
-// wire-protocol value serialization.
+// CBOR tag constants for the image format
 // ---------------------------------------------------------------------------
 
 const (
+	imgTagCharacter      uint64 = 27006
+	imgTagBigIntPositive uint64 = 27011
+	imgTagBigIntNegative uint64 = 27012
+
 	imgTagHeader        uint64 = 27100
 	imgTagClassDef      uint64 = 27104
 	imgTagMethodDef     uint64 = 27105
@@ -21,6 +27,15 @@ const (
 	imgTagMethodRef     uint64 = 27113 // method reference by index
 	imgTagSymbolRef     uint64 = 27114 // symbol reference by index
 )
+
+// imageEncMode writes the same bytes for the same contents.
+var imageEncMode = func() cbor.EncMode {
+	mode, err := cbor.CanonicalEncOptions().EncMode()
+	if err != nil {
+		panic(err)
+	}
+	return mode
+}()
 
 // ---------------------------------------------------------------------------
 // CBOR struct types for image format
@@ -73,6 +88,7 @@ type classDef struct {
 	ClassMethods    []uint32 `cbor:"7,keyasint,omitempty"` // method indices
 	DocString       uint32   `cbor:"8,keyasint,omitempty"` // string index
 	HasDocString    bool     `cbor:"9,keyasint,omitempty"` // disambiguates 0 vs absent
+	Library         bool     `cbor:"10,keyasint,omitempty"`
 }
 
 type methodDef struct {
@@ -90,8 +106,6 @@ type methodDef struct {
 	DocString     uint32            `cbor:"12,keyasint,omitempty"` // string index
 	HasDocString  bool              `cbor:"13,keyasint,omitempty"`
 	SourceMap     [][3]uint32       `cbor:"14,keyasint,omitempty"` // [offset, line, column]
-	ContentHash   []byte            `cbor:"15,keyasint,omitempty"` // 32 bytes or empty
-	TypedHash     []byte            `cbor:"16,keyasint,omitempty"` // 32 bytes or empty
 }
 
 type blockDef struct {
@@ -133,7 +147,7 @@ type classVarPair struct {
 // It tracks mappings from runtime objects/symbols/classes to indices.
 type ImageEncoder struct {
 	// Object mappings: pointer -> index
-	objectIndex map[uintptr]uint32
+	objectIndex map[unsafe.Pointer]uint32
 	nextObject  uint32
 
 	// Symbol mappings: symbol ID -> image index
@@ -159,7 +173,7 @@ type ImageEncoder struct {
 // NewImageEncoder creates a new encoder for image serialization.
 func NewImageEncoder() *ImageEncoder {
 	return &ImageEncoder{
-		objectIndex: make(map[uintptr]uint32),
+		objectIndex: make(map[unsafe.Pointer]uint32),
 		symbolIndex: make(map[uint32]uint32),
 		stringIndex: make(map[string]uint32),
 		classIndex:  make(map[*Class]uint32),
@@ -169,7 +183,7 @@ func NewImageEncoder() *ImageEncoder {
 
 // RegisterObject assigns an index to an object pointer.
 // Returns the assigned index.
-func (e *ImageEncoder) RegisterObject(ptr uintptr) uint32 {
+func (e *ImageEncoder) RegisterObject(ptr unsafe.Pointer) uint32 {
 	if idx, ok := e.objectIndex[ptr]; ok {
 		return idx
 	}
@@ -180,7 +194,7 @@ func (e *ImageEncoder) RegisterObject(ptr uintptr) uint32 {
 }
 
 // LookupObject returns the index for an object pointer, or 0 and false if not found.
-func (e *ImageEncoder) LookupObject(ptr uintptr) (uint32, bool) {
+func (e *ImageEncoder) LookupObject(ptr unsafe.Pointer) (uint32, bool) {
 	idx, ok := e.objectIndex[ptr]
 	return idx, ok
 }

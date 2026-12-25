@@ -66,3 +66,20 @@ func TestLinkedExitStopsPartner(t *testing.T) {
 		t.Fatalf("linked partner kept running: ensure: never ran (got %v)", r)
 	}
 }
+
+// TestTerminateWhileReceiving: a process that is terminated while it waits for
+// a message does not carry on with nil instead.
+func TestTerminateWhileReceiving(t *testing.T) {
+	_, eval := newEvalVM(t)
+	r := eval(`| woke |
+		woke := Channel new: 10000.
+		3000 timesRepeat: [| p |
+			p := [Process receive. woke send: 1] fork.
+			Process yield.
+			p terminate].
+		Process sleep: 50.
+		woke size`)
+	if r != vm.FromSmallInt(0) {
+		t.Fatalf("%v processes went on", r.SmallInt())
+	}
+}

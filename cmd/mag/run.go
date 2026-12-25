@@ -84,6 +84,7 @@ func handleRunCommand(args []string, verbose bool) {
 	// Compile using target configuration
 	pipe := &pipeline.Pipeline{
 		VM:      vmInst,
+		Warn:    os.Stderr,
 		Exclude: target.Exclude,
 	}
 	if verbose {

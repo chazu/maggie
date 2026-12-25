@@ -5,343 +5,406 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ---------------------------------------------------------------------------
-// String Storage: Native Go strings wrapped for the VM
+// Strings
 // ---------------------------------------------------------------------------
 
-// StringObject represents a Maggie string value.
-// Unlike Symbols which are interned and compared by identity,
-// Strings are mutable-by-value and compared by content.
+// StringObject is a String: an immutable sequence of characters, held as
+// UTF-8. Maggie indexes it by character, not by byte.
 type StringObject struct {
+	heapHeader
+
 	Content string
+
+	length atomic.Int64           // number of characters plus one; 0 until known
+	runes  atomic.Pointer[[]rune] // decoded on the first at: that needs it
 }
 
-// stringIDOffset is the upper bound of the real-symbol id space: interned
-// Symbols occupy [0, stringIDOffset). It is retained to distinguish real
-// Symbols from other symbol-encoded ids (see Value.IsSymbol and the dictionary
-// id space); Strings themselves are now pointer-carrying heap Values.
-const stringIDOffset uint32 = 0x80000000
+// Len returns the number of characters. A byte that is not valid UTF-8 counts
+// as one.
+func (s *StringObject) Len() int {
+	if n := s.length.Load(); n > 0 {
+		return int(n - 1)
+	}
+	n := utf8.RuneCountInString(s.Content)
+	s.length.Store(int64(n + 1))
+	return n
+}
 
-// IsStringValue returns true if the value is a heap string object.
+// At returns the character at 0-based index i, which must be in range.
+func (s *StringObject) At(i int) rune {
+	if s.Len() == len(s.Content) && s.Content[i] < utf8.RuneSelf {
+		return rune(s.Content[i])
+	}
+	runes := s.runes.Load()
+	if runes == nil {
+		decoded := []rune(s.Content)
+		runes = &decoded
+		s.runes.Store(runes)
+	}
+	return (*runes)[i]
+}
+
+// Slice returns the characters from start up to end, 0-based.
+func (s *StringObject) Slice(start, end int) string {
+	from := s.offset(start)
+	return s.Content[from : from+(&StringObject{Content: s.Content[from:]}).offset(end-start)]
+}
+
+// offset returns the byte offset of character i.
+func (s *StringObject) offset(i int) int {
+	if len(s.Content) == int(s.length.Load()-1) {
+		return i
+	}
+	at := 0
+	for ; i > 0; i-- {
+		_, size := utf8.DecodeRuneInString(s.Content[at:])
+		at += size
+	}
+	return at
+}
+
+// IsStringValue reports whether v is a String. A Symbol is not one: it has a
+// different representation, though Maggie treats it as a kind of String.
 func IsStringValue(v Value) bool {
 	return v.ptr != nil && v.hi == kindString
 }
 
-// getStringLike returns the string content from a Value that is
-// a String, Character, or Symbol. Returns "" for other types.
-// Uses the VM's registry to look up string content.
+// getStringLike answers the characters of a String, Symbol or Character, and
+// "" for anything else.
 func (vm *VM) getStringLike(v Value) string {
-	if IsStringValue(v) {
-		return vm.registry.GetStringContent(v)
-	}
-	if IsCharacterValue(v) {
+	switch {
+	case IsStringValue(v):
+		return (*StringObject)(v.ptr).Content
+	case IsCharacterValue(v):
 		return string(GetCharacterCodePoint(v))
-	}
-	if v.IsSymbol() {
+	case v.IsSymbol():
 		return vm.Symbols.Name(v.SymbolID())
 	}
 	return ""
 }
 
-// ---------------------------------------------------------------------------
-// String Primitives Implementation
-// ---------------------------------------------------------------------------
+// stringReceiver answers a String or Symbol receiver.
+func (vm *VM) stringReceiver(v Value) *StringObject {
+	if IsStringValue(v) {
+		return (*StringObject)(v.ptr)
+	}
+	return &StringObject{Content: vm.getStringLike(v)}
+}
 
-// registerStringPrimitivesExtended registers all string primitives.
-// This is called from VM bootstrap to add string operations.
-func (vm *VM) registerStringPrimitivesExtended() {
+// stringArg answers an argument that must be a String or Symbol.
+func (vm *VM) stringArg(selector string, position int, v Value) (string, bool) {
+	if IsStringValue(v) || v.IsSymbol() {
+		return vm.getStringLike(v), true
+	}
+	vm.SignalTypeError(selector, position, "a String", v)
+	return "", false
+}
+
+func (vm *VM) registerStringPrimitives() {
 	c := vm.StringClass
+	s := vm.Selectors
+	str := func(v *VM, content string) Value { return v.registry.NewStringValue(content) }
 
-	// primLf - return a string containing a single newline character
-	c.AddClassMethod(vm.Selectors, "primLf", &Method0{name: "primLf", fn: func(v *VM, recv Value) Value {
-		return v.registry.NewStringValue("\n")
-	}})
-
-	// primSize - return the length of the string
-	c.AddMethod0(vm.Selectors, "primSize", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		return FromSmallInt(int64(len(s)))
+	c.AddMethod0(s, "size", func(v *VM, recv Value) Value {
+		return FromSmallInt(int64(v.stringReceiver(recv).Len()))
+	})
+	c.AddMethod1(s, "at:", func(v *VM, recv, index Value) Value {
+		i, ok := v.index("at:", index)
+		if !ok {
+			return Nil
+		}
+		s := v.stringReceiver(recv)
+		if n := s.Len(); i < 0 || i >= n {
+			return v.SignalSubscriptOutOfBounds("at:", int64(i)+1, n)
+		}
+		return FromCharacter(s.At(i))
+	})
+	c.AddMethod2(s, "copyFrom:to:", func(v *VM, recv, first, last Value) Value {
+		start, ok1 := v.index("copyFrom:to:", first)
+		end, ok2 := v.index("copyFrom:to:", last)
+		if !ok1 || !ok2 {
+			return Nil
+		}
+		s := v.stringReceiver(recv)
+		n := s.Len()
+		end++
+		if end <= start {
+			return str(v, "")
+		}
+		if start < 0 {
+			return v.SignalSubscriptOutOfBounds("copyFrom:to:", int64(start)+1, n)
+		}
+		if end > n {
+			return v.SignalSubscriptOutOfBounds("copyFrom:to:", int64(end), n)
+		}
+		return str(v, s.Slice(start, end))
 	})
 
-	// primAt: - return the Character at the given 1-based index
-	c.AddMethod1(vm.Selectors, "primAt:", func(v *VM, recv Value, index Value) Value {
-		if !index.IsSmallInt() {
-			return v.SignalPrimitiveError("primAt:", "index must be an integer")
+	c.AddMethod1(s, ",", func(v *VM, recv, arg Value) Value {
+		if other, ok := v.stringArg(",", 1, arg); ok {
+			return str(v, v.getStringLike(recv)+other)
 		}
-		s := v.registry.GetStringContent(recv)
-		idx := int(index.SmallInt())
-		if idx < 1 || idx > len(s) {
-			return v.SignalSubscriptOutOfBounds("primAt:", int64(idx), len(s))
-		}
-		return FromCharacter(rune(s[idx-1]))
+		return Nil
 	})
 
-	// primConcat: - concatenate two strings (also accepts Characters)
-	c.AddMethod1(vm.Selectors, "primConcat:", func(v *VM, recv Value, other Value) Value {
-		if !IsStringValue(other) && !IsCharacterValue(other) && !other.IsSymbol() {
-			return v.SignalPrimitiveError("primConcat:", "argument must be a string")
+	c.AddMethod1(s, "=", func(_ *VM, recv, arg Value) Value {
+		return FromBool(builtinEqual(recv, arg))
+	})
+	c.AddMethod0(s, "hash", func(_ *VM, recv Value) Value {
+		return FromSmallInt(int64(hashValue(recv)))
+	})
+	c.AddMethod1(s, "<", func(v *VM, recv, arg Value) Value {
+		if other, ok := v.stringArg("<", 1, arg); ok {
+			return FromBool(v.getStringLike(recv) < other)
 		}
-		// getStringLike for the receiver too: Symbol inherits this method,
-		// and a Symbol has no registry string content (#foo , 'x' was 'x').
-		s1 := v.getStringLike(recv)
-		s2 := v.getStringLike(other)
-		return v.registry.NewStringValue(s1 + s2)
+		return Nil
 	})
 
-	// primEquals: - compare two strings for equality
-	c.AddMethod1(vm.Selectors, "primEquals:", func(v *VM, recv Value, other Value) Value {
-		if !IsStringValue(other) {
-			return False // a non-string is not equal (String>>= must answer a Boolean)
-		}
-		s1 := v.registry.GetStringContent(recv)
-		s2 := v.registry.GetStringContent(other)
-		if s1 == s2 {
-			return True
-		}
-		return False
-	})
-
-	// primLessThan: - lexicographic comparison
-	c.AddMethod1(vm.Selectors, "primLessThan:", func(v *VM, recv Value, other Value) Value {
-		if !IsStringValue(other) {
-			return v.SignalPrimitiveError("primLessThan:", "argument must be a string")
-		}
-		s1 := v.registry.GetStringContent(recv)
-		s2 := v.registry.GetStringContent(other)
-		if s1 < s2 {
-			return True
-		}
-		return False
-	})
-
-	// primIncludes: - check if string contains a character or substring
-	c.AddMethod1(vm.Selectors, "primIncludes:", func(v *VM, recv Value, char Value) Value {
-		if !IsStringValue(char) && !IsCharacterValue(char) && !char.IsSymbol() {
-			return v.SignalPrimitiveError("primIncludes:", "argument must be a string")
-		}
-		s := v.registry.GetStringContent(recv)
-		ch := v.getStringLike(char)
-		if len(ch) == 0 {
-			return False
-		}
-		if strings.Contains(s, ch) {
-			return True
-		}
-		return False
-	})
-
-	// primIndexOf: - return the 1-based index of a substring or character, or 0 if not found
-	c.AddMethod1(vm.Selectors, "primIndexOf:", func(v *VM, recv Value, char Value) Value {
-		if !IsStringValue(char) && !IsCharacterValue(char) && !char.IsSymbol() {
-			return v.SignalPrimitiveError("primIndexOf:", "argument must be a string")
-		}
-		s := v.registry.GetStringContent(recv)
-		ch := v.getStringLike(char)
-		if len(ch) == 0 {
+	c.AddMethod1(s, "indexOf:", func(v *VM, recv, char Value) Value {
+		if !IsCharacterValue(char) {
 			return FromSmallInt(0)
 		}
-		idx := strings.Index(s, ch)
-		if idx < 0 {
+		content := v.getStringLike(recv)
+		return FromSmallInt(characterIndex(content, strings.IndexRune(content, GetCharacterCodePoint(char))))
+	})
+	c.AddMethod1(s, "indexOfSubstring:", func(v *VM, recv, arg Value) Value {
+		sub, ok := v.stringArg("indexOfSubstring:", 1, arg)
+		if !ok || sub == "" {
 			return FromSmallInt(0)
 		}
-		return FromSmallInt(int64(idx + 1))
+		content := v.getStringLike(recv)
+		return FromSmallInt(characterIndex(content, strings.Index(content, sub)))
 	})
+	test := func(selector string, holds func(s, arg string) bool) {
+		c.AddMethod1(s, selector, func(v *VM, recv, arg Value) Value {
+			other, ok := v.stringArg(selector, 1, arg)
+			return FromBool(ok && holds(v.getStringLike(recv), other))
+		})
+	}
+	test("includesSubstring:", strings.Contains)
+	test("startsWith:", strings.HasPrefix)
+	test("endsWith:", strings.HasSuffix)
 
-	// primAsSymbol - convert string to symbol
-	c.AddMethod0(vm.Selectors, "primAsSymbol", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		return v.Symbols.SymbolValue(s)
-	})
-
-	// primAsUppercase - convert string to uppercase
-	c.AddMethod0(vm.Selectors, "primAsUppercase", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		return v.registry.NewStringValue(strings.ToUpper(s))
-	})
-
-	// primAsLowercase - convert string to lowercase
-	c.AddMethod0(vm.Selectors, "primAsLowercase", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		return v.registry.NewStringValue(strings.ToLower(s))
-	})
-
-	// primCopyFrom:to: - return substring (1-based, inclusive (closed interval))
-	c.AddMethod2(vm.Selectors, "primCopyFrom:to:", func(v *VM, recv Value, start, end Value) Value {
-		if !start.IsSmallInt() || !end.IsSmallInt() {
-			return v.SignalPrimitiveError("primCopyFrom:to:", "arguments must be integers")
-		}
-		s := v.registry.GetStringContent(recv)
-		startIdx := int(start.SmallInt())
-		endIdx := int(end.SmallInt())
-
-		if startIdx < 1 {
-			startIdx = 1
-		}
-		if endIdx > len(s) {
-			endIdx = len(s)
-		}
-		if startIdx > endIdx || startIdx > len(s) {
-			return v.registry.NewStringValue("")
-		}
-		return v.registry.NewStringValue(s[startIdx-1 : endIdx])
-	})
-
-	// asInteger / asFloat convert text the caller knows is numeric; malformed
-	// text is a programmer error and signals. parseInteger / parseFloat are
-	// for untrusted text: they answer Success or Failure (failure doctrine).
-	// Parsing is arbitrary precision: digit strings beyond the SmallInteger
-	// (or int64) range answer a BigInteger instead of panicking the VM.
-	c.AddMethod0(vm.Selectors, "asInteger", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		n, ok := new(big.Int).SetString(s, 10)
+	c.AddClassMethod1(s, "new:", func(v *VM, _, size Value) Value {
+		n, ok := v.arraySize("new:", size)
 		if !ok {
-			return v.SignalPrimitiveError("asInteger", notANumberMessage(s, "an integer"))
+			return Nil
 		}
-		return v.registry.NewBigIntValue(n)
+		return str(v, strings.Repeat(" ", n))
 	})
-
-	c.AddMethod0(vm.Selectors, "parseInteger", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		n, ok := new(big.Int).SetString(s, 10)
-		if !ok {
-			return v.newFailureResult("parseInteger: " + notANumberMessage(s, "an integer"))
-		}
-		return v.newSuccessResult(v.registry.NewBigIntValue(n))
-	})
-
-	c.AddMethod0(vm.Selectors, "asFloat", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			return v.SignalPrimitiveError("asFloat", notANumberMessage(s, "a float"))
-		}
-		return FromFloat64(f)
-	})
-
-	c.AddMethod0(vm.Selectors, "parseFloat", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		f, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			return v.newFailureResult("parseFloat: " + notANumberMessage(s, "a float"))
-		}
-		return v.newSuccessResult(FromFloat64(f))
-	})
-
-	// primIsDigit - true when EVERY character is a digit (empty string is
-	// false). Previously single-char only: 'ab' isDigit silently answered
-	// false, a quiet multi-char footgun (L-14).
-	c.AddMethod0(vm.Selectors, "primIsDigit", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		if len(s) == 0 {
-			return False
-		}
-		for i := 0; i < len(s); i++ {
-			if s[i] < '0' || s[i] > '9' {
-				return False
+	c.AddClassMethod1(s, "withAll:", func(v *VM, _, characters Value) Value {
+		var sb strings.Builder
+		for _, e := range v.collectionElements("withAll:", characters) {
+			if !IsCharacterValue(e) {
+				return v.SignalTypeError("withAll:", 1, "a collection of Characters", characters)
 			}
+			sb.WriteRune(GetCharacterCodePoint(e))
 		}
-		return True
+		return str(v, sb.String())
 	})
 
-	// primIsLetter - true when EVERY character is a letter (empty is false)
-	c.AddMethod0(vm.Selectors, "primIsLetter", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		if len(s) == 0 {
-			return False
+	convert := func(selector string, f func(string) string) {
+		c.AddMethod0(s, selector, func(v *VM, recv Value) Value {
+			return str(v, f(v.getStringLike(recv)))
+		})
+	}
+	convert("asUppercase", strings.ToUpper)
+	convert("asLowercase", strings.ToLower)
+	convert("trimSeparators", strings.TrimSpace)
+	convert("reversed", reverseString)
+	convert("asString", func(s string) string { return s })
+	convert("printString", quoteString)
+
+	c.AddMethod2(s, "copyReplaceAll:with:", func(v *VM, recv, old, new Value) Value {
+		from, ok1 := v.stringArg("copyReplaceAll:with:", 1, old)
+		to, ok2 := v.stringArg("copyReplaceAll:with:", 2, new)
+		if !ok1 || !ok2 {
+			return Nil
 		}
-		for i := 0; i < len(s); i++ {
-			ch := s[i]
-			if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
-				return False
+		if from == "" {
+			return recv
+		}
+		return str(v, strings.ReplaceAll(v.getStringLike(recv), from, to))
+	})
+
+	pieces := func(selector string, split func(s, separator string) []string) {
+		c.AddMethod1(s, selector, func(v *VM, recv, arg Value) Value {
+			separator := v.getStringLike(arg)
+			if separator == "" {
+				return v.SignalTypeError(selector, 1, "a Character or a String that is not empty", arg)
 			}
-		}
-		return True
-	})
-
-	// primIsWhitespace - true when EVERY character is whitespace (empty is false)
-	c.AddMethod0(vm.Selectors, "primIsWhitespace", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		if len(s) == 0 {
-			return False
-		}
-		for i := 0; i < len(s); i++ {
-			ch := s[i]
-			if ch != ' ' && ch != '\t' && ch != '\n' && ch != '\r' {
-				return False
+			parts := split(v.getStringLike(recv), separator)
+			elems := make([]Value, len(parts))
+			for i, p := range parts {
+				elems[i] = str(v, p)
 			}
-		}
-		return True
+			return v.NewArrayWithElements(elems)
+		})
+	}
+	// split: looks for the whole separator and keeps empty pieces.
+	pieces("split:", strings.Split)
+	// substrings: breaks at any of the characters and drops empty pieces.
+	pieces("substrings:", func(s, separators string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune(separators, r) })
 	})
 
-	// primDo: - iterate over characters, yielding Character values to the block
-	c.AddMethod1(vm.Selectors, "primDo:", func(v *VM, recv Value, block Value) Value {
-		s := v.registry.GetStringContent(recv)
-		var last Value = Nil
-		for _, ch := range s {
-			charVal := FromCharacter(ch)
-			// Use evaluateBlock (not Send "value:") so a non-local return (^)
-			// from the block propagates to its home frame instead of crashing
-			// the VM uncatchably — matching Set/ArrayList/Dictionary do:.
-			last = v.evaluateBlock(block, []Value{charVal})
-		}
-		return last
-	})
-
-	// primTrimBoth - trim whitespace from both ends
-	c.AddMethod0(vm.Selectors, "primTrimBoth", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		return v.registry.NewStringValue(strings.TrimSpace(s))
-	})
-
-	// println - print the string to stdout with newline
-	c.AddMethod0(vm.Selectors, "println", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		fmt.Println(s)
-		return recv
-	})
-
-	// print - print the string to stdout without newline
-	c.AddMethod0(vm.Selectors, "print", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		fmt.Print(s)
-		return recv
-	})
-
-	// hash - FNV-1a content hash returning a bounded positive SmallInt.
-	// Overrides Object>>hash (identity-based) so equal strings hash equally,
-	// honoring the hash/= contract (L-1). The Java-named hashCode alias is
-	// gone; identity is available via Object>>identityHash.
-	c.AddMethod0(vm.Selectors, "hash", func(v *VM, recv Value) Value {
-		s := v.registry.GetStringContent(recv)
-		h := uint32(2166136261)
-		for i := 0; i < len(s); i++ {
-			h ^= uint32(s[i])
-			h *= 16777619
-		}
-		return FromSmallInt(int64(h))
-	})
-
-	// primSplit: - split string by separator, returns Array of strings
-	c.AddMethod1(vm.Selectors, "primSplit:", func(v *VM, recv Value, sep Value) Value {
-		s := v.registry.GetStringContent(recv)
-		separator := v.getStringLike(sep)
-		parts := strings.Split(s, separator)
-		elems := make([]Value, len(parts))
-		for i, part := range parts {
-			elems[i] = v.registry.NewStringValue(part)
+	c.AddMethod0(s, "lines", func(v *VM, recv Value) Value {
+		content := v.getStringLike(recv)
+		var elems []Value
+		for line := range strings.Lines(content) {
+			elems = append(elems, str(v, strings.TrimRight(line, "\r\n")))
 		}
 		return v.NewArrayWithElements(elems)
 	})
+
+	c.AddMethod0(s, "asSymbol", func(v *VM, recv Value) Value {
+		return v.Symbols.SymbolValue(v.getStringLike(recv))
+	})
+	c.AddMethod0(s, "asArray", func(v *VM, recv Value) Value {
+		content := v.getStringLike(recv)
+		elems := make([]Value, 0, len(content))
+		for _, r := range content {
+			elems = append(elems, FromCharacter(r))
+		}
+		return v.NewArrayWithElements(elems)
+	})
+	c.AddMethod0(s, "asByteArray", func(v *VM, recv Value) Value {
+		return v.newByteArray([]byte(v.getStringLike(recv)))
+	})
+
+	vm.registerStringParsing(c)
+
+	c.AddMethod1(s, "do:", func(v *VM, recv, block Value) Value {
+		interp := v.currentInterpreter()
+		for _, r := range v.getStringLike(recv) {
+			v.valueOf(block, []Value{FromCharacter(r)})
+			if interp.unwinding {
+				return Nil
+			}
+		}
+		return recv
+	})
+
+	c.AddMethod0(s, "print", func(v *VM, recv Value) Value {
+		fmt.Print(v.getStringLike(recv))
+		return recv
+	})
+	c.AddMethod0(s, "println", func(v *VM, recv Value) Value {
+		fmt.Println(v.getStringLike(recv))
+		return recv
+	})
 }
 
-// notANumberMessage describes unparseable numeric text, truncating long input
-// so an error message cannot balloon to the size of the string.
+// registerStringParsing defines the as... conversions, which signal on text
+// that is not a number, and the parse... ones, which answer a Result.
+func (vm *VM) registerStringParsing(c *Class) {
+	s := vm.Selectors
+	integer := func(v *VM, text string) (Value, bool) {
+		n, ok := new(big.Int).SetString(strings.TrimPrefix(text, "+"), 10)
+		if !ok {
+			return Nil, false
+		}
+		return v.registry.NewBigIntValue(n), true
+	}
+	float := func(_ *VM, text string) (Value, bool) {
+		f, err := strconv.ParseFloat(text, 64)
+		return FromFloat64(f), err == nil && !strings.ContainsAny(text, "xX_")
+	}
+	number := func(v *VM, text string) (Value, bool) {
+		if n, ok := integer(v, text); ok {
+			return n, true
+		}
+		return float(v, text)
+	}
+	for _, p := range []struct {
+		name, what string
+		parse      func(*VM, string) (Value, bool)
+	}{
+		{"Integer", "an integer", integer}, {"Float", "a float", float}, {"Number", "a number", number},
+	} {
+		c.AddMethod0(s, "as"+p.name, func(v *VM, recv Value) Value {
+			text := v.getStringLike(recv)
+			if n, ok := p.parse(v, text); ok {
+				return n
+			}
+			return v.SignalPrimitiveError("as"+p.name, notANumberMessage(text, p.what))
+		})
+		c.AddMethod0(s, "parse"+p.name, func(v *VM, recv Value) Value {
+			text := v.getStringLike(recv)
+			if n, ok := p.parse(v, text); ok {
+				return v.newSuccessResult(n)
+			}
+			return v.newFailureResult("parse" + p.name + ": " + notANumberMessage(text, p.what))
+		})
+	}
+}
+
+// characterIndex converts a byte offset, or -1, to a 1-based character index,
+// or 0.
+func characterIndex(s string, offset int) int64 {
+	if offset < 0 {
+		return 0
+	}
+	return int64(utf8.RuneCountInString(s[:offset]) + 1)
+}
+
+func reverseString(s string) string {
+	out := make([]byte, 0, len(s))
+	for len(s) > 0 {
+		_, size := utf8.DecodeLastRuneInString(s)
+		out = append(out, s[len(s)-size:]...)
+		s = s[:len(s)-size]
+	}
+	return string(out)
+}
+
+// quoteString writes s as a String literal.
+func quoteString(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// quoteSymbol writes name as a Symbol literal.
+func quoteSymbol(name string) string {
+	plain := name != ""
+	for i, part := range strings.SplitAfter(name, ":") {
+		for j, r := range strings.TrimSuffix(part, ":") {
+			plain = plain && (r == '_' || unicode.IsLetter(r) || j > 0 && unicode.IsDigit(r))
+		}
+		plain = plain && (part != "" && part != ":" || i > 0 && part == "")
+	}
+	// Every part but a lone first one ends in a colon: at:put: but not at:put.
+	plain = plain && (!strings.Contains(name, ":") || strings.HasSuffix(name, ":"))
+	if plain || name != "" && strings.Trim(name, `+-*/\<>=~@%|&?,!`) == "" {
+		return "#" + name
+	}
+	return "#" + quoteString(name)
+}
+
+// notANumberMessage reports text that does not parse, quoting at most a short
+// prefix of it.
 func notANumberMessage(s, what string) string {
 	const max = 40
 	if len(s) > max {
 		s = s[:max] + "..."
 	}
 	return fmt.Sprintf("%q is not %s", s, what)
+}
+
+func (vm *VM) registerSymbolPrimitives() {
+	c := vm.SymbolClass
+	s := vm.Selectors
+	c.AddMethod0(s, "asSymbol", func(_ *VM, recv Value) Value { return recv })
+	c.AddMethod0(s, "numArgs", func(v *VM, recv Value) Value {
+		return FromSmallInt(int64(selectorArity(v.getStringLike(recv))))
+	})
+	c.AddMethod1(s, "=", func(_ *VM, recv, arg Value) Value { return FromBool(recv == arg) })
+	c.AddMethod0(s, "printString", func(v *VM, recv Value) Value {
+		return v.registry.NewStringValue(quoteSymbol(v.getStringLike(recv)))
+	})
 }

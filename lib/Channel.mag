@@ -48,6 +48,7 @@ Channel subclass: Object
   """
   Send a value on the channel. Blocks until a receiver is ready
   (unbuffered) or until buffer space is available (buffered).
+  Signals an Error if the channel is closed; `trySend:` does not.
 
   ```example
   | ch <Channel> |
@@ -56,9 +57,7 @@ Channel subclass: Object
   ch receive
   ```
   """
-  method: send: value ! <Process> [
-      ^self primSend: value
-  ]
+  method: send: value ! <Process> [ <primitive> ]
 
   """
   Receive a value from the channel. Blocks until a value is
@@ -73,9 +72,7 @@ Channel subclass: Object
   ch receive
   ```
   """
-  method: receive ! <Process> [
-      ^self primReceive
-  ]
+  method: receive ! <Process> [ <primitive> ]
 
   """
   Receive a value from the channel, blocking until one is available.
@@ -113,9 +110,7 @@ Channel subclass: Object
   ch trySend: 'b' >>> false
   ```
   """
-  method: trySend: value ^<Boolean> [
-      ^self primTrySend: value
-  ]
+  method: trySend: value ^<Boolean> [ <primitive> ]
 
   """
   Attempt to receive a value without blocking. Returns the value
@@ -133,9 +128,7 @@ Channel subclass: Object
   (Channel new: 1) tryReceive >>> nil
   ```
   """
-  method: tryReceive [
-      ^self primTryReceive
-  ]
+  method: tryReceive [ <primitive> ]
 
   """
   Attempt to receive a value without blocking. Evaluates `aBlock`
@@ -157,8 +150,8 @@ Channel subclass: Object
   ]
 
   """
-  Close the channel. After closing, sends will fail and receives
-  will drain any remaining buffered values, then return `nil`.
+  Close the channel. Sending to it is an error from now on. Receivers
+  get the values that are still in it, then `nil`.
 
   ```test
   ch := Channel new: 1.
@@ -166,9 +159,7 @@ Channel subclass: Object
   ch isClosed >>> true
   ```
   """
-  method: close [
-      ^self primClose
-  ]
+  method: close [ <primitive> ]
 
   """
   Return `true` if the channel has been closed.
@@ -177,9 +168,7 @@ Channel subclass: Object
   Channel new isClosed >>> false
   ```
   """
-  method: isClosed ^<Boolean> [
-      ^self primIsClosed
-  ]
+  method: isClosed ^<Boolean> [ <primitive> ]
 
   """
   Stream-compatible alias for `send:`. Sends a value on the channel.
@@ -192,7 +181,8 @@ Channel subclass: Object
   ```
   """
   method: nextPut: value ! <Process> [
-      ^self send: value
+      self send: value.
+      ^value
   ]
 
   """
@@ -217,9 +207,7 @@ Channel subclass: Object
   Channel new printString >>> 'a Channel'
   ```
   """
-  method: printString ^<String> [
-      ^'a Channel'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Channel' ]
 
   # --- Class-side primitives ---
 

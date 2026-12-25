@@ -108,8 +108,8 @@ func handleREPLCommand(vmInst *vm.VM, cmd string) {
 // With no args, lists all classes. With an arg, shows class or method help.
 func handleHelpCommand(vmInst *vm.VM, args []string) {
 	// Bare `help` (and `help --all`) list the class index. By default we hide
-	// tutorial (GuideNN…) and IDE (Yutani) classes so an agent or newcomer sees
-	// the orthogonal core, not ~50 tutorial/widget entries. `--all` shows them.
+	// tutorial (GuideNN…) classes so an agent or newcomer sees
+	// the orthogonal core, not the tutorial entries. `--all` shows them.
 	if len(args) == 0 || (len(args) == 1 && args[0] == "--all") {
 		showAll := len(args) == 1 && args[0] == "--all"
 		classes := vmInst.Classes.All()
@@ -137,7 +137,7 @@ func handleHelpCommand(vmInst *vm.VM, args []string) {
 			}
 		}
 		if !showAll {
-			fmt.Printf("\n(%d core classes shown; `mag help --all` includes tutorial and IDE classes)\n", shown)
+			fmt.Printf("\n(%d core classes shown; `mag help --all` includes tutorial classes)\n", shown)
 		}
 		return
 	}
@@ -149,12 +149,9 @@ func handleHelpCommand(vmInst *vm.VM, args []string) {
 	handleHelpLookup(vmInst, query)
 }
 
-// isNonCoreHelpClass reports whether a class is a tutorial (GuideNN…) or IDE
-// (Yutani namespace) class that clutters the default `mag help` index.
+// isNonCoreHelpClass reports whether a class is a tutorial (GuideNN…)
+// class that clutters the default `mag help` index.
 func isNonCoreHelpClass(cls *vm.Class) bool {
-	if strings.HasPrefix(cls.Namespace, "Yutani") {
-		return true
-	}
 	// Tutorial classes are named GuideNN… (e.g. Guide01GettingStarted).
 	n := cls.Name
 	if strings.HasPrefix(n, "Guide") && len(n) > 5 && n[5] >= '0' && n[5] <= '9' {

@@ -47,8 +47,8 @@ Guide04Strings subclass: Object
   The size message returns the number of characters in a string.
   Use at: with a 1-based index to retrieve a single character.
   Indexing returns a Character value (like $h), not a one-character
-  string. Out-of-bounds access returns nil rather than raising an
-  error.
+  string. An index outside the string signals
+  SubscriptOutOfBounds.
 
   ```test
   'hello' size >>> 5
@@ -216,12 +216,12 @@ Guide04Strings subclass: Object
   """
   The do: message iterates over each character of a string, yielding
   a Character value to the block on each step. The Character values
-  can be concatenated directly with strings using the comma operator,
-  because concatenation accepts both strings and characters.
+  are not strings; use asString to turn one into a one-character string
+  before concatenating it.
 
   ```test
   result := ''.
-  'abc' do: [:ch | result := result, ch, '-'].
+  'abc' do: [:ch | result := result, ch asString, '-'].
   result >>> 'a-b-c-'
   ```
 
@@ -236,7 +236,7 @@ Guide04Strings subclass: Object
   method: s10_iteration [
       | result |
       result := ''.
-      'abc' do: [:ch | result := result, ch, '-'].
+      'abc' do: [:ch | result := result, ch asString, '-'].
       ^result
   ]
 
@@ -287,7 +287,7 @@ Guide04Strings subclass: Object
   strings; they are a separate type.
 
   Characters respond to testing messages: isLetter, isDigit,
-  isUppercase, isLowercase, and isWhitespace. These return true
+  isUppercase, isLowercase, and isSeparator. These return true
   or false.
 
   ```test
@@ -348,7 +348,7 @@ Guide04Strings subclass: Object
   $h asString >>> 'h'
   $h asString class name >>> #String
   Character space value >>> 32
-  Character space isWhitespace >>> true
+  Character space isSeparator >>> true
   ```
   """
   method: s15_characterCreation [
@@ -359,50 +359,37 @@ Guide04Strings subclass: Object
 
   """
   The Character class in lib/Character.mag adds a few convenience
-  methods on top of the VM primitives. The isAlphanumeric method
+  methods on top of the VM primitives. The isAlphaNumeric method
   returns true if a character is a letter or a digit. The isVowel
   method checks for vowels (a, e, i, o, u in either case).
 
   ```test
-  $a isAlphanumeric >>> true
-  $5 isAlphanumeric >>> true
+  $a isAlphaNumeric >>> true
+  $5 isAlphaNumeric >>> true
   $a isVowel >>> true
   $b isVowel >>> false
   $E isVowel >>> true
   ```
   """
   method: s16_characterConvenience [
-      $a isAlphanumeric.
-      $5 isAlphanumeric.
+      $a isAlphaNumeric.
+      $5 isAlphaNumeric.
       ^$a isVowel
   ]
 
   """
-  String also has single-character testing methods -- isDigit,
-  isLetter, isAlphanumeric, and isWhitespace -- that work when the
-  receiver is a one-character string. These are implemented in
-  lib/String.mag and complement the Character methods.
-
-  The difference is the receiver type: Character methods work on
-  Character values ($a), while these String methods work on
-  one-character strings ('a'). Multi-character strings return false
-  for all of these tests.
+  To test a whole string, ask about its characters with allSatisfy: or
+  anySatisfy:, or use one of the shortcuts isAllDigits and isAllLetters.
 
   ```test
-  '5' isDigit >>> true
-  'a' isLetter >>> true
-  'a' isAlphanumeric >>> true
-  '5' isAlphanumeric >>> true
-  ' ' isWhitespace >>> true
-  ' ' isAlphanumeric >>> false
-  'ab' isDigit >>> false
+  '042' isAllDigits >>> true
+  'a1' isAllLetters >>> false
+  'a b' anySatisfy: [:c | c isSeparator] >>> true
   ```
   """
   method: s17_stringCharacterTests [
-      '5' isDigit.
-      'a' isLetter.
-      'a' isAlphanumeric.
-      ^' ' isWhitespace
+      '042' isAllDigits.
+      ^'a b' anySatisfy: [:c | c isSeparator]
   ]
 
   """

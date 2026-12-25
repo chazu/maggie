@@ -550,9 +550,9 @@ func TestCompileTailCallEmitsTailSend(t *testing.T) {
 			}},
 			// ^self factorial: n - 1 acc: acc * n
 			&Return{Value: &KeywordMessage{
-				Receiver:  &Self{},
-				Selector:  "factorial:acc:",
-				Keywords:  []string{"factorial:", "acc:"},
+				Receiver: &Self{},
+				Selector: "factorial:acc:",
+				Keywords: []string{"factorial:", "acc:"},
 				Arguments: []Expr{
 					&BinaryMessage{
 						Receiver: &Variable{Name: "n"},
@@ -893,7 +893,7 @@ func TestCompileExprRunsCellAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompileExpr: %v", err)
 	}
-	viaDoIt, _, err := CompileDoIt(src, selectors, symbols, registry)
+	viaDoIt, err := CompileDoIt(src, selectors, symbols, registry)
 	if err != nil {
 		t.Fatalf("CompileDoIt: %v", err)
 	}
@@ -902,7 +902,7 @@ func TestCompileExprRunsCellAnalysis(t *testing.T) {
 	hasCellOp := func(bc []byte) bool {
 		for i := 0; i < len(bc); {
 			switch vm.Opcode(bc[i]) {
-			case vm.OpPushCaptured, vm.OpStoreCaptured, vm.OpPushHomeTemp, vm.OpStoreHomeTemp:
+			case vm.OpPushCaptured, vm.OpStoreCaptured:
 				return true
 			}
 			i += 1 + vm.Opcode(bc[i]).Info().OperandBytes

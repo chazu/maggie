@@ -18,7 +18,7 @@ func (vm *VM) bootstrapMessageClass() {
 func (vm *VM) createMessage(selector Value, args []Value) Value {
 	instance := vm.MessageClass.NewInstance()
 	instance.SetSlot(0, selector) // selector (as Symbol)
-	if args != nil && len(args) > 0 {
+	if len(args) > 0 {
 		argsArray := vm.NewArrayWithElements(args)
 		instance.SetSlot(1, argsArray)
 	} else {

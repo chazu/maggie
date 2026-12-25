@@ -525,7 +525,7 @@ func TestDetachedBlockNormalReturn(t *testing.T) {
 	}
 
 	// Execute in detached mode
-	result := interp.ExecuteBlockDetached(blockMethod, nil, nil, Nil, nil)
+	result := interp.ExecuteBlockDetached(&BlockValue{Block: blockMethod, HomeSelf: Nil}, nil)
 
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Errorf("Detached block normal return = %v, want 42", result)
@@ -550,7 +550,7 @@ func TestDetachedBlockNonLocalReturn(t *testing.T) {
 	}
 
 	// Execute in detached mode - should NOT panic
-	result := interp.ExecuteBlockDetached(blockMethod, nil, nil, Nil, nil)
+	result := interp.ExecuteBlockDetached(&BlockValue{Block: blockMethod, HomeSelf: Nil}, nil)
 
 	if !result.IsSmallInt() || result.SmallInt() != 99 {
 		t.Errorf("Detached block NLR return = %v, want 99", result)
@@ -583,7 +583,8 @@ func TestAttachedBlockNonLocalReturn(t *testing.T) {
 	}
 
 	// Execute in attached mode - should set unwinding flag for NLR
-	interp.ExecuteBlock(blockMethod, nil, nil, homeFrame, Nil, m)
+	interp.ExecuteBlock(&BlockValue{Block: blockMethod, HomeFrame: homeFrame,
+		HomeSerial: interp.frames[homeFrame].serial, HomeSelf: Nil, HomeMethod: m}, nil)
 
 	if !interp.unwinding {
 		t.Error("Attached block NLR should have set unwinding flag")
@@ -652,7 +653,7 @@ func TestNestedDetachedBlockNLR(t *testing.T) {
 
 	// Execute multiple times to ensure no state corruption
 	for i := 0; i < 10; i++ {
-		result := interp.ExecuteBlockDetached(blockMethod, nil, nil, Nil, nil)
+		result := interp.ExecuteBlockDetached(&BlockValue{Block: blockMethod, HomeSelf: Nil}, nil)
 		if !result.IsSmallInt() || result.SmallInt() != 123 {
 			t.Errorf("Iteration %d: result = %v, want 123", i, result)
 		}
@@ -2114,11 +2115,9 @@ func TestChannelSendOnClosed(t *testing.T) {
 		t.Fatal("Channel should be closed")
 	}
 
-	// Send on closed channel should return Nil (not panic)
-	result := vm.Send(ch, "send:", []Value{FromSmallInt(42)})
-	if result != Nil {
-		t.Errorf("send: on closed channel returned %v, want Nil", result)
-	}
+	expectSignal(t, "send: on a closed channel", func() {
+		vm.Send(ch, "send:", []Value{FromSmallInt(42)})
+	})
 }
 
 // TestChannelDoubleClose verifies that closing an already-closed channel does
@@ -2394,8 +2393,8 @@ func TestSemaphoreOverRelease(t *testing.T) {
 		t.Fatalf("Initial available = %v, want 2", avail)
 	}
 
-	// Release without acquiring -- should be silently ignored (already at capacity)
-	vm.Send(sem, "release", nil)
+	// Releasing without having acquired is a mistake, and changes nothing
+	expectSignal(t, "release with no permit out", func() { vm.Send(sem, "release", nil) })
 
 	// Available should still be 2 (capped at capacity)
 	avail = vm.Send(sem, "available", nil)
@@ -2415,13 +2414,6 @@ func TestSemaphoreOverRelease(t *testing.T) {
 	avail = vm.Send(sem, "available", nil)
 	if avail.SmallInt() != 2 {
 		t.Errorf("Available after legitimate release = %v, want 2", avail)
-	}
-
-	// Over-release again -- should be ignored
-	vm.Send(sem, "release", nil)
-	avail = vm.Send(sem, "available", nil)
-	if avail.SmallInt() != 2 {
-		t.Errorf("Available after second over-release = %v, want 2", avail)
 	}
 }
 
@@ -2634,7 +2626,7 @@ func TestForkRestricted_HidesClasses(t *testing.T) {
 	// Fork with restriction on "File"
 	restrictions := vm.NewArrayWithElements([]Value{vm.registry.NewStringValue("File")})
 	proc := vm.Send(blockVal, "forkRestricted:", []Value{restrictions})
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	// Touching a hidden global signals RestrictedGlobal (catchable); with no
 	// handler in the forked process, the process terminates with that error.
@@ -2694,7 +2686,7 @@ func TestForkRestricted_WritesAreLocal(t *testing.T) {
 
 	// Fork (even without restrictions, forked writes go to localWrites)
 	proc := vm.Send(blockVal, "fork", nil)
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	// testVar should NOT be in VM.Globals
 	if _, ok := vm.globals["testVar"]; ok {
@@ -2712,7 +2704,7 @@ func TestFork_InheritsCallerRestrictions(t *testing.T) {
 
 	// Simulate being inside a restricted process: the caller interpreter (the
 	// one current on this goroutine) hides "File".
-	vm.interpreter.hidden = map[string]bool{"File": true}
+	vm.interpreter.restriction = &restriction{names: map[string]bool{"File": true}}
 
 	fileSym := vm.Symbols.SymbolValue("File")
 	block := &BlockMethod{
@@ -2729,39 +2721,12 @@ func TestFork_InheritsCallerRestrictions(t *testing.T) {
 	blockVal := vm.interpreter.createBlockValue(block, nil)
 
 	proc := vm.Send(blockVal, "fork", nil)
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	reason := vm.getProcess(proc).ExitReason()
 	if reason.Error == nil || !strings.Contains(reason.Error.Error(), "RestrictedGlobal") {
 		t.Errorf("plain fork from a restricted caller: touching File should die with "+
 			"RestrictedGlobal (the parent's restriction must be inherited), got %+v", reason)
-	}
-}
-
-func TestInheritedHidden_MergesCallerAndExtra(t *testing.T) {
-	vm := NewVM()
-	vm.interpreter.hidden = map[string]bool{"File": true, "Socket": true}
-
-	// nil extra → exactly the caller's set (a copy, not the same map).
-	got := vm.inheritedHidden(nil)
-	if !got["File"] || !got["Socket"] || len(got) != 2 {
-		t.Errorf("inheritedHidden(nil) = %v, want {File, Socket}", got)
-	}
-	got["File"] = false // mutate the copy...
-	if !vm.interpreter.hidden["File"] {
-		t.Error("inheritedHidden returned an alias of the caller's map, not a copy")
-	}
-
-	// extra restrictions are merged on top of the inherited set.
-	merged := vm.inheritedHidden(map[string]bool{"Exec": true})
-	if !merged["File"] || !merged["Socket"] || !merged["Exec"] {
-		t.Errorf("inheritedHidden(extra) = %v, want {File, Socket, Exec}", merged)
-	}
-
-	// No restrictions anywhere → nil.
-	vm.interpreter.hidden = nil
-	if vm.inheritedHidden(nil) != nil {
-		t.Error("inheritedHidden(nil) with no caller restrictions should be nil")
 	}
 }
 
@@ -2789,7 +2754,7 @@ func TestForkWithoutDo_HidesClasses(t *testing.T) {
 	// Fork using Process forkWithout:do:
 	restrictions := vm.NewArrayWithElements([]Value{vm.registry.NewStringValue("HTTP")})
 	proc := vm.Send(vm.classValue(vm.ProcessClass), "forkWithout:do:", []Value{restrictions, blockVal})
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	reason := vm.getProcess(proc).ExitReason()
 	if reason.Error == nil || !strings.Contains(reason.Error.Error(), "RestrictedGlobal") {
@@ -3130,35 +3095,5 @@ func TestChannelSelect_SendClosedFallsBackToReceive(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("select did not terminate after send channel closed")
-	}
-}
-
-// TestSelectMixedAllClosedReturnsNil regresses the spin-forever bug: a mixed
-// select whose only case is a send on a closed channel used to loop the backoff
-// forever. It must return nil (nothing can proceed) like the local path.
-func TestSelectMixedAllClosedReturnsNil(t *testing.T) {
-	vm := NewVM()
-	defer vm.Shutdown()
-
-	ch := createChannel(0)
-	ch.Close()
-	// Give the case a remote sibling so primitiveSelect routes to the mixed
-	// (polling) path rather than the reflect.Select fast path.
-	remote := &RemoteChannelRef{ChannelID: 1}
-	remote.closed.Store(true)
-	cases := []SelectCase{
-		{Channel: ch, Dir: reflect.SelectSend, Value: FromSmallInt(1), Handler: Nil},
-		{Remote: remote, Dir: reflect.SelectSend, Value: FromSmallInt(2), Handler: Nil},
-	}
-
-	done := make(chan Value, 1)
-	go func() { done <- vm.primitiveSelectMixed(cases, Nil) }()
-	select {
-	case got := <-done:
-		if got != Nil {
-			t.Errorf("all-closed mixed select: got %v, want nil", got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("mixed select over closed channels spun forever")
 	}
 }

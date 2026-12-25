@@ -585,45 +585,41 @@ Guide09Concurrency subclass: Object
   ]
 
   """
-  ## Process Restrictions
+  ## Sandboxes
 
-  Forked processes can be sandboxed by hiding certain global names.
-  Use `forkRestricted:` with an Array of class name strings to create
-  a process that cannot see those globals -- touching a hidden global
-  signals a catchable `RestrictedGlobal` error, so sandboxed code fails
-  at the access site instead of receiving a confusing `nil`.
+  Some code you do not trust: a formula that a user typed, or a job that arrived
+  over the network. `forkSandboxed` evaluates a block in a process that can
+  compute, and nothing else. It cannot name `File` or `HttpClient`, nor any class
+  of your own program.
 
-  Restrictions are inherited by child forks: if a restricted process
-  forks again, the child inherits all parent restrictions.
-
-  Writes to globals from a restricted process go to a process-local
-  overlay and do not affect the shared VM state.
-
-  ```example
-  "Restrict a process from seeing File and HTTP"
-  p := [ [File] on: RestrictedGlobal do: [:e | 'blocked'] ]
-      forkRestricted: #('File' 'HTTP').
-  p wait                  "=> 'blocked'"
+  ```test
+  run := [:source |
+      | process |
+      process := [Compiler evaluate: source] forkSandboxed.
+      [process wait: 100 ifTimeout: [process terminate. 'took too long']]
+          on: Error do: [:e | e class name]
+  ].
+  run value: '6 * 7' >>> 42
+  run value: 'File exists: ''/etc/passwd''' >>> #RestrictedGlobal
+  run value: '[true] whileTrue: []' >>> 'took too long'
   ```
 
-  ```example
-  "Class-side equivalent; uncaught RestrictedGlobal kills the process"
-  p := Process forkWithout: #('File' 'HTTP') do: [File].
-  p wait.
-  p exitReason            "=> error: RestrictedGlobal ..."
-  ```
+  Name what else the code may use with `forkSandboxedWith:`. What you pass in as
+  variables of the block is visible too, so pass only what is harmless.
 
-  ```example
-  "Restrictions are inherited by child forks"
-  p := [
-      inner := [ [File] on: RestrictedGlobal do: [:e | 'blocked'] ] fork.
-      inner wait
-  ] forkRestricted: #('File').
-  p wait                  "=> 'blocked' (inner fork also restricted)"
+  Processes forked in a sandbox are in it as well. Globals that they assign are
+  their own, and they cannot change any class.
+
+  `forkRestricted:` works the other way round: it hides the globals that you
+  name. That keeps your own code honest, but do not rely on it for the code of
+  others, as you would have to think of everything.
+
+  ```test
+  p := [File exists: '/'] forkRestricted: #('File').
+  [p wait] on: RestrictedGlobal do: [:e | 'blocked'] >>> 'blocked'
   ```
   """
-  method: s12_processRestrictions [
-      "Process restrictions require fork; see examples above."
+  method: s12_sandboxes [
       ^nil
   ]
 

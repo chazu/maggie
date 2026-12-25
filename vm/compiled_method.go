@@ -1,10 +1,5 @@
 package vm
 
-import (
-	"sync"
-	"sync/atomic"
-)
-
 // ---------------------------------------------------------------------------
 // CompiledMethod: Bytecode-based method implementation
 // ---------------------------------------------------------------------------
@@ -29,25 +24,8 @@ type CompiledMethod struct {
 	Literals []Value // constant pool (numbers, strings, symbols, classes)
 	Bytecode []byte  // the bytecode instructions
 
-	// Runtime optimization. The inline cache table is built lazily on
-	// first dispatch by scanning Bytecode for OpSend instructions. Once
-	// built, the table's site map is immutable, and individual
-	// InlineCache entries publish state via atomic.Pointer.
-	//
-	// inlineCachesOnce ensures the build runs exactly once. The result
-	// is also published via inlineCaches (atomic.Pointer) so readers
-	// that must not block on the build (Reset/Stats) can probe with a
-	// nil-tolerant load. Both fields together encode the "build once"
-	// contract race-free.
-	inlineCaches     atomic.Pointer[InlineCacheTable]
-	inlineCachesOnce sync.Once
-
 	// Nested blocks
 	Blocks []*BlockMethod // block methods referenced by CREATE_BLOCK
-
-	// Content addressing
-	ContentHash [32]byte // SHA-256 of normalized AST (zero = not computed)
-	TypedHash   [32]byte // SHA-256 of normalized AST + type annotations (zero = not computed)
 
 	// Debugging support
 	Source    string      // original source text
@@ -93,32 +71,11 @@ func (m *CompiledMethod) Invoke(vm *VM, receiver Value, args []Value) Value {
 	panic("CompiledMethod.Invoke: use interpreter")
 }
 
-// Clone returns a shallow copy with its own inline-cache state.
-// Used by trait inclusion so each class gets its own method object.
-//
-// Fields are copied explicitly (rather than `c := *m`) because the struct
-// embeds an atomic.Pointer/sync.Once, which `go vet` copylocks forbids copying
-// by value. inlineCaches/inlineCachesOnce are intentionally left zero — the
-// clone builds its own cache lazily on first dispatch. NOTE: a new field added
-// to CompiledMethod must be added here too.
+// Clone returns a shallow copy. Used by trait inclusion so each class gets its
+// own method object.
 func (m *CompiledMethod) Clone() *CompiledMethod {
-	return &CompiledMethod{
-		selector:      m.selector,
-		class:         m.class,
-		name:          m.name,
-		IsClassMethod: m.IsClassMethod,
-		category:      m.category,
-		docString:     m.docString,
-		Arity:         m.Arity,
-		NumTemps:      m.NumTemps,
-		Literals:      m.Literals,
-		Bytecode:      m.Bytecode,
-		Blocks:        m.Blocks,
-		ContentHash:   m.ContentHash,
-		TypedHash:     m.TypedHash,
-		Source:        m.Source,
-		SourceMap:     m.SourceMap,
-	}
+	c := *m
+	return &c
 }
 
 // Name returns the method name.
@@ -169,46 +126,6 @@ func (m *CompiledMethod) DocString() string {
 // SetDocString sets the method's docstring.
 func (m *CompiledMethod) SetDocString(doc string) {
 	m.docString = doc
-}
-
-// GetContentHash returns the method's content hash.
-func (m *CompiledMethod) GetContentHash() [32]byte {
-	return m.ContentHash
-}
-
-// SetContentHash sets the method's content hash.
-func (m *CompiledMethod) SetContentHash(h [32]byte) {
-	m.ContentHash = h
-}
-
-// GetTypedHash returns the method's typed content hash.
-func (m *CompiledMethod) GetTypedHash() [32]byte {
-	return m.TypedHash
-}
-
-// SetTypedHash sets the method's typed content hash.
-func (m *CompiledMethod) SetTypedHash(h [32]byte) {
-	m.TypedHash = h
-}
-
-// GetInlineCaches returns the inline cache table, building it on first
-// call by scanning the bytecode for OpSend instructions. Safe for
-// concurrent use: sync.Once provides a happens-before edge from the
-// build to all subsequent loads, and the resulting table's site map is
-// never written after publication.
-func (m *CompiledMethod) GetInlineCaches() *InlineCacheTable {
-	m.inlineCachesOnce.Do(func() {
-		m.inlineCaches.Store(BuildInlineCacheTable(m.Bytecode))
-	})
-	return m.inlineCaches.Load()
-}
-
-// getInlineCachesIfBuilt returns the table only if it has already been
-// built. Used by Reset/Stats paths that must not trigger a build (e.g.
-// during ClassTable iteration after rehydration). Returns nil if no
-// dispatch has occurred yet — callers must tolerate that.
-func (m *CompiledMethod) getInlineCachesIfBuilt() *InlineCacheTable {
-	return m.inlineCaches.Load()
 }
 
 // ---------------------------------------------------------------------------

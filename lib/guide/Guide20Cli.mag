@@ -156,7 +156,7 @@ Guide20Cli subclass: Object
   `Cli::EnvBinding` projects one environment variable onto a target
   object via a one-argument setter. It is an immutable value object:
   one binding per variable, coerced according to a `type` symbol
-  (`#string`, `#integer`, `#bool`, or `#duration`).
+  (`#string`, `#integer`, or `#bool`).
 
   We deliberately do not wrap the Go `envconfig` library -- that
   operates on Go struct tags via reflection, which has no Maggie

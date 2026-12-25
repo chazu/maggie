@@ -2,7 +2,7 @@ package vm
 
 import (
 	"math"
-	"sync"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -10,7 +10,7 @@ import (
 //
 // Immediates (float, SmallInt, nil/true/false, interned Symbol, Character) are
 // NaN-boxed into the `hi` word exactly as before, with `ptr == nil`. Heap
-// objects (String, Dictionary, ArrayList, Object, Cell, BigInt, Channel,
+// objects (String, Dictionary, OrderedCollection, Object, Cell, BigInt, Channel,
 // Process, …) carry a real Go pointer in `ptr` — traced by the Go GC — and a
 // small `kind` tag in `hi`. A live Value therefore keeps its heap object
 // reachable, so the runtime traces the whole object graph and no custom
@@ -63,19 +63,21 @@ const (
 	MinSmallInt int64 = -(1 << 47)
 )
 
-// heapKind tags the object `ptr` points to (only meaningful when ptr != nil).
-// These replace the old NaN-box marker bytes. Values are arbitrary small ints.
+// heapKind tags the object `ptr` points to. Kinds are NaNs too, so that a kind
+// without its pointer is no float: see loadShared.
 type heapKind = uint64
 
+const tagHeap uint64 = 0x0005000000000000
+
 const (
-	kindNone heapKind = iota
+	kindNone heapKind = nanBits | tagHeap + iota
 	kindObject
 	kindCell
 	kindBlock
 	kindContext
 	kindString
 	kindDictionary
-	kindArrayList
+	kindList
 	kindBigInt
 	kindException
 	kindResult
@@ -89,19 +91,56 @@ const (
 	kindSemaphore
 	kindCancellationContext
 	kindFuture
-	kindRemoteRef
+	kindNode
+	kindRemoteProcess
 	kindRemoteChannel
-	kindPromise
 	// Contrib and extension kinds (http/grpc/cue/json/unix/sse/…) share a
 	// single kindExtension; the concrete Go type is recovered from the
 	// extension wrapper the pointer references. See markers.go.
 	kindExtension
 )
 
-// makeHeap builds a heap Value from a kind tag and a pointer.
+// heapHeader is the first field of every type that a heap Value points to.
+type heapHeader struct {
+	kind heapKind
+}
+
+// makeHeap builds a heap Value from a kind tag and a pointer to a struct that
+// starts with a heapHeader. An object has the same kind for life.
 func makeHeap(kind heapKind, p unsafe.Pointer) Value {
+	if k := &(*heapHeader)(p).kind; atomic.LoadUint64(k) != kind {
+		atomic.StoreUint64(k, kind)
+	}
 	return Value{hi: kind, ptr: p}
 }
+
+// loadShared reads a Value from memory that another process may be writing,
+// such as an instance variable. A Value is two words, so an unsynchronized
+// read can meet the halves of two different writes, and the wrong kind for a
+// pointer would corrupt memory. Hence the pointer decides, and its object says
+// what kind it is. A program with such a race gets one of the values written,
+// or nil, but it cannot crash the VM.
+//
+//go:norace
+func loadShared(p *Value) Value {
+	if ptr := p.ptr; ptr != nil {
+		kind := (*heapHeader)(ptr).kind
+		if kind == 0 {
+			return Nil // the object's creation is not visible here yet
+		}
+		return Value{hi: kind, ptr: ptr}
+	}
+	if hi := p.hi; hi&(nanBits|tagMask) != nanBits|tagHeap {
+		return Value{hi: hi}
+	}
+	return Nil
+}
+
+// storeShared writes a Value that another process may be reading: see
+// loadShared.
+//
+//go:norace
+func storeShared(p *Value, v Value) { *p = v }
 
 // RawBits returns the immediate/kind word of the value. Exported for
 // debug/diagnostic formatting only (e.g. a hex last-resort display); it does
@@ -160,7 +199,7 @@ func (v Value) IsSymbol() bool {
 		return false
 	}
 	id := uint32(v.hi & payloadMask)
-	return id>>24 == 0 && id < stringIDOffset
+	return id>>24 == 0
 }
 
 // IsNil returns true if v is the nil value.
@@ -320,7 +359,8 @@ func makeContextValue(ctx *ContextValue) Value {
 
 // Cell is a heap-allocated mutable container for a single Value.
 type Cell struct {
-	mu    sync.RWMutex
+	heapHeader
+
 	value Value
 }
 
@@ -347,21 +387,11 @@ func NewCell(v Value) Value {
 	return FromCellPtr(cell)
 }
 
-// CellGet returns the value stored in the cell. Thread-safe.
-func (v Value) CellGet() Value {
-	cell := v.CellPtr()
-	cell.mu.RLock()
-	defer cell.mu.RUnlock()
-	return cell.value
-}
+// CellGet returns the value stored in the cell.
+func (v Value) CellGet() Value { return loadShared(&v.CellPtr().value) }
 
-// CellSet stores a value in the cell. Thread-safe.
-func (v Value) CellSet(newValue Value) {
-	cell := v.CellPtr()
-	cell.mu.Lock()
-	defer cell.mu.Unlock()
-	cell.value = newValue
-}
+// CellSet stores a value in the cell.
+func (v Value) CellSet(newValue Value) { storeShared(&v.CellPtr().value, newValue) }
 
 // ---------------------------------------------------------------------------
 // Boolean operations

@@ -66,11 +66,11 @@ func TestDictionaryNumericKeysFollowEquality(t *testing.T) {
 	if s := got.GetSlot(0); !s.IsSymbol() {
 		t.Errorf("-0.0 should find the 0.0 key (0.0 = -0.0), got %v", s)
 	}
-	if n := got.GetSlot(1); !n.IsSmallInt() || n.SmallInt() != 3 {
-		t.Errorf("size = %v, want 3 (1 and 1.0 are not =, so stay distinct)", n)
+	if n := got.GetSlot(1); !n.IsSmallInt() || n.SmallInt() != 2 {
+		t.Errorf("size = %v, want 2 (1 = 1.0, so they are one key)", n)
 	}
-	if got.GetSlot(2) == got.GetSlot(3) {
-		t.Error("1 and 1.0 collapsed into one key, but 1 = 1.0 is false")
+	if got.GetSlot(2) != got.GetSlot(3) {
+		t.Error("1 and 1.0 are two keys, but 1 = 1.0")
 	}
 }
 

@@ -29,6 +29,8 @@ import (
 // then closes `ch`. Receivers are unaffected — `ch` still closes, so drains
 // and reflect.Select keep their semantics.
 type ChannelObject struct {
+	heapHeader
+
 	vtable  *VTable
 	ch      chan Value
 	done    chan struct{}  // closed by Close() before ch; wakes parked senders
@@ -39,6 +41,7 @@ type ChannelObject struct {
 
 // safeSend sends val, blocking until sent or the channel closes.
 func (co *ChannelObject) safeSend(val Value) bool {
+	//lint:ignore SA1012 a nil ctx means block without cancellation
 	sent, _ := co.sendCtx(nil, val)
 	return sent
 }
@@ -222,25 +225,50 @@ func isChannelValue(v Value) bool {
 // Process: Wraps goroutines for Smalltalk
 // ---------------------------------------------------------------------------
 
-// runForkedBlock runs bv on a new goroutine bound to a fresh forked interpreter
-// with the given hidden-global set, finishing proc when the block returns. This
-// is the single fork-goroutine body shared by fork / forkWith: /
-// forkWithContext: / Process fork: / forkRestricted: / forkWithout:do: — one
-// place for the defer/register/execute/finish sequence (and the FinishProcess
-// idempotency contract) instead of six drifting copies. The hidden set and any
-// captured args must be computed on the CALLER's goroutine before this returns.
-func (v *VM) runForkedBlock(proc *ProcessObject, hidden map[string]bool, bv *BlockValue, args []Value) {
+// fork runs bv as a new process and answers the Process. Every way to start a
+// process ends up here. limits must have been computed on the caller's
+// goroutine (see inheritedRestriction). onExit, if not nil, runs last.
+func (v *VM) fork(bv *BlockValue, limits *restriction, args []Value, onExit func()) Value {
+	proc := v.newProcess()
+	v.startProcess(proc, bv, limits, args, onExit)
+	return processToValue(proc)
+}
+
+func (v *VM) newProcess() *ProcessObject {
+	proc := v.createProcess()
+	proc.exited = make(chan struct{})
+	v.registerProcess(proc)
+	return proc
+}
+
+func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restriction, args []Value, onExit func()) {
+	space := limits.codeSpace()
+	space.started(v, proc)
 	go func() {
 		defer func() {
 			v.HandleForkedPanic(proc, recover())
 			v.unregisterInterpreter()
+			if onExit != nil {
+				onExit()
+			}
+			close(proc.exited)
+			space.ended(proc)
 		}()
-		interp := v.newForkedInterpreter(hidden)
+		interp := v.newForkedInterpreter(limits)
 		interp.bindProcess(proc)
 		v.registerInterpreter(interp)
-		result := interp.ExecuteBlockDetached(bv.Block, bv.Captures, args, bv.HomeSelf, bv.HomeMethod)
+		result := interp.ExecuteBlockDetached(bv, args)
 		v.FinishProcess(proc, ExitNormal(result))
 	}()
+}
+
+// blockArgument answers the BlockValue of a block, or signals a TypeError.
+func (v *VM) blockArgument(selector string, pos int, block Value) (*BlockValue, bool) {
+	bv := block.blockPtr()
+	if bv == nil {
+		v.SignalTypeError(selector, pos, "a Block", block)
+	}
+	return bv, bv != nil
 }
 
 // ProcessState represents the state of a process.
@@ -254,24 +282,28 @@ const (
 
 // ProcessObject wraps a goroutine for use in Smalltalk.
 type ProcessObject struct {
-	vtable    *VTable
-	id        uint64
-	state     atomic.Int32 // ProcessState
-	finished  atomic.Bool  // guards one-shot finish (waitGroup.Done + close(done))
-	done      chan struct{}
-	result    Value
-	err       error
-	mu        sync.Mutex
-	waitGroup sync.WaitGroup
-	mailbox   *Mailbox // per-process message mailbox
+	heapHeader
+
+	vtable   *VTable
+	id       uint64
+	state    atomic.Int32  // ProcessState
+	finished atomic.Bool   // guards one-shot finish (close(done))
+	done     chan struct{} // closed when the process has finished or been killed
+	exited   chan struct{} // closed when its goroutine has ended, after any ensure: blocks; nil if it has none
+	waiters  atomic.Int32  // processes that wait for it, and so will learn how it ended
+	result   Value
+	err      error
+	mu       sync.Mutex
+	mailbox  *Mailbox // per-process message mailbox
 
 	// Links and monitors
-	links          map[uint64]bool              // bidirectional link partners (nil until first use)
-	trapExit       bool                         // if true, exit signals become mailbox messages
-	monitors       map[uint64]*MonitorRef       // monitors where THIS process is being watched
-	myMonitors     map[uint64]*MonitorRef       // monitors where THIS process is the watcher
-	exitReason     ExitReason                   // set by FinishProcess
-	remoteMonitors map[uint64]*RemoteMonitorRef // monitors from remote nodes watching THIS process
+	links      map[uint64]bool        // bidirectional link partners (nil until first use)
+	trapExit   bool                   // if true, exit signals become mailbox messages
+	monitors   map[uint64]*MonitorRef // monitors where THIS process is being watched
+	myMonitors map[uint64]*MonitorRef // monitors where THIS process is the watcher
+	exitReason ExitReason             // set by FinishProcess
+	requests   map[*FutureObject]bool // that THIS process has not replied to
+	selected   map[*refState]bool     // channels of other nodes that THIS process used in a select
 }
 
 // Mailbox returns the process's mailbox.
@@ -296,7 +328,7 @@ func isProcessValue(v Value) bool {
 // Kept for backward compatibility with tests that don't have a VM reference.
 func (p *ProcessObject) markDone(result Value, err error) {
 	if !p.finished.CompareAndSwap(false, true) {
-		return // already finished — second finish would panic on WaitGroup/close
+		return // already finished — a second close would panic
 	}
 	p.mu.Lock()
 	p.result = result
@@ -304,7 +336,6 @@ func (p *ProcessObject) markDone(result Value, err error) {
 	p.exitReason = ExitReason{Normal: err == nil, Result: result, Error: err, ExceptionValue: Nil}
 	p.state.Store(int32(ProcessTerminated))
 	p.mu.Unlock()
-	p.waitGroup.Done()
 	if p.mailbox != nil {
 		p.mailbox.Close()
 	}
@@ -312,7 +343,7 @@ func (p *ProcessObject) markDone(result Value, err error) {
 }
 
 func (p *ProcessObject) wait() Value {
-	p.waitGroup.Wait()
+	<-p.ended()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.result
@@ -320,6 +351,14 @@ func (p *ProcessObject) wait() Value {
 
 // Wait blocks until the process completes and returns its result.
 func (p *ProcessObject) Wait() Value { return p.wait() }
+
+// ended is closed once the process runs no more code.
+func (p *ProcessObject) ended() <-chan struct{} {
+	if p.exited != nil {
+		return p.exited
+	}
+	return p.done
+}
 
 func (p *ProcessObject) isDone() bool {
 	return p.state.Load() == int32(ProcessTerminated)
@@ -340,13 +379,10 @@ func (vm *VM) registerChannelPrimitives() {
 
 	// Channel class>>new: size - create buffered channel (class method)
 	c.AddClassMethod1(vm.Selectors, "new:", func(v *VM, recv Value, size Value) Value {
-		if !size.IsSmallInt() {
-			return Nil
+		if !size.IsSmallInt() || size.SmallInt() < 0 {
+			return v.SignalTypeError("new:", 1, "a non-negative Integer", size)
 		}
 		bufSize := int(size.SmallInt())
-		if bufSize < 0 {
-			bufSize = 0
-		}
 		if bufSize > MaxArrayElements {
 			return v.SignalPrimitiveError("Channel new:", "requested buffer size exceeds maximum")
 		}
@@ -354,108 +390,19 @@ func (vm *VM) registerChannelPrimitives() {
 		return v.registerChannel(ch)
 	})
 
-	// Channel>>primSend: value - send value to channel (blocking)
-	c.AddMethod1(vm.Selectors, "primSend:", func(v *VM, recv Value, val Value) Value {
-		ch := v.getChannel(recv)
-		if ch == nil {
-			return Nil
-		}
-		if ch.closed.Load() {
-			return Nil // Can't send to closed channel
-		}
-		// A send on an unbuffered/full channel blocks until a receiver drains.
-		ok := v.sendKillable(ch, val)
-		if !ok {
-			return Nil // Channel closed between check and send
-		}
-		return recv
-	})
-
-	// Channel>>primReceive - receive value from channel (blocking)
-	c.AddMethod0(vm.Selectors, "primReceive", func(v *VM, recv Value) Value {
-		ch := v.getChannel(recv)
-		if ch == nil {
-			return Nil
-		}
-		val, ok := v.receiveKillable(ch)
-		if !ok {
-			return Nil // Channel closed
-		}
-		return val
-	})
-
-	// Channel>>primTryReceive - non-blocking receive, returns nil if nothing available
-	c.AddMethod0(vm.Selectors, "primTryReceive", func(v *VM, recv Value) Value {
-		ch := v.getChannel(recv)
-		if ch == nil {
-			return Nil
-		}
-		select {
-		case val, ok := <-ch.ch:
-			if !ok {
-				return Nil
-			}
-			return val
-		default:
-			return Nil
-		}
-	})
-
-	// Channel>>primTrySend: value - non-blocking send, returns true if sent
-	c.AddMethod1(vm.Selectors, "primTrySend:", func(v *VM, recv Value, val Value) Value {
-		ch := v.getChannel(recv)
-		if ch == nil {
-			return False
-		}
-		if ch.closed.Load() {
-			return False
-		}
-		if ch.safeTrySend(val) {
-			return True
-		}
-		return False
-	})
-
-	// Channel>>primClose - close the channel
-	c.AddMethod0(vm.Selectors, "primClose", func(v *VM, recv Value) Value {
-		ch := v.getChannel(recv)
-		if ch == nil {
-			return recv
-		}
-		v.CloseChannel(ch)
-		return recv
-	})
-
-	// Channel>>primIsClosed - check if channel is closed
-	c.AddMethod0(vm.Selectors, "primIsClosed", func(v *VM, recv Value) Value {
-		ch := v.getChannel(recv)
-		if ch == nil {
-			return True
-		}
-		if ch.closed.Load() {
-			return True
-		}
-		return False
-	})
-
-	// Non-prim versions for backwards compatibility and use without Channel.mag
-
-	// Channel>>send: - alias for primSend:
+	// Channel>>send:
 	c.AddMethod1(vm.Selectors, "send:", func(v *VM, recv Value, val Value) Value {
 		ch := v.getChannel(recv)
 		if ch == nil {
 			return Nil
 		}
-		if ch.closed.Load() {
-			return Nil
-		}
-		if !v.sendKillable(ch, val) {
-			return Nil
+		if ch.closed.Load() || !v.sendKillable(ch, val) {
+			return v.SignalPrimitiveError("Channel send:", "the channel is closed")
 		}
 		return recv
 	})
 
-	// Channel>>receive - alias for primReceive
+	// Channel>>receive
 	c.AddMethod0(vm.Selectors, "receive", func(v *VM, recv Value) Value {
 		ch := v.getChannel(recv)
 		if ch == nil {
@@ -468,7 +415,7 @@ func (vm *VM) registerChannelPrimitives() {
 		return val
 	})
 
-	// Channel>>trySend: - alias for primTrySend:
+	// Channel>>trySend:
 	c.AddMethod1(vm.Selectors, "trySend:", func(v *VM, recv Value, val Value) Value {
 		ch := v.getChannel(recv)
 		if ch == nil {
@@ -483,7 +430,7 @@ func (vm *VM) registerChannelPrimitives() {
 		return False
 	})
 
-	// Channel>>tryReceive - alias for primTryReceive
+	// Channel>>tryReceive
 	c.AddMethod0(vm.Selectors, "tryReceive", func(v *VM, recv Value) Value {
 		ch := v.getChannel(recv)
 		if ch == nil {
@@ -534,17 +481,17 @@ func (vm *VM) registerChannelPrimitives() {
 		}
 	})
 
-	// Channel>>close - alias for primClose
+	// Channel>>close
 	c.AddMethod0(vm.Selectors, "close", func(v *VM, recv Value) Value {
 		ch := v.getChannel(recv)
 		if ch == nil {
 			return recv
 		}
-		v.CloseChannel(ch)
+		ch.Close()
 		return recv
 	})
 
-	// Channel>>isClosed - alias for primIsClosed
+	// Channel>>isClosed
 	c.AddMethod0(vm.Selectors, "isClosed", func(v *VM, recv Value) Value {
 		ch := v.getChannel(recv)
 		if ch == nil {
@@ -592,106 +539,63 @@ func (vm *VM) registerChannelPrimitives() {
 // ---------------------------------------------------------------------------
 
 func (vm *VM) registerProcessPrimitives() {
-	// Block>>fork - create new process running this block
-	// Uses ExecuteBlockDetached so that non-local returns (^) in the block
-	// become local returns instead of crashing (since the home frame is unreachable)
+	// All of these run the block detached: its home method may be gone by the
+	// time it returns, so ^ only ends the process.
 	vm.BlockClass.AddMethod0(vm.Selectors, "fork", func(v *VM, recv Value) Value {
-		bv := v.currentInterpreter().getBlockValue(recv)
-		if bv == nil {
-			return Nil
-		}
-
-		proc := v.createProcess()
-		procValue := v.registerProcess(proc)
-
-		// Capture the caller's restrictions on THIS goroutine; the fork must
-		// inherit them (see inheritedHidden).
-		callerHidden := v.inheritedHidden(nil)
-
-		v.runForkedBlock(proc, callerHidden, bv, nil)
-
-		return procValue
+		return v.fork(recv.blockPtr(), v.inheritedRestriction(), nil, nil)
 	})
-
-	// Block>>forkWith: arg - fork with single argument
-	// Uses ExecuteBlockDetached so that non-local returns (^) become local returns
 	vm.BlockClass.AddMethod1(vm.Selectors, "forkWith:", func(v *VM, recv Value, arg Value) Value {
-		bv := v.currentInterpreter().getBlockValue(recv)
-		if bv == nil {
-			return Nil
-		}
-
-		proc := v.createProcess()
-		procValue := v.registerProcess(proc)
-
-		callerHidden := v.inheritedHidden(nil)
-
-		v.runForkedBlock(proc, callerHidden, bv, []Value{arg})
-
-		return procValue
+		return v.fork(recv.blockPtr(), v.inheritedRestriction(), []Value{arg}, nil)
 	})
-
-	// Block>>forkWithContext: ctx - fork with cancellation context
-	// Passes the context to the block as first argument
-	// Block should check ctx isCancelled periodically
-	vm.BlockClass.AddMethod1(vm.Selectors, "forkWithContext:", func(v *VM, recv Value, ctxArg Value) Value {
-		bv := v.currentInterpreter().getBlockValue(recv)
-		if bv == nil {
-			return Nil
+	// Block>>forkWithContext: passes the context to the block, which should
+	// check isCancelled.
+	vm.BlockClass.AddMethod1(vm.Selectors, "forkWithContext:", func(v *VM, recv Value, ctx Value) Value {
+		if v.getCancellationContext(ctx) == nil {
+			return v.SignalTypeError("forkWithContext:", 1, "a CancellationContext", ctx)
 		}
-
-		ctx := v.getCancellationContext(ctxArg)
-		if ctx == nil {
-			return Nil
-		}
-
-		proc := v.createProcess()
-		procValue := v.registerProcess(proc)
-
-		callerHidden := v.inheritedHidden(nil)
-
-		v.runForkedBlock(proc, callerHidden, bv, []Value{ctxArg})
-
-		return procValue
+		return v.fork(recv.blockPtr(), v.inheritedRestriction(), []Value{ctx}, nil)
 	})
 
 	c := vm.ProcessClass
 
-	// Process class>>fork: block - fork a block as a new process (class method)
-	// Uses ExecuteBlockDetached so that non-local returns (^) become local returns
 	c.AddClassMethod1(vm.Selectors, "fork:", func(v *VM, recv Value, block Value) Value {
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
+		bv, ok := v.blockArgument("fork:", 1, block)
+		if !ok {
 			return Nil
 		}
-
-		proc := v.createProcess()
-		procValue := v.registerProcess(proc)
-
-		callerHidden := v.inheritedHidden(nil)
-
-		v.runForkedBlock(proc, callerHidden, bv, nil)
-
-		return procValue
+		return v.fork(bv, v.inheritedRestriction(), nil, nil)
 	})
 
-	// Process>>wait - wait for process to complete, return result
 	c.AddMethod0(vm.Selectors, "wait", func(v *VM, recv Value) Value {
 		proc := v.getProcess(recv)
 		if proc == nil {
 			return Nil
 		}
-		v.waitKillable(proc.done)
-		return proc.wait()
+		proc.waiters.Add(1)
+		v.waitKillable(proc.ended())
+		return v.processOutcome(proc)
 	})
-
-	c.AddMethod0(vm.Selectors, "primWait", func(v *VM, recv Value) Value {
+	c.AddMethod2(vm.Selectors, "wait:ifTimeout:", func(v *VM, recv, ms, block Value) Value {
 		proc := v.getProcess(recv)
 		if proc == nil {
 			return Nil
 		}
-		v.waitKillable(proc.done)
-		return proc.wait()
+		if !ms.IsSmallInt() {
+			return v.SignalTypeError("wait:ifTimeout:", 1, "an Integer (milliseconds)", ms)
+		}
+		proc.waiters.Add(1)
+		timer := time.NewTimer(time.Duration(ms.SmallInt()) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-proc.ended():
+			return v.processOutcome(proc)
+		case <-timer.C:
+			proc.waiters.Add(-1)
+			return v.Send(block, "value", nil)
+		case <-v.killSignal():
+			v.abortIfKilled()
+			return Nil
+		}
 	})
 
 	// Process>>primIsAlive - check if process is still running (opposite of isDone)
@@ -704,20 +608,6 @@ func (vm *VM) registerProcessPrimitives() {
 			return False
 		}
 		return True
-	})
-
-	// Process>>result - get result (nil if not done)
-	c.AddMethod0(vm.Selectors, "result", func(v *VM, recv Value) Value {
-		proc := v.getProcess(recv)
-		if proc == nil {
-			return Nil
-		}
-		if !proc.isDone() {
-			return Nil
-		}
-		proc.mu.Lock()
-		defer proc.mu.Unlock()
-		return proc.result
 	})
 
 	c.AddMethod0(vm.Selectors, "primResult", func(v *VM, recv Value) Value {
@@ -763,85 +653,22 @@ func (vm *VM) registerProcessPrimitives() {
 	// Process class>>sleep: milliseconds - sleep for specified time (class method)
 	c.AddClassMethod1(vm.Selectors, "sleep:", func(v *VM, recv Value, ms Value) Value {
 		if !ms.IsSmallInt() {
-			return recv
+			return v.SignalTypeError("sleep:", 1, "an Integer (milliseconds)", ms)
 		}
 		duration := time.Duration(ms.SmallInt()) * time.Millisecond
 		v.sleepKillable(duration)
 		return recv
 	})
 
-	// Block>>forkRestricted: restrictions - fork with restricted globals
-	// restrictions is an Array of class name strings/symbols to hide
-	vm.BlockClass.AddMethod1(vm.Selectors, "forkRestricted:", func(v *VM, recv Value, restrictionsVal Value) Value {
-		bv := v.currentInterpreter().getBlockValue(recv)
-		if bv == nil {
-			return Nil
-		}
-
-		extra := v.extractHiddenMap(restrictionsVal)
-		if extra == nil {
-			return Nil
-		}
-		// Merge the requested restrictions with any inherited from the caller.
-		hidden := v.inheritedHidden(extra)
-
-		proc := v.createProcess()
-		procValue := v.registerProcess(proc)
-
-		v.runForkedBlock(proc, hidden, bv, nil)
-
-		return procValue
-	})
-
 	// Process class>>forkWithout:do: - fork a block with restrictions (class method)
 	// restrictions is an Array of class name strings/symbols to hide
 	c.AddClassMethod2(vm.Selectors, "forkWithout:do:", func(v *VM, recv Value, restrictionsVal, blockVal Value) Value {
-		bv := v.currentInterpreter().getBlockValue(blockVal)
-		if bv == nil {
+		bv, ok := v.blockArgument("forkWithout:do:", 2, blockVal)
+		if !ok {
 			return Nil
 		}
-		// blockVal is the parameter — already a Value
-
-		extra := v.extractHiddenMap(restrictionsVal)
-		if extra == nil {
-			return Nil
-		}
-		// Merge the requested restrictions with any inherited from the caller.
-		hidden := v.inheritedHidden(extra)
-
-		proc := v.createProcess()
-		procValue := v.registerProcess(proc)
-
-		v.runForkedBlock(proc, hidden, bv, nil)
-
-		return procValue
+		return v.fork(bv, v.restrict(v.restrictionNames("forkWithout:do:", restrictionsVal), false), nil, nil)
 	})
-}
-
-// extractHiddenMap converts a Maggie Array of name strings/symbols into a hidden map.
-// Returns nil if the input is not a valid array.
-func (vm *VM) extractHiddenMap(restrictionsVal Value) map[string]bool {
-	if !restrictionsVal.IsObject() {
-		return nil
-	}
-	obj := ObjectFromValue(restrictionsVal)
-	if obj == nil {
-		return nil
-	}
-	hidden := make(map[string]bool, obj.NumSlots())
-	for i := 0; i < obj.NumSlots(); i++ {
-		elem := obj.GetSlot(i)
-		var name string
-		if IsStringValue(elem) {
-			name = vm.registry.GetStringContent(elem)
-		} else if elem.IsSymbol() {
-			name = vm.Symbols.Name(elem.SymbolID())
-		}
-		if name != "" {
-			hidden[name] = true
-		}
-	}
-	return hidden
 }
 
 // ---------------------------------------------------------------------------
@@ -877,8 +704,14 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 	c.AddMethod1(vm.Selectors, "primMonitor:", func(v *VM, recv Value, other Value) Value {
 		watcher := v.getProcess(recv)
 		watched := v.getProcess(other)
-		if watcher == nil || watched == nil {
+		if watcher == nil {
 			return Nil
+		}
+		if remote := remoteRefOf(other); remote != nil && other.hi == kindRemoteProcess {
+			return FromSmallInt(int64(v.monitorRemote(watcher, other, remote).ID))
+		}
+		if watched == nil {
+			return v.SignalTypeError("monitor:", 1, "a Process", other)
 		}
 		ref, err := v.MonitorProcess(watcher, watched)
 		if err != nil {
@@ -954,9 +787,7 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 func (vm *VM) registerMailboxPrimitives() {
 	c := vm.ProcessClass
 
-	// Bootstrap MailboxMessage class. Slots 3-4 (reply node + correlation) back
-	// the request-response reply path; they have no instance-variable names or
-	// accessors, so they stay invisible to ordinary Maggie code.
+	// The last slot of a MailboxMessage has no name: see mailboxSlotRequest.
 	vm.MailboxMessageClass = NewClassWithInstVars("MailboxMessage", vm.ObjectClass, []string{"sender", "selector", "payload"})
 	vm.MailboxMessageClass.NumSlots = mailboxNumSlots
 	vm.Classes.Register(vm.MailboxMessageClass)
@@ -1022,6 +853,13 @@ func (vm *VM) registerMailboxPrimitives() {
 		return True
 	})
 
+	// Process>>primAsyncSend:with: selector payload — a message that asks for a reply
+	c.AddMethod2(vm.Selectors, "primAsyncSend:with:", func(v *VM, recv Value, selector, payload Value) Value {
+		f := NewFuture(v)
+		v.request(v.getProcess(recv), v.currentProcessValue(), v.getStringLike(selector), payload, f)
+		return futureToValue(f)
+	})
+
 	// Process class>>primReceive — blocking receive from current process's mailbox
 	c.AddClassMethod0(vm.Selectors, "primReceive", func(v *VM, recv Value) Value {
 		proc := v.currentProcess()
@@ -1030,8 +868,7 @@ func (vm *VM) registerMailboxPrimitives() {
 		}
 		msg, ok := proc.mailbox.Receive()
 		if !ok {
-			// A kill closes the mailbox, which is what woke us.
-			v.abortIfKilled()
+			v.abortIfKilled() // a kill closes the mailbox, which is what woke us
 			return Nil
 		}
 		return msg
@@ -1044,7 +881,7 @@ func (vm *VM) registerMailboxPrimitives() {
 			return Nil
 		}
 		if !timeoutVal.IsSmallInt() {
-			return Nil
+			return v.SignalTypeError("receive:", 1, "an Integer (milliseconds)", timeoutVal)
 		}
 		ms := timeoutVal.SmallInt()
 		msg, ok := proc.mailbox.ReceiveTimeout(time.Duration(ms) * time.Millisecond)
@@ -1070,6 +907,7 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process>>primRegisterAs: name — register this process with a name
 	c.AddMethod1(vm.Selectors, "primRegisterAs:", func(v *VM, recv Value, nameVal Value) Value {
+		v.refuseRestricted("the registry of processes")
 		proc := v.getProcess(recv)
 		if proc == nil {
 			return False
@@ -1091,6 +929,7 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process class>>primNamed: name — look up process by registered name
 	c.AddClassMethod1(vm.Selectors, "primNamed:", func(v *VM, recv Value, nameVal Value) Value {
+		v.refuseRestricted("the registry of processes")
 		name := ""
 		if IsStringValue(nameVal) {
 			name = v.registry.GetStringContent(nameVal)

@@ -15,6 +15,8 @@ import (
 // Supports timeout, cancellation, and deadline management.
 // Named to distinguish from ContextValue (Smalltalk execution contexts).
 type CancellationContextObject struct {
+	heapHeader
+
 	vtable    *VTable
 	ctx       context.Context
 	cancel    context.CancelFunc         // nil if not cancellable
@@ -75,7 +77,6 @@ func createCancellationContextWithTimeout(parent *CancellationContextObject, tim
 		parent: parent,
 	}
 }
-
 
 // ---------------------------------------------------------------------------
 // CancellationContext methods
@@ -148,7 +149,7 @@ func (vm *VM) registerCancellationContextPrimitives() {
 	// CancellationContext class>>withTimeout: milliseconds - create a context with timeout
 	c.AddClassMethod1(vm.Selectors, "withTimeout:", func(v *VM, recv Value, msValue Value) Value {
 		if !msValue.IsSmallInt() {
-			return Nil
+			return v.SignalTypeError("withTimeout:", 1, "an Integer (milliseconds)", msValue)
 		}
 		ms := msValue.SmallInt()
 		timeout := time.Duration(ms) * time.Millisecond
@@ -173,7 +174,7 @@ func (vm *VM) registerCancellationContextPrimitives() {
 			return Nil
 		}
 		if !msValue.IsSmallInt() {
-			return Nil
+			return v.SignalTypeError("withTimeout:", 1, "an Integer (milliseconds)", msValue)
 		}
 		ms := msValue.SmallInt()
 		timeout := time.Duration(ms) * time.Millisecond
@@ -202,7 +203,6 @@ func (vm *VM) registerCancellationContextPrimitives() {
 		}
 		return False
 	})
-
 
 	// CancellationContext>>deadline - returns deadline as milliseconds since epoch, or nil
 	c.AddMethod0(vm.Selectors, "deadline", func(v *VM, recv Value) Value {
@@ -266,18 +266,10 @@ func (vm *VM) registerCancellationContextPrimitives() {
 			return Nil
 		}
 
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
-			return Nil
-		}
-
 		// Execute the block, always cancel context when done
 		defer ctx.Cancel()
 
-		return v.currentInterpreter().ExecuteBlock(
-			bv.Block, bv.Captures, nil,
-			bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-		)
+		return v.valueOf(block, nil)
 	})
 
 	// CancellationContext>>ifCancelled: aBlock - execute block if context is cancelled
@@ -287,15 +279,7 @@ func (vm *VM) registerCancellationContextPrimitives() {
 			return recv
 		}
 
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
-			return recv
-		}
-
-		return v.currentInterpreter().ExecuteBlock(
-			bv.Block, bv.Captures, nil,
-			bv.HomeFrame, bv.HomeSelf, bv.HomeMethod,
-		)
+		return v.valueOf(block, nil)
 	})
 
 	// CancellationContext>>parent - returns parent context or nil

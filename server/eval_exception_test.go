@@ -24,7 +24,7 @@ func TestEvaluate_UnhandledExceptionRendersReadably(t *testing.T) {
 	if strings.HasPrefix(msg, "{") || strings.Contains(msg, "0x") {
 		t.Errorf("exception rendered as a raw struct: %q", msg)
 	}
-	if !strings.Contains(msg, "not understood") {
-		t.Errorf("ErrorMessage = %q, want a readable 'not understood' message", msg)
+	if !strings.Contains(msg, "does not understand") {
+		t.Errorf("ErrorMessage = %q, want a readable message", msg)
 	}
 }

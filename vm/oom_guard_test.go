@@ -35,7 +35,7 @@ func TestArrayNewRejectsOversize(t *testing.T) {
 	if !signaled {
 		t.Fatal("Array new: with oversize count should raise a catchable error")
 	}
-	if !strings.Contains(msg, "maximum") {
+	if !strings.Contains(msg, "size must be") {
 		t.Errorf("unexpected error message: %s", msg)
 	}
 
@@ -52,7 +52,7 @@ func TestBitShiftRejectsOversize(t *testing.T) {
 	defer vm.Shutdown()
 
 	msg, signaled := signalsPrimitiveError(vm, func() {
-		vm.Send(FromSmallInt(1), "bitShift:", []Value{FromSmallInt(MaxBitShift + 1)})
+		vm.Send(FromSmallInt(1), "bitShift:", []Value{FromSmallInt(maxIntegerBits + 1)})
 	})
 	if !signaled {
 		t.Fatal("bitShift: with oversize shift should raise a catchable error")
@@ -85,15 +85,15 @@ func TestSmallIntDivideByZeroSignals(t *testing.T) {
 	}
 }
 
-func TestArrayListAndChannelNewRejectOversize(t *testing.T) {
+func TestOrderedCollectionAndChannelNewRejectOversize(t *testing.T) {
 	vm := NewVM()
 	defer vm.Shutdown()
 
-	alClass := vm.ClassValue(vm.Classes.Lookup("ArrayList"))
+	alClass := vm.ClassValue(vm.Classes.Lookup("OrderedCollection"))
 	if _, signaled := signalsPrimitiveError(vm, func() {
 		vm.Send(alClass, "new:", []Value{FromSmallInt(MaxArrayElements + 1)})
 	}); !signaled {
-		t.Error("ArrayList new: oversize should raise a catchable error")
+		t.Error("OrderedCollection new: oversize should raise a catchable error")
 	}
 
 	chClass := vm.ClassValue(vm.Classes.Lookup("Channel"))

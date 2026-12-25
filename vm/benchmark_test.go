@@ -14,14 +14,6 @@ func benchmarkVM() *VM {
 	return NewVM()
 }
 
-// compileMethod compiles a method string for benchmarking
-func compileMethod(vm *VM, source string) *CompiledMethod {
-	// Use the builder directly to avoid import cycles
-	b := NewCompiledMethodBuilder("benchmark", 0)
-	// For simple benchmarks, we'll construct methods programmatically
-	return b.Build()
-}
-
 // =============================================================================
 // Interpreter Dispatch Overhead (maggie-iwt)
 // =============================================================================
@@ -465,7 +457,7 @@ func BenchmarkStringAt(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		vm.Send(str, "primAt:", []Value{idx})
+		vm.Send(str, "at:", []Value{idx})
 	}
 }
 
@@ -476,7 +468,7 @@ func BenchmarkStringSize(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		vm.Send(str, "primSize", nil)
+		vm.Send(str, "size", nil)
 	}
 }
 
@@ -794,9 +786,7 @@ func BenchmarkPolymorphicDispatch(b *testing.B) {
 
 // BenchmarkHotPath_UnaryDispatch measures unary message dispatch through VM.Send
 // BenchmarkHotPath_BlockBodyUnarySend measures a *general* unary send that
-// originates inside a block body (`[:x | x yourself]`). This is the path the
-// per-block inline cache accelerates — before it, every send inside do:/
-// collect:/select:/ifTrue: bodies fell through to a full vtable lookup.
+// originates inside a block body (`[:x | x yourself]`).
 // (Arithmetic like `x + 1` uses inlined OpSend* opcodes and never reaches
 // here, which is why the arithmetic loop benchmarks are unaffected.)
 func BenchmarkHotPath_BlockBodyUnarySend(b *testing.B) {
@@ -953,7 +943,7 @@ func BenchmarkHotPath_ExceptionSignalCatch(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		vm.evaluateBlockWithHandler(protectedBlockVal, vm.ErrorClass, handlerBlockVal)
+		vm.evaluateBlockWithHandler(protectedBlockVal, vm.classValue(vm.ErrorClass), handlerBlockVal)
 	}
 }
 
@@ -1076,22 +1066,5 @@ func BenchmarkHotPath_GlobalLookup(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		vm.Execute(method, Nil, nil)
-	}
-}
-
-// BenchmarkHotPath_MethodDispatchCached measures full message send with inline cache hit
-func BenchmarkHotPath_MethodDispatchCached(b *testing.B) {
-	vm := benchmarkVM()
-	a := FromSmallInt(50)
-	bb := FromSmallInt(50)
-
-	// Warm up the inline cache with a few sends
-	for i := 0; i < 10; i++ {
-		vm.Send(a, "+", []Value{bb})
-	}
-
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		vm.Send(a, "+", []Value{bb})
 	}
 }

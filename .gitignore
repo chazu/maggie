@@ -32,3 +32,8 @@
 /tmp/
 Thumbs.db
 go.work
+# Generated API docs (mag doc)
+/docs/api/
+/site/
+# Per-project state created by mag
+.maggie/

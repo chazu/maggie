@@ -92,6 +92,7 @@ func handleTestCommand(args []string, verbose bool) {
 	// Compile project sources with dev-deps included
 	pipe := &pipeline.Pipeline{
 		VM:      vmInst,
+		Warn:    os.Stderr,
 		Exclude: m.Source.Exclude,
 		DevMode: true,
 	}
@@ -124,42 +125,25 @@ func handleTestCommand(args []string, verbose bool) {
 		timeout = flagTimeout
 	}
 
-	// Run test entry point
 	if timeout > 0 {
-		done := make(chan int, 1)
-		go func() {
-			result, err := runMain(vmInst, entry, verbose)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-				done <- 1
-				return
-			}
-			if result.IsSmallInt() {
-				done <- entryExitCode(result.SmallInt())
-				return
-			}
-			done <- 0
-		}()
-
-		select {
-		case code := <-done:
-			// Run posttest
-			_ = manifest.RunScript("posttest", m.Scripts.Posttest, m.Dir, verbose)
-			os.Exit(code)
-		case <-time.After(time.Duration(timeout) * time.Millisecond):
+		time.AfterFunc(time.Duration(timeout)*time.Millisecond, func() {
 			fmt.Fprintf(os.Stderr, "Test timeout: %dms exceeded\n", timeout)
 			os.Exit(2)
-		}
-	} else {
-		result, err := runMain(vmInst, entry, verbose)
-		// Run posttest
-		_ = manifest.RunScript("posttest", m.Scripts.Posttest, m.Dir, verbose)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
-		}
-		if result.IsSmallInt() {
-			os.Exit(entryExitCode(result.SmallInt()))
-		}
+		})
+	}
+
+	// The entry point must run on this goroutine, whose interpreter it uses.
+	result, err := runMain(vmInst, entry, verbose)
+	vmInst.Shutdown()
+	code := 0
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		code = 1
+	} else if result.IsSmallInt() {
+		code = entryExitCode(result.SmallInt())
+	}
+	_ = manifest.RunScript("posttest", m.Scripts.Posttest, m.Dir, verbose)
+	if code != 0 {
+		os.Exit(code)
 	}
 }

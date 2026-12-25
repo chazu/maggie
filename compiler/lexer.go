@@ -19,7 +19,7 @@ type Lexer struct {
 	readPos   int  // reading position (after current char)
 	ch        rune // current character
 	line      int  // current line (1-based)
-	col       int  // current column (1-based)
+	col       int  // current column (1-based; 0 at a newline)
 	lineStart int  // offset of current line start
 
 	// comments collected during skipWhitespaceAndComments. They are not
@@ -49,7 +49,6 @@ func NewLexer(input string) *Lexer {
 	l := &Lexer{
 		input: input,
 		line:  1,
-		col:   1,
 	}
 	l.readChar()
 	return l
@@ -69,7 +68,7 @@ func (l *Lexer) readChar() {
 		// Track line/column
 		if r == '\n' {
 			l.line++
-			l.col = 1
+			l.col = 0
 			l.lineStart = l.readPos
 		} else {
 			l.col++
@@ -91,7 +90,7 @@ func (l *Lexer) position() Position {
 	return Position{
 		Offset: l.pos,
 		Line:   l.line,
-		Column: l.col,
+		Column: max(l.col, 1),
 	}
 }
 
@@ -293,6 +292,10 @@ func (l *Lexer) readHashToken(pos Position) Token {
 	case l.ch == '(':
 		l.readChar()
 		return Token{Type: TokenHashLParen, Literal: "#(", Pos: pos}
+
+	case l.ch == '[':
+		l.readChar()
+		return Token{Type: TokenHashLBracket, Literal: "#[", Pos: pos}
 
 	case l.ch == '{':
 		l.readChar()

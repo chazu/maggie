@@ -53,7 +53,7 @@ func TestJsonEncodeTypes(t *testing.T) {
 	big1, _ := new(big.Int).SetString("123456789012345678901234567890", 10)
 	assertStringResult(t, vm, enc(vm.registry.NewBigIntValue(big1)), "123456789012345678901234567890")
 
-	al := vm.registerArrayList(createArrayList(2))
+	al := vm.newListValue(vm.OrderedCollectionClass, nil)
 	vm.Send(al, "add:", []Value{FromSmallInt(1)})
 	vm.Send(al, "add:", []Value{FromSmallInt(2)})
 	assertStringResult(t, vm, enc(al), "[1,2]")

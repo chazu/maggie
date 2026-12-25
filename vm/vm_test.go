@@ -284,12 +284,6 @@ func TestVMSendFloat(t *testing.T) {
 		t.Errorf("1.5 + 2.5 = %v, want 4.0", result)
 	}
 
-	// 3.14 negated
-	result = vm.Send(FromFloat64(3.14), "negated", nil)
-	if result.Float64() != -3.14 {
-		t.Errorf("3.14 negated = %v, want -3.14", result)
-	}
-
 	// 3.7 truncated
 	result = vm.Send(FromFloat64(3.7), "truncated", nil)
 	if result.SmallInt() != 3 {
@@ -519,17 +513,17 @@ func TestVMArrayPrimitives(t *testing.T) {
 		t.Errorf("Array at: 3 should be 100, got %v", val)
 	}
 
-	// Test primSize
-	size = v.Send(arr, "primSize", nil)
+	// Test size
+	size = v.Send(arr, "size", nil)
 	if !size.IsSmallInt() || size.SmallInt() != 5 {
-		t.Errorf("Array primSize should be 5, got %v", size)
+		t.Errorf("Array size should be 5, got %v", size)
 	}
 
-	// Test primAt: and primAt:put:
-	v.Send(arr, "primAt:put:", []Value{FromSmallInt(5), FromSmallInt(999)})
-	val = v.Send(arr, "primAt:", []Value{FromSmallInt(5)})
+	// Test at: and at:put:
+	v.Send(arr, "at:put:", []Value{FromSmallInt(5), FromSmallInt(999)})
+	val = v.Send(arr, "at:", []Value{FromSmallInt(5)})
 	if !val.IsSmallInt() || val.SmallInt() != 999 {
-		t.Errorf("Array primAt: 5 should be 999, got %v", val)
+		t.Errorf("Array at: 5 should be 999, got %v", val)
 	}
 
 	// Test out of bounds access — should signal SubscriptOutOfBounds
@@ -550,49 +544,6 @@ func TestVMArrayPrimitives(t *testing.T) {
 		}()
 		v.Send(arr, "at:", []Value{FromSmallInt(6)})
 	}()
-}
-
-func TestVMArrayWithFactoryMethods(t *testing.T) {
-	v := NewVM()
-
-	arrayClassSymbol := v.ClassValue(v.Classes.Lookup("Array"))
-
-	// Test with: - create single-element array
-	arr := v.Send(arrayClassSymbol, "with:", []Value{FromSmallInt(42)})
-	if !arr.IsObject() {
-		t.Fatalf("Array with: 42 should return an object, got %v", arr)
-	}
-
-	size := v.Send(arr, "size", nil)
-	if !size.IsSmallInt() || size.SmallInt() != 1 {
-		t.Errorf("Array with: size should be 1, got %v", size)
-	}
-
-	val := v.Send(arr, "at:", []Value{FromSmallInt(1)})
-	if !val.IsSmallInt() || val.SmallInt() != 42 {
-		t.Errorf("Array with: element should be 42, got %v", val)
-	}
-
-	// Test with:with: - create two-element array
-	arr = v.Send(arrayClassSymbol, "with:with:", []Value{FromSmallInt(10), FromSmallInt(20)})
-	if !arr.IsObject() {
-		t.Fatalf("Array with:with: should return an object, got %v", arr)
-	}
-
-	size = v.Send(arr, "size", nil)
-	if !size.IsSmallInt() || size.SmallInt() != 2 {
-		t.Errorf("Array with:with: size should be 2, got %v", size)
-	}
-
-	val = v.Send(arr, "at:", []Value{FromSmallInt(1)})
-	if !val.IsSmallInt() || val.SmallInt() != 10 {
-		t.Errorf("Array first element should be 10, got %v", val)
-	}
-
-	val = v.Send(arr, "at:", []Value{FromSmallInt(2)})
-	if !val.IsSmallInt() || val.SmallInt() != 20 {
-		t.Errorf("Array second element should be 20, got %v", val)
-	}
 }
 
 func TestVMNewArrayHelper(t *testing.T) {

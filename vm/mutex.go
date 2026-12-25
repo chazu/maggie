@@ -11,6 +11,8 @@ import (
 
 // MutexObject wraps a Go mutex for use in Smalltalk.
 type MutexObject struct {
+	heapHeader
+
 	vtable *VTable
 	mu     sync.Mutex
 	locked atomic.Bool // Track if locked (for tryLock and debugging)
@@ -52,7 +54,6 @@ func (vm *VM) registerMutexPrimitives() {
 		return v.registerMutex(mutex)
 	}
 	m.AddClassMethod0(vm.Selectors, "new", newMutexFn)
-	m.AddClassMethod0(vm.Selectors, "primNew", newMutexFn)
 
 	// Mutex>>lock - acquire the mutex (blocks if already held)
 	lockFn := func(v *VM, recv Value) Value {
@@ -65,7 +66,6 @@ func (vm *VM) registerMutexPrimitives() {
 		return recv
 	}
 	m.AddMethod0(vm.Selectors, "lock", lockFn)
-	m.AddMethod0(vm.Selectors, "primLock", lockFn)
 
 	// Mutex>>unlock - release the mutex
 	unlockFn := func(v *VM, recv Value) Value {
@@ -85,7 +85,6 @@ func (vm *VM) registerMutexPrimitives() {
 		return recv
 	}
 	m.AddMethod0(vm.Selectors, "unlock", unlockFn)
-	m.AddMethod0(vm.Selectors, "primUnlock", unlockFn)
 
 	// Mutex>>tryLock - try to acquire the mutex without blocking
 	// Returns true if acquired, false if already held
@@ -101,7 +100,6 @@ func (vm *VM) registerMutexPrimitives() {
 		return False
 	}
 	m.AddMethod0(vm.Selectors, "tryLock", tryLockFn)
-	m.AddMethod0(vm.Selectors, "primTryLock", tryLockFn)
 
 	// Mutex>>isLocked - check if mutex is currently locked
 	isLockedFn := func(v *VM, recv Value) Value {
@@ -115,18 +113,12 @@ func (vm *VM) registerMutexPrimitives() {
 		return False
 	}
 	m.AddMethod0(vm.Selectors, "isLocked", isLockedFn)
-	m.AddMethod0(vm.Selectors, "primIsLocked", isLockedFn)
 
 	// Mutex>>critical: aBlock - execute block while holding the lock
 	// Automatically unlocks even if block raises exception
 	criticalFn := func(v *VM, recv Value, block Value) Value {
 		mu := v.getMutex(recv)
 		if mu == nil {
-			return Nil
-		}
-
-		bv := v.currentInterpreter().getBlockValue(block)
-		if bv == nil {
 			return Nil
 		}
 
@@ -143,14 +135,7 @@ func (vm *VM) registerMutexPrimitives() {
 			}
 		}()
 
-		// Execute the block using ExecuteBlockDetached to avoid stale
-		// HomeFrame references. Blocks passed to critical: should not
-		// use non-local returns (^) anyway, so detached mode is safe.
-		result := v.currentInterpreter().ExecuteBlockDetached(
-			bv.Block, bv.Captures, nil, bv.HomeSelf, bv.HomeMethod,
-		)
-		return result
+		return v.valueOf(block, nil)
 	}
 	m.AddMethod1(vm.Selectors, "critical:", criticalFn)
-	m.AddMethod1(vm.Selectors, "primCritical:", criticalFn)
 }

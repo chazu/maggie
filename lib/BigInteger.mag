@@ -1,146 +1,137 @@
 """
-Arbitrary-precision integers for values that exceed SmallInteger range.
-
-BigInteger is created automatically when SmallInteger arithmetic overflows
-the 48-bit range. You never need to create BigIntegers explicitly — they
-appear transparently from operations like factorial on large numbers,
-exponentiation, or simply adding beyond SmallInteger limits.
-
-BigInteger supports all the same arithmetic (+, -, *, /, \\, //),
-comparison (<, >, <=, >=, =), and bitwise (bitAnd:, bitOr:, bitXor:,
-bitShift:) operators as SmallInteger. Mixed BigInteger/SmallInteger
-operations are handled automatically — the SmallInt operand is promoted.
-Mixed BigInteger/Float operations produce Float results.
-
-If a BigInteger result fits back in the SmallInteger range, it is
-automatically demoted for efficiency.
+An Integer too large for a SmallInteger.
 
 ```test
-20 factorial class name >>> #BigInteger
-20 factorial > 0 >>> true
-20 factorial printString >>> '2432902008176640000'
+1000000000000 * 1000000000000 >>> 1000000000000000000000000
+(2 raisedTo: 64) class >>> BigInteger
 ```
 """
-BigInteger subclass: Number
+BigInteger subclass: Integer
+
+  # --- Arithmetic and comparison ---
 
   """
-  Return the absolute value.
+  Answer the sum.
 
   ```test
-  (0 - (100 factorial)) abs = (100 factorial) >>> true
+  (2 raisedTo: 64) + 1 >>> 18446744073709551617
   ```
   """
-  method: abs ^<Integer> [ <primitive> ]
+  method: + other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return the negation of the receiver.
+  Answer the difference.
 
   ```test
-  (100 factorial) negated negated = (100 factorial) >>> true
+  (2 raisedTo: 64) - 1 >>> 18446744073709551615
   ```
   """
-  method: negated ^<Integer> [ <primitive> ]
+  method: - other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return -1, 0, or 1 indicating the sign.
+  Answer the product.
 
   ```test
-  20 factorial sign >>> 1
+  (2 raisedTo: 64) * 10 >>> 184467440737095516160
   ```
   """
-  method: sign ^<Integer> [ ^self primSign ]
+  method: * other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return true if the receiver is zero.
+  Divide exactly: the result is a Fraction unless it comes out whole.
 
   ```test
-  20 factorial isZero >>> false
+  (2 raisedTo: 64) / (2 raisedTo: 60) >>> 16
   ```
   """
-  method: isZero ^<Boolean> [ <primitive> ]
+  method: / other <Number> ^<Number> [ <primitive> ]
 
   """
-  Convert to Float (may lose precision for very large values).
+  Divide and round down to an Integer.
 
   ```test
-  20 factorial asFloat class name >>> #Float
+  (2 raisedTo: 64) // 3 >>> 6148914691236517205
   ```
   """
-  method: asFloat ^<Float> [ ^self primAsFloat ]
+  method: // other <Number> ^<Integer> [ <primitive> ]
 
   """
-  Convert to SmallInteger, or nil if the value is too large to fit.
+  Answer the remainder of //, which has the sign of the argument.
 
   ```test
-  20 factorial asSmallInt isNil >>> true
+  (2 raisedTo: 64) \\ 10 >>> 6
   ```
   """
-  method: asSmallInt ^<Integer> [ <primitive> ]
+  method: \\ other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return a human-readable string representation.
-  """
-  method: printString ^<String> [ ^self primPrintString ]
+  Divide and round towards zero.
 
-  # --- Arithmetic primitives ---
-
-  """Return the sum of the receiver and the argument."""
-  method: + other ^<Integer> [ <primitive> ]
-
-  """Return the difference of the receiver and the argument."""
-  method: - other ^<Integer> [ <primitive> ]
-
-  """Return the product of the receiver and the argument."""
-  method: * other ^<Integer> [ <primitive> ]
-
-  """Return the integer quotient (truncated toward zero)."""
-  method: / other ^<Integer> [ <primitive> ]
-
-  """Return the integer quotient (truncated toward negative infinity)."""
-  method: // other ^<Integer> [ <primitive> ]
-
-  """Return the modulo, rounded toward negative infinity (sign of the argument; pairs with //)."""
-  method: \\ other ^<Integer> [ <primitive> ]
-
-  """
-  Return the remainder, truncated toward zero (sign of the receiver; pairs with /).
-
-  ```example
-  (1 bitShift: 60) negated rem: 7
+  ```test
+  (2 raisedTo: 64) negated quo: 3 >>> -6148914691236517205
   ```
   """
-  method: rem: other ^<Integer> [ <primitive> ]
+  method: quo: other <Number> ^<Integer> [ <primitive> ]
 
-  # --- Comparison primitives ---
+  """
+  Answer the remainder of quo:, which has the sign of the receiver.
 
-  """Return true if the receiver is less than the argument."""
-  method: < other ^<Boolean> [ <primitive> ]
+  ```test
+  (2 raisedTo: 64) negated rem: 10 >>> -6
+  ```
+  """
+  method: rem: other <Number> ^<Number> [ <primitive> ]
 
-  """Return true if the receiver is less than or equal to the argument."""
-  method: <= other ^<Boolean> [ <primitive> ]
+  """
+  Answer whether the receiver is less than other.
 
-  """Return true if the receiver is greater than the argument."""
-  method: > other ^<Boolean> [ <primitive> ]
+  ```test
+  (2 raisedTo: 64) < 5 >>> false
+  ```
+  """
+  method: < other <Number> ^<Boolean> [ <primitive> ]
 
-  """Return true if the receiver is greater than or equal to the argument."""
-  method: >= other ^<Boolean> [ <primitive> ]
+  """
+  Answer whether the receiver is greater than other.
 
-  """Return true if the receiver equals the argument."""
-  method: = other ^<Boolean> [ <primitive> ]
+  ```test
+  (2 raisedTo: 64) > 5 >>> true
+  ```
+  """
+  method: > other <Number> ^<Boolean> [ <primitive> ]
 
-  # --- Bitwise primitives ---
+  """
+  Answer whether the receiver is not greater than other.
 
-  """Return the bitwise AND."""
-  method: bitAnd: other ^<Integer> [ <primitive> ]
+  ```test
+  (2 raisedTo: 64) <= 5 >>> false
+  ```
+  """
+  method: <= other <Number> ^<Boolean> [ <primitive> ]
 
-  """Return the bitwise OR."""
-  method: bitOr: other ^<Integer> [ <primitive> ]
+  """
+  Answer whether the receiver is not less than other.
 
-  """Return the bitwise XOR."""
-  method: bitXor: other ^<Integer> [ <primitive> ]
+  ```test
+  (2 raisedTo: 64) >= 5 >>> true
+  ```
+  """
+  method: >= other <Number> ^<Boolean> [ <primitive> ]
 
-  """Shift left by count bits (negative shifts right)."""
-  method: bitShift: count <Integer> ^<Integer> [ <primitive> ]
+  """
+  Answer whether other is the same number, of whatever class.
 
-  """Return a hash value for the receiver."""
+  ```test
+  (2 raisedTo: 64) = (4 raisedTo: 32) >>> true
+  ```
+  """
+  method: = other <Object> ^<Boolean> [ <primitive> ]
+
+  """
+  Equal numbers have equal hashes, whatever their classes.
+
+  ```test
+  (2 raisedTo: 64) hash = (4 raisedTo: 32) hash >>> true
+  ```
+  """
   method: hash ^<Integer> [ <primitive> ]

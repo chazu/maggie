@@ -1,4 +1,4 @@
-.PHONY: all bootstrap mag install clean test test-ide test-all proto serve
+.PHONY: all bootstrap mag install clean test check fuzz proto serve deploy-docs
 
 # Default target builds everything
 all: mag
@@ -11,11 +11,11 @@ bootstrap:
 mag: bootstrap
 	cp maggie.image cmd/mag/
 	go build -o mag ./cmd/mag/
-	codesign -s - mag
+	@if command -v codesign >/dev/null; then codesign -s - mag; fi
 
 # Install the mag binary into GOBIN (or GOPATH/bin)
 install: mag
-	cp mag $(shell go env GOBIN 2>/dev/null || echo "$(shell go env GOPATH)/bin")/mag
+	install mag $(or $(shell go env GOBIN),$(shell go env GOPATH)/bin)/mag
 
 # Generate Go code from protobuf definitions
 proto:
@@ -26,19 +26,30 @@ serve: mag
 	./mag --serve --port 4567
 
 # Push docs to pgs.sh
-deploy-docs:
+deploy-docs: mag
+	./mag doc --output site
 	rsync -rv site/ pgs.sh:/maggie/
 # Run Go unit tests
 test:
 	go test ./...
 
-# Run headless IDE integration tests (requires yutani binary in PATH)
-test-ide: mag
-	bash test/ide/run_all.sh
+# Everything CI runs. Run it before pushing.
+check:
+	@test -z "$$(gofmt -l $$(git ls-files '*.go'))" || { gofmt -l $$(git ls-files '*.go'); echo 'run gofmt -w'; exit 1; }
+	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+	go test -race ./...
+	go run ./cmd/mag doctest lib/
 
-# Run all tests (Go unit + IDE integration)
-test-all: test test-ide
+# Fuzz the lexer, parser, image and wire decoders
+FUZZTIME ?= 1m
+fuzz:
+	@for pkg in ./compiler/ ./vm/; do \
+	  for t in $$(grep -rhoE '^func Fuzz[A-Za-z0-9_]+' $$pkg*_test.go | sed 's/func //'); do \
+	    go test -run='^$$' -fuzz="^$$t\$$" -fuzztime=$(FUZZTIME) $$pkg || exit 1; \
+	  done; \
+	done
 
 # Clean build artifacts
 clean:
-	rm -f mag maggie.image cmd/mag/maggie.image
+	rm -f mag

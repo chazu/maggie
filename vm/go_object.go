@@ -16,6 +16,8 @@ import (
 
 // GoObjectWrapper holds an opaque Go value along with its type registry ID.
 type GoObjectWrapper struct {
+	heapHeader
+
 	TypeID uint16
 	Value  interface{}
 }
@@ -159,7 +161,7 @@ func (vm *VM) RegisterGoObject(goValue interface{}) (Value, error) {
 	goType := reflect.TypeOf(goValue)
 	info := vm.goTypeRegistry.LookupByType(goType)
 	if info == nil {
-		return Nil, fmt.Errorf("Go type %s not registered", goType)
+		return Nil, fmt.Errorf("type %s is not registered", goType)
 	}
 
 	wrapper := &GoObjectWrapper{
@@ -257,7 +259,7 @@ func (vm *VM) GoToValue(goVal interface{}) Value {
 				for iter.Next() {
 					key := vm.registry.NewStringValue(iter.Key().String())
 					val := vm.GoToValue(iter.Value().Interface())
-					dictObj.Put(vm.registry, key, val)
+					dictObj.SetKey(vm, key, val)
 				}
 			}
 			return dict

@@ -262,18 +262,60 @@ func isSmalltalkCommentOnly(s string) bool {
 	return false // unterminated comment — leave as-is for the compiler to report
 }
 
+// doctestStatements splits a block into its statements. Each starts on a line
+// of its own and goes on over the lines that are indented further, or that
+// close its brackets.
+func doctestStatements(content string) []string {
+	var out []string
+	first, depth := 0, 0
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if len(out) > 0 && (depth > 0 || indent > first) {
+			out[len(out)-1] += "\n" + trimmed
+		} else {
+			out = append(out, trimmed)
+			first, depth = indent, 0
+		}
+		depth += openBrackets(trimmed)
+	}
+	return out
+}
+
+// openBrackets counts the brackets that a line opens, less those it closes,
+// outside strings, comments and characters.
+func openBrackets(line string) int {
+	n := 0
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '$':
+			i++
+		case c == '(' || c == '[' || c == '{':
+			n++
+		case c == ')' || c == ']' || c == '}':
+			n--
+		}
+	}
+	return n
+}
+
 // parseDoctestAssertions extracts assertion lines (containing >>>) and setup
 // lines from a test block's content. Setup lines are evaluated for side
 // effects only.
 func parseDoctestAssertions(content string) []doctestAssertion {
 	var assertions []doctestAssertion
 
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-
+	for _, trimmed := range doctestStatements(content) {
 		if isSmalltalkCommentOnly(trimmed) {
 			// A "..." comment line is not a statement (Smalltalk strings use
 			// single quotes). Treating it as a setup expression would splice
@@ -348,10 +390,7 @@ func extractTempDecl(line string) (names []string, rest string) {
 		}
 		inner = inner[:lt] + " " + inner[lt+gt+1:]
 	}
-	for _, tok := range strings.Fields(inner) {
-		names = append(names, tok)
-	}
-	return names, rest
+	return append(names, strings.Fields(inner)...), rest
 }
 
 // runDoctestBlockSharedScope runs a test block by compiling all lines into
@@ -409,7 +448,10 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 	bodyLines = append(bodyLines, fmt.Sprintf("__dtResults := Array new: %d", assertionCount))
 
 	for _, ia := range indexed {
-		expr := strings.TrimSuffix(strings.TrimSpace(ia.asrt.Expr), ".")
+		expr := strings.TrimSpace(ia.asrt.Expr)
+		if !strings.HasSuffix(expr, "$.") { // the character, not a full stop
+			expr = strings.TrimSuffix(expr, ".")
+		}
 		names, rest := extractTempDecl(expr)
 		for _, n := range names {
 			if !seenTemp[n] {
@@ -424,8 +466,8 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 				bodyLines = append(bodyLines, expr)
 			}
 		} else {
-			// Assertion: store result
-			bodyLines = append(bodyLines, fmt.Sprintf("__dtResults at: %d put: (%s)", ia.resultIdx+1, expr))
+			// Assertion: store the value of its last statement
+			bodyLines = append(bodyLines, fmt.Sprintf("__dtResults at: %d put: [%s] value", ia.resultIdx+1, expr))
 		}
 	}
 	bodyLines = append(bodyLines, "^__dtResults")

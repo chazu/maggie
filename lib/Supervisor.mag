@@ -1,268 +1,312 @@
 """
-A child specification for a Supervisor. Each ChildSpec defines how to start
-a child process, when to restart it, and how to shut it down.
+What a Supervisor needs to know about one of its children: a name, a block that
+does the child's work, when to start it again, and how many milliseconds its
+`ensure:` blocks may take when it is stopped (5000 unless you say otherwise).
+
+The block runs in a process of its own. When to start it again:
+
+  - `#permanent` -- whenever it ends (the default)
+  - `#transient` -- when it ends with an error or is terminated, not when it returns
+  - `#temporary` -- never
 
 ```test
-spec := ChildSpec id: 'worker' start: [nil] restart: #permanent.
+spec := ChildSpec id: 'worker' start: [nil] restart: #transient.
 spec id >>> 'worker'
-spec restart >>> #permanent
+spec restart >>> #transient
 spec shutdown >>> 5000
 ```
 """
 ChildSpec subclass: Object
-  instanceVars: id <String> startBlock restart <Symbol> shutdown <Integer>
+  instanceVars: id startBlock restart <Symbol> shutdown <Integer>
 
-  classMethod: id: anId <String> start: aBlock ^<ChildSpec> [
+  classMethod: id: anId start: aBlock <Block> ^<ChildSpec> [
       ^self id: anId start: aBlock restart: #permanent
   ]
 
-  classMethod: id: anId <String> start: aBlock restart: aRestart <Symbol> ^<ChildSpec> [
+  classMethod: id: anId start: aBlock <Block> restart: aRestart <Symbol> ^<ChildSpec> [
       ^self id: anId start: aBlock restart: aRestart shutdown: 5000
   ]
 
-  classMethod: id: anId <String> start: aBlock restart: aRestart <Symbol> shutdown: aTimeout <Integer> ^<ChildSpec> [
-      | spec <ChildSpec> |
-      spec := self new.
-      spec primSetId: anId.
-      spec primSetStartBlock: aBlock.
-      spec primSetRestart: aRestart.
-      spec primSetShutdown: aTimeout.
-      ^spec
+  classMethod: id: anId start: aBlock <Block> restart: aRestart <Symbol> shutdown: ms <Integer> ^<ChildSpec> [
+      (#(permanent transient temporary) includes: aRestart)
+          ifFalse: [Error signal: 'a child is #permanent, #transient or #temporary, not ', aRestart printString].
+      ^self new setId: anId start: aBlock restart: aRestart shutdown: ms
   ]
 
-  method: id ^<String> [ ^id ]
+  method: setId: anId start: aBlock restart: aRestart shutdown: ms [
+      id := anId.
+      startBlock := aBlock.
+      restart := aRestart.
+      shutdown := ms
+  ]
+
+  method: id [ ^id ]
+  method: startBlock ^<Block> [ ^startBlock ]
   method: restart ^<Symbol> [ ^restart ]
   method: shutdown ^<Integer> [ ^shutdown ]
-  method: startBlock [ ^startBlock ]
 
-  method: primSetId: v <String> [ id := v ]
-  method: primSetStartBlock: v [ startBlock := v ]
-  method: primSetRestart: v <Symbol> [ restart := v ]
-  method: primSetShutdown: v <Integer> [ shutdown := v ]
-
-  method: printString ^<String> [
-      ^'a ChildSpec(', id printString, ', ', restart printString, ')'
+  """Whether to start the child again after it ended for the given reason."""
+  method: restartsAfter: reason ^<Boolean> [
+      restart == #permanent ifTrue: [^true].
+      ^restart == #transient and: [reason ~= #normal]
   ]
+
+  method: printOn: aStream [ aStream nextPutAll: 'a ChildSpec('; print: id; nextPutAll: ', '; print: restart; nextPut: $) ]
 
 
 """
-An Erlang-style supervisor that manages child processes and restarts them
-according to a strategy when they fail.
+A process that starts other processes and starts them again when they end, as in
+Erlang. The strategy says which children start again when one ends:
 
-Strategies:
-  - `#oneForOne`   — only the crashed child is restarted
-  - `#oneForAll`   — all children are terminated and restarted
-  - `#restForOne`  — the crashed child and all children started after it
+  - `#oneForOne`  -- that child
+  - `#oneForAll`  -- all of them
+  - `#restForOne` -- that child and those listed after it
 
-Restart types (per child):
-  - `#permanent`   — always restart
-  - `#temporary`   — never restart
-  - `#transient`   — restart only on abnormal exit
-
-```example
-"Create a supervisor with two workers"
-| sup <Supervisor> |
-sup := Supervisor
-    new: #oneForOne
-    children: {
-        ChildSpec id: 'db' start: [DbPool new run].
-        ChildSpec id: 'web' start: [WebServer new run] restart: #transient
-    }.
+```test
+work := Channel new: 10.
+results := Channel new: 10.
+sup := Supervisor new: #oneForOne children: {
+    ChildSpec id: 'worker' start: [[results send: 10 / work receive] repeat]
+}.
 sup start.
-
-"Add a child dynamically"
-sup startChild: (ChildSpec id: 'cache' start: [Cache new run]).
-
-"Shut down"
-sup stop
+work send: 0; send: 5.
+results receive >>> 2
+sup runningChildren >>> #('worker')
+sup stop.
+sup isRunning >>> false
 ```
+
+The worker divides by zero and dies, and its successor takes the next job.
+
+A supervisor that has to start children again more than 3 times in 5 seconds
+gives up: it stops its children and ends with an error, so a supervisor above it
+can start the whole group afresh. To make a supervisor the child of another, let
+the child `run` it, as `ChildSpec id: 'workers' start: [workers run]`.
+
+Any process may send these messages. The supervisor's own process carries out
+the changes, one at a time.
 """
 Supervisor subclass: Object
-  instanceVars: strategy <Symbol> childSpecs <Array> maxRestarts <Integer> maxSeconds <Integer> process <Process>
-                children <Dictionary> restartTimes <Array> running <Boolean>
-  include: SupervisorCore
+  instanceVars: strategy <Symbol> specs <OrderedCollection> maxRestarts <Integer> maxSeconds <Integer>
+                process <Process> children <Dictionary> restartTimes <OrderedCollection> ready <Channel> ended <Channel>
 
-  """
-  Create a supervisor with the given strategy and child specifications.
-  Default restart intensity: 3 restarts in 5 seconds.
-  """
-  classMethod: new: aStrategy <Symbol> children: specArray <Array> ^<Supervisor> [
-      ^self new: aStrategy children: specArray maxRestarts: 3 maxSeconds: 5
+  classMethod: new: aStrategy <Symbol> children: someSpecs <Collection> ^<Supervisor> [
+      ^self new: aStrategy children: someSpecs maxRestarts: 3 maxSeconds: 5
   ]
 
-  classMethod: new: aStrategy <Symbol> children: specArray <Array> maxRestarts: maxR <Integer> maxSeconds: maxS <Integer> ^<Supervisor> [
-      | sup <Supervisor> |
-      sup := self new.
-      sup primInit: aStrategy specs: specArray maxR: maxR maxS: maxS.
-      ^sup
+  classMethod: new: aStrategy <Symbol> children: someSpecs <Collection> maxRestarts: restarts <Integer> maxSeconds: seconds <Integer> ^<Supervisor> [
+      (#(oneForOne oneForAll restForOne) includes: aStrategy)
+          ifFalse: [Error signal: 'a strategy is #oneForOne, #oneForAll or #restForOne, not ', aStrategy printString].
+      ^self new setStrategy: aStrategy children: someSpecs maxRestarts: restarts maxSeconds: seconds
   ]
 
-  method: primInit: aStrategy <Symbol> specs: specArray <Array> maxR: maxR <Integer> maxS: maxS <Integer> [
+  method: setStrategy: aStrategy children: someSpecs maxRestarts: restarts maxSeconds: seconds [
       strategy := aStrategy.
-      childSpecs := specArray.
-      maxRestarts := maxR.
-      maxSeconds := maxS.
-      children := Dictionary new.
-      restartTimes := ArrayList new.
-      running := false
+      specs := OrderedCollection new.
+      someSpecs do: [:spec | self addSpec: spec].
+      maxRestarts := restarts.
+      maxSeconds := seconds.
+      children := Dictionary new
   ]
 
-  """Start the supervisor. Spawns a supervisor process that manages children."""
-  method: start ^<Process> ! <Process> [
-      running := true.
-      process := [self runLoop] fork.
-      process registerAs: ('supervisor-', self hash printString).
-      ^process
+  method: addSpec: aSpec [
+      (specs anySatisfy: [:spec | spec id = aSpec id])
+          ifTrue: [Error signal: 'there is already a child ', aSpec id printString].
+      specs add: aSpec
   ]
 
-  """Stop the supervisor and all children."""
+  """
+  Start the children, then watch over them in a new process. Answer that process
+  once every child has been started. A supervisor that was stopped can start
+  again.
+  """
+  method: start ^<Process> ! <Process, State> [
+      | started new |
+      self isRunning ifTrue: [^process].
+      ready := started := Channel new.
+      new := [self run] fork.
+      started receive.
+      ^new
+  ]
+
+  """
+  Start the children and watch over them in the current process, until another
+  process sends `stop`. Signal an Error after too many restarts.
+  """
+  method: run ! <Process, State> [
+      | gate |
+      process := Process current.
+      restartTimes := OrderedCollection new.
+      ended := gate := Channel new.
+      [
+          specs copy do: [:spec | self startSpec: spec].
+          ready notNil ifTrue: [ready close. ready := nil].
+          [gate isClosed] whileFalse: [self handle: Process receive]
+      ] ensure: [
+          ready notNil ifTrue: [ready close. ready := nil].
+          self stopChildren: specs.
+          gate isClosed ifFalse: [gate close]
+      ]
+  ]
+
+  """
+  Stop the children, last one first, then the supervisor. Answer once they have
+  all ended.
+  """
   method: stop [
-      running := false.
-      self terminateAllChildren.
-      process notNil ifTrue: [process primTerminate]
+      | supervising |
+      self isRunning ifFalse: [^self].
+      supervising := process.
+      self do: [self stopChildren: specs. ended close].
+      supervising == Process current ifFalse: [supervising wait]
   ]
 
-  """Return the supervisor process."""
+  """Whether the supervisor is watching over its children."""
+  method: isRunning ^<Boolean> [ ^ended notNil and: [ended isClosed not and: [process isAlive]] ]
+
+  """The process that watches over the children, or nil if it was never started."""
   method: process ^<Process> [ ^process ]
 
-  """Return the strategy symbol."""
   method: strategy ^<Symbol> [ ^strategy ]
 
-  """Return the child specs array."""
-  method: childSpecs ^<Array> [ ^childSpecs ]
+  """
+  The specs of the children, in starting order.
+
+  ```test
+  (Supervisor new: #oneForOne children: {ChildSpec id: 1 start: []}) childSpecs size >>> 1
+  ```
+  """
+  method: childSpecs ^<Array> [ ^specs asArray ]
 
   """
-  Start a new child dynamically. Adds the spec and starts the child process.
-  Returns true if started successfully.
+  Add a child and start it, if the supervisor is running. Signal an Error if
+  there is already one with that id.
+
+  ```test
+  sup := Supervisor new: #oneForOne children: #().
+  sup start.
+  sup startChild: (ChildSpec id: 'late' start: [Process receive]).
+  sup runningChildren >>> #('late')
+  sup stop
+  ```
   """
-  method: startChild: aSpec <ChildSpec> ^<Boolean> [
-      childSpecs := childSpecs copyWith: aSpec.
-      ^self startOneChild: aSpec
+  method: startChild: aSpec <ChildSpec> [
+      self do: [self addSpec: aSpec. self isRunning ifTrue: [self startSpec: aSpec]]
   ]
 
   """
-  Terminate a child by ID. The child is stopped and its spec is removed.
+  Stop a child and forget about it. Signal NotFound if there is none with that id.
+
+  ```test
+  sup := Supervisor new: #oneForOne children: {ChildSpec id: 'a' start: [Process receive]}.
+  sup start.
+  sup terminateChild: 'a'.
+  sup childSpecs >>> #()
+  sup stop
+  ```
   """
-  method: terminateChild: anId <String> [
-      | proc <Process> |
-      proc := children at: anId ifAbsent: [nil].
-      proc notNil ifTrue: [
-          proc primTerminate.
-          children removeKey: anId ifAbsent: [nil]
+  method: terminateChild: anId [
+      self do: [
+          | spec |
+          spec := specs detect: [:each | each id = anId].
+          self stopChildren: {spec}.
+          specs remove: spec
+      ]
+  ]
+
+  """The process of a child, or nil if it is not running."""
+  method: childAt: anId ^<Process> [
+      | child |
+      child := children at: anId ifAbsent: [^nil].
+      child isAlive ifTrue: [^child].
+      ^nil
+  ]
+
+  """The ids of the children that are running, in starting order."""
+  method: runningChildren ^<Array> [
+      ^((specs collect: [:spec | spec id]) select: [:id | (self childAt: id) notNil]) asArray
+  ]
+
+  "Private"
+
+  "Evaluate a block in the supervisor's process, and answer or signal what it
+  does. Without such a process, evaluate it here."
+  method: do: aBlock [
+      | reply |
+      (self isRunning not or: [process == Process current]) ifTrue: [^aBlock value].
+      reply := Channel new: 1.
+      (process send: #do with: {aBlock. reply}) ifFalse: [^aBlock value].
+      ^(Channel select: {
+          reply onReceive: [:answer | answer].
+          ended onReceive: [:nothing | reply tryReceiveIfEmpty: [[aBlock value]]]
+      }) value
+  ]
+
+  method: handle: message [
+      | answer |
+      message selector == #do ifTrue: [
+          answer := [| value | value := message payload first value. [value]]
+              on: Error do: [:e | [e signal]].
+          ^message payload last send: answer
       ].
-      childSpecs := childSpecs select: [:s | s id ~= anId]
+      message selector == #processDown: ifTrue: [self childEnded: (message payload at: 2) reason: (message payload at: 3)]
   ]
 
+  method: startSpec: aSpec [
+      | child |
+      child := aSpec startBlock fork.
+      children at: aSpec id put: child.
+      process monitor: child
+  ]
 
+  "Children that were replaced or stopped on purpose are no longer in the
+  dictionary when the news of their end arrives."
+  method: childEnded: child reason: reason [
+      | id spec |
+      id := children keyAtValue: child ifAbsent: [^self].
+      spec := specs detect: [:each | each id = id].
+      children removeKey: id.
+      (spec restartsAfter: reason) ifFalse: [^self].
+      self waitFor: child spec: spec.
+      self countRestart: spec reason: reason.
+      strategy == #oneForOne ifTrue: [^self startSpec: spec].
+      self restart: (strategy == #oneForAll
+          ifTrue: [specs]
+          ifFalse: [specs copyFrom: (specs indexOf: spec) to: specs size])
+  ]
 
-  "--- Private: supervisor event loop ---"
+  method: countRestart: aSpec reason: reason [
+      | now |
+      now := DateTime now epochMillis.
+      restartTimes add: now.
+      [now - restartTimes first > (maxSeconds * 1000)] whileTrue: [restartTimes removeFirst].
+      restartTimes size > maxRestarts ifTrue: [
+          Error signal: 'too many restarts; the last child to end was ', aSpec id printString, ' (', reason, ')'
+      ]
+  ]
 
-  method: runLoop ! <Process> [
-      "Start all initial children"
-      Process current trapExit: true.
-      childSpecs do: [:spec | self startOneChild: spec].
+  method: restart: someSpecs [
+      self stopChildren: someSpecs.
+      someSpecs do: [:spec | self startSpec: spec]
+  ]
 
-      "Main loop: wait for exit signals and restart as needed"
-      [running] whileTrue: [
-          | msg <MailboxMessage> |
-          msg := Process receive: 1000.
-          msg notNil ifTrue: [
-              msg selector = #processDown: ifTrue: [
-                  self handleChildDown: msg payload
-              ]
+  method: stopChildren: someSpecs [
+      someSpecs reverseDo: [:spec |
+          | child |
+          child := children removeKey: spec id ifAbsent: [nil].
+          child notNil ifTrue: [
+              child terminate.
+              self waitFor: child spec: spec
           ]
       ]
   ]
 
-  method: startOneChild: aSpec <ChildSpec> ^<Boolean> [
-      | childProc <Process> |
-      childProc := aSpec startBlock fork.
-      Process current monitor: childProc.
-      children at: aSpec id put: childProc.
-      ^true
+  "Let the child's ensure: blocks finish."
+  method: waitFor: child spec: spec [
+      ^[child wait: spec shutdown ifTimeout: [nil]] on: Error do: [:e | nil]
   ]
 
-  method: handleChildDown: info <Array> [
-      "info is #(refID processValue reasonSymbol resultValue)"
-      | reason <Symbol> childId <String> spec <ChildSpec> |
-      reason := info at: 3.
-      childId := self findChildId: (info at: 2).
-      childId isNil ifTrue: [^nil].
-
-      spec := self findSpec: childId.
-      spec isNil ifTrue: [^nil].
-
-      "Check restart policy"
-      (self shouldRestart: spec reason: reason) ifFalse: [
-          children removeKey: childId ifAbsent: [nil].
-          ^nil
-      ].
-
-      "Check restart intensity"
-      self recordRestart.
-      self restartIntensityExceeded ifTrue: [
-          "Too many restarts — crash the supervisor"
-          running := false.
-          self terminateAllChildren.
-          ^nil
-      ].
-
-      "Apply restart strategy"
-      strategy = #oneForOne ifTrue: [self restartChild: spec].
-      strategy = #oneForAll ifTrue: [self restartAllChildren].
-      strategy = #restForOne ifTrue: [self restartFrom: childId]
-  ]
-
-
-  method: findSpec: anId <String> ^<ChildSpec> [
-      childSpecs do: [:s | s id = anId ifTrue: [^s]].
-      ^nil
-  ]
-
-  method: shouldRestart: aSpec <ChildSpec> reason: reason <Symbol> ^<Boolean> [
-      aSpec restart = #permanent ifTrue: [^true].
-      aSpec restart = #temporary ifTrue: [^false].
-      aSpec restart = #transient ifTrue: [^reason ~= #normal].
-      ^false
-  ]
-
-  method: restartChild: aSpec <ChildSpec> [
-      self startOneChild: aSpec
-  ]
-
-  method: restartAllChildren [
-      self terminateAllChildren.
-      childSpecs do: [:spec | self startOneChild: spec]
-  ]
-
-  method: restartFrom: childId <String> [
-      "Terminate this child and all children started after it, then restart"
-      | found <Boolean> specsToRestart <ArrayList> proc <Process> |
-      found := false.
-      specsToRestart := ArrayList new.
-      childSpecs do: [:spec |
-          spec id = childId ifTrue: [found := true].
-          found ifTrue: [
-              specsToRestart add: spec.
-              proc := children at: spec id ifAbsent: [nil].
-              proc notNil ifTrue: [
-                  proc primTerminate.
-                  children removeKey: spec id ifAbsent: [nil]
-              ]
-          ]
-      ].
-      specsToRestart do: [:spec | self startOneChild: spec]
-  ]
-
-  method: terminateAllChildren [
-      children keysAndValuesDo: [:k :v |
-          v isAlive ifTrue: [v primTerminate]
-      ].
-      children := Dictionary new
-  ]
-
-
-
-  method: printString ^<String> [
-      ^'a Supervisor(', strategy printString, ', ', self countChildren printString, ' children)'
+  method: printOn: aStream [
+      aStream nextPutAll: 'a Supervisor('; print: strategy; nextPutAll: ', '; print: self runningChildren size;
+          nextPutAll: ' of '; print: specs size; nextPutAll: ' children running)'
   ]

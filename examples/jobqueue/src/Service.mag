@@ -1,0 +1,69 @@
+namespace: 'JobQueue'
+
+"""
+The whole service: a supervisor over a pool of workers and an HTTP server.
+
+  - `POST /jobs` with an expression as its body queues a job and answers it as
+    JSON, with status 202, or 503 if the queue is full
+  - `GET /jobs/7` answers job 7; with `?wait=500`, after waiting for up to 500 ms
+    for it to finish
+  - `GET /stats` answers counts
+"""
+Service subclass: Object
+  instanceVars: queue workers server supervisor
+
+  classMethod: port: aPort workers: count capacity: capacity timeLimit: ms [
+      ^self new setPort: aPort workers: count queue: (Queue new: capacity keep: capacity + 1000) timeLimit: ms
+  ]
+
+  method: setPort: aPort workers: count queue: aQueue timeLimit: ms [
+      queue := aQueue.
+      server := HttpServer new: aPort.
+      server route: '/jobs' method: 'POST' handler: [:request | self submit: request].
+      server route: '/jobs/' method: 'GET' handler: [:request | self show: request].
+      server route: '/stats' method: 'GET' handler: [:request | self json: queue stats status: 200].
+
+      "A crash is routine for a worker, so let it start again many times."
+      workers := Supervisor new: #oneForOne
+          children: ((1 to: count) collect: [:n |
+              ChildSpec id: n start: [(Worker on: queue timeLimit: ms) run] restart: #transient])
+          maxRestarts: 1000
+          maxSeconds: 1.
+      supervisor := Supervisor new: #oneForOne children: {
+          ChildSpec id: 'workers' start: [workers run].
+          ChildSpec id: 'http' start: [server start]
+      }
+  ]
+
+  method: queue [ ^queue ]
+  method: url [ ^'http://localhost:', server port printString ]
+
+  "Answer a Result: a Failure if the port is taken."
+  method: start [ ^server listen onSuccess: [:ignored | supervisor start. Success with: self] onFailure: [:reason | Failure with: reason] ]
+
+  "Take no more requests, finish the jobs that are waiting, then stop."
+  method: stop [
+      supervisor terminateChild: 'http'.
+      queue close.
+      [workers runningChildren isEmpty] whileFalse: [Process sleep: 5].
+      supervisor stop
+  ]
+
+  method: submit: request [
+      ^(queue submit: request body)
+          onSuccess: [:job | self json: job asDictionary status: 202]
+          onFailure: [:reason | self json: #{'error' -> reason} status: 503]
+  ]
+
+  method: show: request [
+      | job |
+      job := queue
+          at: ((request path copyFrom: '/jobs/' size + 1) parseInteger onSuccess: [:n | n] onFailure: [:e | 0])
+          ifAbsent: [^self json: #{'error' -> 'no such job'} status: 404].
+      (request queryParam: 'wait') parseInteger onSuccess: [:ms | job waitAtMost: ms] onFailure: [:e | nil].
+      ^self json: job asDictionary status: 200
+  ]
+
+  method: json: anObject status: anInteger [
+      ^(HttpResponse new: anInteger body: (Json encode: anObject)) contentType: 'application/json'
+  ]

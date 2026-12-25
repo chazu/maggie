@@ -108,40 +108,6 @@ Object subclass: nil
   ]
 
   """
-  Return false. Used internally by the compiler to test AST node types.
-  """
-  method: isReturn ^<Boolean> [
-      ^false
-  ]
-
-  """
-  Return false. Used internally by the compiler to test AST node types.
-  """
-  method: isVariable ^<Boolean> [
-      ^false
-  ]
-
-  method: isAssignment ^<Boolean> [
-      ^false
-  ]
-
-  method: isMessageSend ^<Boolean> [
-      ^false
-  ]
-
-  method: isCascade ^<Boolean> [
-      ^false
-  ]
-
-  method: isBlock ^<Boolean> [
-      ^false
-  ]
-
-  method: isLiteral ^<Boolean> [
-      ^false
-  ]
-
-  """
   Return the class of the receiver as a first-class class value.
 
   ```test
@@ -167,21 +133,6 @@ Object subclass: nil
   ]
 
   """
-  Return a shallow copy of the receiver. Instance variables are
-  shared (not deeply copied) between the original and the copy.
-
-  ```example
-  | original <Array> copy <Array> |
-  original := Array new: 3.
-  copy := original shallowCopy.
-  copy == original   "false -- different object"
-  ```
-  """
-  method: shallowCopy ^<Self> [
-      ^self primShallowCopy
-  ]
-
-  """
   Signal an error with the given message string.
 
   ```example
@@ -198,32 +149,15 @@ Object subclass: nil
   the unrecognized selector.
 
   ```test
-  ([3 frobnicate] on: MessageNotUnderstood do: [:e | e messageText]) >>> 'Message not understood: frobnicate'
+  ([3 frobnicate] on: MessageNotUnderstood do: [:e | e messageText]) >>> '3 does not understand #frobnicate'
   ```
 
   ```example
   "Typically not called directly -- triggered by the VM"
-  3 frobnicate   "=> MessageNotUnderstood: Message not understood: frobnicate"
+  3 frobnicate   "=> MessageNotUnderstood: 3 does not understand #frobnicate"
   ```
   """
   method: doesNotUnderstand: aMessage <Message> [ <primitive> ]
-
-  """
-  Mark a method that an abstract class declares but each concrete
-  subclass must override. Signals an Error naming the receiver's class.
-
-  ```test
-  ([Object new subclassResponsibility] on: Error do: [:e | e messageText]) >>> 'Object must override this method (subclass responsibility)'
-  ```
-
-  ```example
-  "In an abstract class:"
-  method: area [ ^self subclassResponsibility ]
-  ```
-  """
-  method: subclassResponsibility [
-      ^self error: self class name, ' must override this method (subclass responsibility)'
-  ]
 
   """
   Return true if the receiver's class (or any superclass) implements
@@ -235,49 +169,6 @@ Object subclass: nil
   ```
   """
   method: respondsTo: aSelector <Symbol> ^<Boolean> [ <primitive> ]
-
-  """
-  Return a string representation of the receiver. The default
-  implementation returns the class name. Subclasses typically
-  override this to provide more useful output.
-
-  ```test
-  true printString >>> 'true'
-  nil printString >>> 'nil'
-  ```
-  """
-  method: printString ^<String> [
-      ^self class name
-  ]
-
-  """
-  Return a string representation of the receiver for display to a user.
-  Unlike printString (which is intended to be unambiguous, e.g. quoting
-  strings), displayString renders the object as it should appear in output.
-  The default delegates to printString; String returns its own characters.
-
-  ```test
-  42 displayString >>> '42'
-  ```
-  """
-  method: displayString ^<String> [
-      ^self printString
-  ]
-
-  """
-  Project this object's instance variables into a CUE value.
-  Returns a CueValue whose fields are the ivar names with their current values.
-  Scalars (numbers, strings, booleans) project as CUE scalars.
-  Objects with named ivars project as CUE structs.
-
-  ```test
-  42 asCueValue kind >>> 'int'
-  'hello' asCueValue kind >>> 'string'
-  ```
-  """
-  method: asCueValue ^<CueValue> [
-      ^self primAsCueValue
-  ]
 
   # --- Change / Update Notification Protocol ---
 
@@ -374,60 +265,6 @@ Object subclass: nil
   hash with content-based hashing (e.g. String). Never overridden."""
   method: identityHash ^<Integer> [ <primitive> ]
 
-  """Type test — returns false on generic Object; String overrides.
-
-  ```test
-  'x' isString >>> true
-  42 isString >>> false
-  ```
-
-  ```example
-  Object new isString
-  ```
-  """
-  method: isString ^<Boolean> [ ^false ]
-
-  """Type test — returns false on generic Object; Number overrides.
-
-  ```test
-  42 isNumber >>> true
-  3.5 isNumber >>> true
-  'x' isNumber >>> false
-  ```
-
-  ```example
-  Object new isNumber
-  ```
-  """
-  method: isNumber ^<Boolean> [ ^false ]
-
-  """Type test — returns false on generic Object; Symbol overrides.
-
-  ```test
-  #foo isSymbol >>> true
-  'foo' isSymbol >>> false
-  ```
-
-  ```example
-  Object new isSymbol
-  ```
-  """
-  method: isSymbol ^<Boolean> [ ^false ]
-
-  """Type test — returns false on generic Object; Collection overrides
-  (Array, ArrayList, Dictionary, Set, String, ...).
-
-  ```test
-  #(1 2) isCollection >>> true
-  42 isCollection >>> false
-  ```
-
-  ```example
-  Object new isCollection
-  ```
-  """
-  method: isCollection ^<Boolean> [ ^false ]
-
   """Send a message with the given selector to the receiver."""
   method: perform: selector <Symbol> [ <primitive> ]
 
@@ -487,3 +324,228 @@ Object subclass: nil
 
   """Return an array of all classes in the system."""
   classMethod: allClasses ^<Array> [ <primitive> ]
+
+  # --- Kinds ---
+
+  method: isString ^<Boolean> [ ^false ]
+  method: isSymbol ^<Boolean> [ ^false ]
+  method: isCharacter ^<Boolean> [ ^false ]
+  method: isNumber ^<Boolean> [ ^false ]
+  method: isInteger ^<Boolean> [ ^false ]
+  method: isFloat ^<Boolean> [ ^false ]
+  method: isFraction ^<Boolean> [ ^false ]
+  method: isCollection ^<Boolean> [ ^false ]
+  method: isArray ^<Boolean> [ ^false ]
+  method: isBlock ^<Boolean> [ ^false ]
+  method: isEmptyOrNil ^<Boolean> [ ^false ]
+
+  """
+  Answer whether aClass is the receiver's own class, not one it inherits from.
+
+  ```test
+  3 isMemberOf: SmallInteger >>> true
+  3 isMemberOf: Number >>> false
+  ```
+  """
+  method: isMemberOf: aClass <Class> ^<Boolean> [ ^self class == aClass ]
+
+  # --- Copying ---
+
+  """
+  Answer a copy. Changing it does not change the receiver, but both share the
+  objects they refer to. A class can override postCopy to copy more.
+
+  ```test
+  | a b | a := #(1 2) copy. b := a copy. b at: 1 put: 9. a >>> #(1 2)
+  ```
+  """
+  method: copy ^<Self> [ ^self shallowCopy postCopy ]
+
+  """Finish a new copy: called on it by copy."""
+  method: postCopy ^<Self> [ ^self ]
+
+  """
+  Answer a new object with the same instance variables and elements.
+
+  ```test
+  #(1 2) shallowCopy >>> #(1 2)
+  ```
+  """
+  method: shallowCopy ^<Self> [ <primitive> ]
+
+  """
+  Answer a copy that shares nothing with the receiver: whatever it refers to
+  is copied as well, however deep.
+
+  ```test
+  | a b | a := {#(1) copy}. b := a deepCopy. (b at: 1) at: 1 put: 9. a >>> {#(1)}
+  ```
+  """
+  method: deepCopy ^<Self> [ <primitive> ]
+
+  # --- Printing ---
+
+  """
+  Answer a description for programmers, made by printOn:. To change how the
+  instances of a class print, override printOn:.
+
+  ```test
+  Object new printString >>> 'an Object'
+  'it''s' printString >>> '''it''''s'''
+  ```
+  """
+  method: printString ^<String> [
+      | stream |
+      stream := WriteStream on: ''.
+      self printOn: stream.
+      ^stream contents
+  ]
+
+  """
+  Append a description for programmers: by default the class name.
+
+  ```test
+  String streamContents: [:s | Object new printOn: s] >>> 'an Object'
+  ```
+  """
+  method: printOn: aStream [
+      | name |
+      name := self class name asString.
+      aStream nextPutAll: (name first isVowel ifTrue: ['an '] ifFalse: ['a ']); nextPutAll: name
+  ]
+
+  """
+  Answer a description for users: the same as printString, except for Strings,
+  Symbols and Characters, which leave out the quotes.
+
+  ```test
+  #($a 'b') displayString >>> '#($a ''b'')'
+  'b' displayString >>> 'b'
+  ```
+  """
+  method: displayString ^<String> [ ^self printString ]
+
+  """
+  Append the displayString.
+
+  ```test
+  String streamContents: [:s | $a displayOn: s] >>> 'a'
+  ```
+  """
+  method: displayOn: aStream [ aStream nextPutAll: self displayString ]
+
+  """
+  Answer the displayString.
+
+  ```test
+  42 asString >>> '42'
+  ```
+  """
+  method: asString ^<String> [ ^self displayString ]
+
+  """Write the displayString to standard output."""
+  method: print ^<Self> [ self displayString print ]
+
+  """Write the displayString and a line break to standard output."""
+  method: println ^<Self> [ self displayString println ]
+
+  # Classes print as their names.
+  classMethod: printOn: aStream [ aStream nextPutAll: self printString ]
+
+  # --- Associating ---
+
+  """
+  Answer the Association of the receiver, as key, with value.
+
+  ```test
+  (#a -> 1) key >>> #a
+  ```
+  """
+  method: -> value ^<Association> [ ^Association key: self value: value ]
+
+  # --- Errors ---
+
+  """Signal that a subclass should have overridden the method that sent this."""
+  method: subclassResponsibility [
+      ^SubclassResponsibility new
+          signal: self class name asString, ' must implement a method that its superclass leaves to it'
+  ]
+
+  """
+  Signal that the receiver cannot do what its superclass can.
+
+  ```test
+  [#(3 1) asSortedCollection addFirst: 5] on: Error do: [:e | #no] >>> #no
+  ```
+  """
+  method: shouldNotImplement [
+      ^self error: self class name asString, ' does not support this message'
+  ]
+
+  # --- Reflection ---
+
+  """
+  Answer the value of the instance variable at the given position, counting
+  from 1.
+
+  ```test
+  (#a -> 1) instVarAt: 2 >>> 1
+  ```
+  """
+  method: instVarAt: index <Integer> [ <primitive> ]
+
+  """
+  Store into the instance variable at the given position.
+
+  ```test
+  (#a -> 1) instVarAt: 2 put: 5; yourself >>> #a -> 5
+  ```
+  """
+  method: instVarAt: index <Integer> put: value [ <primitive> ]
+
+  # --- Class reflection ---
+
+  """
+  Answer whether the receiver is a subclass of another class.
+
+  ```test
+  SmallInteger inheritsFrom: Number >>> true
+  ```
+  """
+  classMethod: inheritsFrom: aClass <Class> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether instances understand a message.
+
+  ```test
+  SmallInteger canUnderstand: #factorial >>> true
+  ```
+  """
+  classMethod: canUnderstand: aSelector <Symbol> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer the selectors of the methods that the class itself defines.
+
+  ```test
+  Association selectors includes: #key >>> true
+  ```
+  """
+  classMethod: selectors ^<Array> [ ^self allMethodNames ]
+
+  """
+  Answer whether the class itself defines a method.
+
+  ```test
+  SmallInteger includesSelector: #printString >>> false
+  ```
+  """
+  classMethod: includesSelector: aSelector <Symbol> ^<Boolean> [ ^self selectors includes: aSelector ]
+
+  """
+  Answer the names of the instance variables that the class itself defines.
+
+  ```test
+  Association instanceVariableNames >>> #(key value)
+  ```
+  """
+  classMethod: instanceVariableNames ^<Array> [ ^self instVarNames ]

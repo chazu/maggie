@@ -14,6 +14,8 @@ import (
 // BigInts are promoted from SmallInts when arithmetic overflows the 48-bit range,
 // and are demoted back to SmallInts when the result fits.
 type BigIntObject struct {
+	heapHeader
+
 	Value *big.Int
 }
 
@@ -90,4 +92,3 @@ func (vm *VM) integerFromFloat(selector string, f float64) Value {
 func BigIntFromSmallInt(v Value) *big.Int {
 	return big.NewInt(v.SmallInt())
 }
-

@@ -100,9 +100,9 @@ func TestDoctestParseDoctestAssertions(t *testing.T) {
 		},
 		{
 			name:    "mixed setup and assertions",
-			content: "list := ArrayList new\nlist add: 1\nlist add: 2\nlist size >>> 2\nlist first >>> 1",
+			content: "list := OrderedCollection new\nlist add: 1\nlist add: 2\nlist size >>> 2\nlist first >>> 1",
 			expected: []doctestAssertion{
-				{Line: "list := ArrayList new", Expr: "list := ArrayList new", Expected: ""},
+				{Line: "list := OrderedCollection new", Expr: "list := OrderedCollection new", Expected: ""},
 				{Line: "list add: 1", Expr: "list add: 1", Expected: ""},
 				{Line: "list add: 2", Expr: "list add: 2", Expected: ""},
 				{Line: "list size >>> 2", Expr: "list size", Expected: "2"},

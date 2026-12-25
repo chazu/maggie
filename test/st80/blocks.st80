@@ -1,0 +1,74 @@
+[3] value ==> 3
+[] value ==> nil
+[:x | x + 1] value: 2 ==> 3
+[:a :b | a - b] value: 5 value: 3 ==> 2
+[:a :b :c :d | a + b + c + d] value: 1 value: 2 value: 3 value: 4 ==> 10
+[:a :b | a - b] valueWithArguments: #(9 1) ==> 8
+[:a :b | a] numArgs ==> 2
+[:x | x] ==> a Block
+[:x | ] value: 3 ==> nil
+"Arity is checked"
+[:a :b | a] value: 1 ==> !WrongArgumentCount
+[:p | p] value ==> !WrongArgumentCount
+[3] value: 1 ==> !WrongArgumentCount
+[:a :b | a] valueWithArguments: #(1) ==> !WrongArgumentCount
+#(1 2) do: [3] ==> !WrongArgumentCount
+#(1 2) collect: [:a :b | a] ==> !WrongArgumentCount
+[[:a | a] value] on: Error do: [:e | e messageText] ==> 'this block expects 1 argument, but was called with 0'
+"cull: drops what a block does not want"
+[3] cull: 1 ==> 3
+[:a | a] cull: 1 ==> 1
+"Closures"
+| c | c := Escape new counter. c value. c value. c value ==> 3
+| a b | a := Escape new counter. b := Escape new counter. a value. a value. b value ==> 1
+| blocks | blocks := (1 to: 3) collect: [:i | [i * 10]]. blocks collect: [:b | b value] ==> #(10 20 30)
+| fs | fs := OrderedCollection new. 1 to: 3 do: [:i | fs add: [i]]. (fs collect: [:f | f value]) asArray ==> #(1 2 3)
+| fs | fs := OrderedCollection new. 1 to: 3 do: [:i | | t | t := i * 2. fs add: [t]]. (fs collect: [:f | f value]) asArray ==> #(2 4 6)
+| x | x := 1. [x := x + 1] value. x ==> 2
+| fib | fib := nil. fib := [:n | n < 2 ifTrue: [n] ifFalse: [(fib value: n - 1) + (fib value: n - 2)]]. fib value: 15 ==> 610
+"Loops"
+| i | i := 0. [i < 5] whileTrue: [i := i + 1]. i ==> 5
+| i | i := 0. [i >= 5] whileFalse: [i := i + 1]. i ==> 5
+| i | i := 0. [i := i + 1. i < 5] whileTrue. i ==> 5
+| i b | i := 0. b := [i < 3]. b whileTrue: [i := i + 1]. i ==> 3
+[3] whileTrue: [] ==> !Error
+"Non-local return"
+Escape new firstOver: 2 in: #(1 2 3 4) ==> 3
+Escape new firstOver: 9 in: #(1 2 3 4) ==> #none
+Escape new firstOver: 2 in: #(1 2 3 4) asOrderedCollection ==> 3
+Escape new firstOver: 2 in: (1 to: 10) ==> 3
+Escape new nested ==> #inner
+Escape new detectIn: #(1 2 3 4) ==> #found
+Escape new detectIn: (OrderedCollection withAll: #(1 2 3 4)) ==> #found
+Escape new sortEscape ==> #escaped
+| log | log := OrderedCollection new. {Escape new ensureLog: log. log} ==> #(#returned an OrderedCollection(#ensured))
+"Returning from a method that is gone is an error, not a jump somewhere else"
+Escape new callReturner ==> !BlockCannotReturn
+Escape new returner value: 3 ==> !BlockCannotReturn
+"Symbols are not blocks, but valuables"
+[:x | x] isBlock ==> true
+
+# A counted loop compiles inline, but behaves as if its block were activated anew each time
+| fs | fs := OrderedCollection new. 1 to: 3 do: [:i | i := i * 10. fs add: [i := i + 1. i]]. (fs collect: [:f | f value. f value]) asArray ==> #(12 22 32)
+| fs | fs := OrderedCollection new. 1 to: 2 do: [:i | | n | n := 0. fs add: [n := n + i]]. fs first value. (fs collect: [:f | f value]) asArray ==> #(2 2)
+| out | out := OrderedCollection new. 1 to: 3 do: [:i | | t | out add: t. t := i]. out asArray ==> #(nil nil nil)
+| i | i := 7. 1 to: 3 do: [:i | i]. i ==> 7
+| s | s := 0. 1 to: 3 do: [:i | i := i + 5. s := s + i]. s ==> 21
+| s n | s := 0. n := 3. 1 to: n do: [:i | n := 10. s := s + i]. s ==> 6
+| s | s := 0. 1 to: 3 do: [:i | 1 to: i do: [:j | s := s + (i * j)]]. s ==> 25
+| s | s := 0. 1 to: 2 do: [:i | 5 to: 6 do: [:i | s := s + i]. s := s + i]. s ==> 25
+| s | s := 0. 3 to: 1 by: -1 do: [:i | s := s * 10 + i]. s ==> 321
+(1 to: 3 do: [:i | i]) ==> 1
+(1 to: 0 do: [:i | i]) ==> 1
+([:n | 1 to: n do: [:i | i = 3 ifTrue: ['found']]. #done] value: 5) ==> #done
+1 to: nil do: [:i | i] ==> !Error
+| s | s := 0. 1 to: 3 do: [:i | s := s + (#(1 2) inject: i into: [:a :b | a + b])]. s ==> 15
+| s | s := 0. #(1 2) do: [:x | 1 to: 2 do: [:y | s := s + ([x * y] value)]]. s ==> 9
+"Loops do not use up the stack"
+| i | i := 0. [i := i + 1. i = 20000 ifTrue: [^i]] repeat ==> 20000
+| i c b | i := 0. c := [i < 20000]. b := [i := i + 1]. c whileTrue: b. i ==> 20000
+| i c b | i := 0. c := [i >= 20000]. b := [i := i + 1]. c whileFalse: b. i ==> 20000
+| i c | i := 0. c := [i := i + 1. i < 20000]. c whileTrue. i ==> 20000
+| i c | i := 0. c := [i := i + 1. i >= 20000]. c whileFalse. i ==> 20000
+| i b | i := 0. b := [:k | i := i + 1]. 1 to: 20000 do: b. i ==> 20000
+| i b | i := 0. b := [i := i + 1]. 20000 timesRepeat: b. i ==> 20000

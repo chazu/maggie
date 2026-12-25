@@ -1,7 +1,5 @@
 package vm
 
-import "github.com/fxamacker/cbor/v2"
-
 // Exported API for contrib plugins. These wrap unexported VM methods and fields
 // so that vm/contrib/* packages can register classes, primitives, and symbol
 // dispatch entries without being in the vm package.
@@ -37,12 +35,6 @@ func (vm *VM) GetCancellationContext(v Value) *CancellationContextObject {
 // optionally with a parent. Exported for contrib plugins.
 func CreateCancellationContextWithCancel(parent *CancellationContextObject) *CancellationContextObject {
 	return createCancellationContextWithCancel(parent)
-}
-
-// CborSerialEncMode returns the CBOR encoder mode used for serialization.
-// Exported for contrib plugins that need to produce CBOR-compatible output.
-func CborSerialEncMode() cbor.EncMode {
-	return cborSerialEncMode
 }
 
 // IsResultValue reports whether a Value is a Result (Success or Failure).

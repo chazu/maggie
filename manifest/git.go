@@ -78,17 +78,6 @@ func gitCurrentCommit(dir string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// gitIsClean returns true if the working directory has no uncommitted changes.
-func gitIsClean(dir string) (bool, error) {
-	cmd := exec.Command("git", "status", "--porcelain")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		return false, fmt.Errorf("git status in %s: %w", dir, err)
-	}
-	return len(strings.TrimSpace(string(out))) == 0, nil
-}
-
 // gitRemoteURL returns the fetch URL of the clone's origin remote.
 func gitRemoteURL(dir string) (string, error) {
 	cmd := exec.Command("git", "remote", "get-url", "origin")

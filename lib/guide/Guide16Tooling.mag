@@ -207,10 +207,9 @@ Guide16Tooling subclass: Object
   itself. It contains all the core library classes. When you run `mag`
   without `--image`, this embedded image is loaded automatically.
 
-  Image files use a versioned binary format. The current format (v4)
-  includes content hashes for each method, enabling the distribution
-  protocol to verify code integrity. Images are forward-compatible:
-  a v4 reader can load v3 images (methods will have zero hashes).
+  Image files have a format version. An image works with the version of
+  `mag` that made it: keep the source, and save the image again after an
+  upgrade.
 
   Typical workflow:
 
@@ -358,55 +357,6 @@ Guide16Tooling subclass: Object
   ]
 
   """
-  ## Yutani IDE
-
-  Yutani is Maggie's graphical IDE, built as a TUI (terminal user
-  interface) application. It connects to a Yutani server process and
-  provides a desktop-like environment inside your terminal.
-
-  ```example
-  # Start the Yutani IDE launcher (connects to localhost:7755)
-  mag --yutani
-
-  # Connect to a specific server address
-  mag --yutani --yutani-addr host:port
-
-  # Start a specific IDE tool directly
-  mag --yutani --ide-tool inspector
-  mag --yutani --ide-tool repl
-  ```
-
-  Before starting the IDE, make sure the Yutani server is running:
-
-  ```example
-  # Start the Yutani server (in a separate terminal)
-  yutani server
-  ```
-
-  The available IDE tools are:
-
-  - **launcher** (default) -- the MaggieDesktop, a desktop-like
-    environment with a taskbar and window management
-  - **inspector** -- an object inspector for exploring live objects,
-    their instance variables, and class hierarchies
-  - **repl** -- a graphical REPL with syntax highlighting and
-    output history
-
-  The Yutani IDE is written entirely in Maggie (the source is in
-  `lib/yutani/`). It uses Yutani's widget toolkit for layout and
-  event handling, communicating with the Yutani server over a
-  network session. This means you can connect to a remote Yutani
-  server and develop on a remote machine from your local terminal.
-
-  The `--ide-tool` flag selects which tool to launch. Some tools
-  (ClassBrowser, CodeEditor) are currently shelved and will return
-  an error with a message pointing to their shelved location.
-  """
-  method: s07_yutaniIDE [
-      ^nil
-  ]
-
-  """
   ## Debugging Tools
 
   Maggie provides several debugging facilities at different levels.
@@ -445,45 +395,10 @@ Guide16Tooling subclass: Object
   is catchable via `on:do:`, so runaway recursion does not crash
   the process. See the Blocks chapter for details on exception handling.
 
-  ### Yutani Debug Service
-
-  When debugging Yutani TUI applications, the Yutani server exposes
-  a debug service that can dump screen state, inspect widget properties,
-  and show event flow. This is especially useful when debugging layout
-  or event handling issues in graphical applications.
-
-  ```example
-  # See what is on screen (ASCII dump with widget markers)
-  yutani debug screen -s <session-id> --bounds --legend
-
-  # Inspect a specific widget
-  yutani debug widget -s <session-id> -w <widget-id>
-
-  # List all widgets with positions
-  yutani debug bounds -s <session-id>
-
-  # JSON output for programmatic analysis
-  yutani debug screen -s <session-id> --format json
-  ```
-
-  The session ID is printed when a Yutani application starts. Look
-  for a line like:
-
-  ```example
-  YutaniSession: session created with ID: f1e6eb39-...
-  ```
-
   ### Process-Level Isolation
 
-  For sandboxing untrusted code, Maggie supports process-level
-  restriction. A forked process can be denied access to specific
-  globals (classes or modules), which simply resolve to `nil` in that
-  process. This is useful for safely evaluating user-provided code.
-
-  Restricted processes also get a copy-on-write overlay for globals,
-  so any assignments they make do not affect the parent process.
-  See the Concurrency chapter for full details on `forkRestricted:`
-  and `Process forkWithout:do:`.
+  `forkSandboxed` evaluates a block in a process that sees only the core of the
+  language, for code that you do not trust. See the Concurrency chapter.
 
   ### Compiler Evaluate for Ad-Hoc Inspection
 
@@ -636,7 +551,6 @@ Guide16Tooling subclass: Object
   9. **Run your app** with `mag run` or `mag run -t <target>`
   10. **Save images** with `--save-image` for fast deployment
   11. **Build binaries** with `mag build`, `mag build -t <target>`, or `mag build --all`
-  12. **Inspect graphically** with `mag --yutani` when needed
 
   All of these tools work together. Docstrings drive both the
   documentation site and the test suite. The REPL shares its

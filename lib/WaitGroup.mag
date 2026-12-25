@@ -45,9 +45,7 @@ WaitGroup subclass: Object
   WaitGroup new count  "=> 0"
   ```
   """
-  classMethod: new ^<WaitGroup> [
-      ^self primNew
-  ]
+  classMethod: new ^<WaitGroup> [ <primitive> ]
 
   """
   Add `count` to the WaitGroup counter. Must be called before
@@ -60,9 +58,7 @@ WaitGroup subclass: Object
   wg count  "=> 5"
   ```
   """
-  method: add: count <Integer> [
-      ^self primAdd: count
-  ]
+  method: add: count <Integer> [ <primitive> ]
 
   """
   Convenience method to add 1 to the counter.
@@ -90,9 +86,7 @@ WaitGroup subclass: Object
   wg count  "=> 1"
   ```
   """
-  method: done [
-      ^self primDone
-  ]
+  method: done [ <primitive> ]
 
   """
   Block the caller until the counter reaches zero. If the counter
@@ -108,9 +102,7 @@ WaitGroup subclass: Object
   wg wait
   ```
   """
-  method: wait ! <Process> [
-      ^self primWait
-  ]
+  method: wait ! <Process> [ <primitive> ]
 
   """
   Return the current value of the counter.
@@ -119,9 +111,7 @@ WaitGroup subclass: Object
   WaitGroup new count  "=> 0"
   ```
   """
-  method: count ^<Integer> [
-      ^self primCount
-  ]
+  method: count ^<Integer> [ <primitive> ]
 
   """
   Fork `aBlock` in a new process with automatic counter management.
@@ -136,9 +126,7 @@ WaitGroup subclass: Object
   wg count  "=> 0"
   ```
   """
-  method: wrap: aBlock ^<Process> ! <Process> [
-      ^self primWrap: aBlock
-  ]
+  method: wrap: aBlock ^<Process> ! <Process> [ <primitive> ]
 
   """
   Fork every block in `blocks` using `wrap:`, then wait for all
@@ -189,6 +177,4 @@ WaitGroup subclass: Object
   WaitGroup new printString  "=> 'a WaitGroup (count: 0)'"
   ```
   """
-  method: printString ^<String> [
-      ^'a WaitGroup (count: ', self count printString, ')'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a WaitGroup (count: '; print: self count; nextPut: $) ]

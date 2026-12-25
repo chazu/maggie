@@ -343,8 +343,12 @@ func (inf *Inferrer) inferSend(recvType MaggieType, selector string, pos compile
 					}
 					return retType
 				}
-				inf.addDiagnostic(pos,
-					fmt.Sprintf("%s does not understand #%s", className, selector))
+				// An Object could be anything, and a Class any class, so
+				// neither says what the receiver does not understand.
+				if className != "Object" && className != "Class" {
+					inf.addDiagnostic(pos,
+						fmt.Sprintf("%s does not understand #%s", className, selector))
+				}
 			}
 			// Class exists but method has no return type info -> Dynamic
 			return &DynamicType{}
@@ -426,10 +430,6 @@ func (inf *Inferrer) isSubclassName(from, to string) bool {
 	for cur := from; cur != "" && !seen[cur]; {
 		seen[cur] = true
 		if inf.sameClassName(cur, to) {
-			return true
-		}
-		// Integer is an alias for the concrete integer classes.
-		if to == "Integer" && (cur == "SmallInteger" || cur == "BigInteger") {
 			return true
 		}
 		if super, ok := inf.Superclasses[cur]; ok {

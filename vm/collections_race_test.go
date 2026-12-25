@@ -6,7 +6,7 @@ import (
 )
 
 // These tests exist to fail under `go test -race` if DictionaryObject or
-// ArrayListObject ever lose their internal locking. Shared collections in
+// ListObject ever lose their internal locking. Shared collections in
 // globals are reachable from concurrent server requests (RunIsolated) and
 // forked processes; a bare concurrent map write is an uncatchable Go
 // runtime fatal (review finding VM-1).
@@ -26,10 +26,10 @@ func TestDictionaryObject_ConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < ops; i++ {
 				key := FromSmallInt(int64(g*ops + i))
-				dict.Set(vm.registry, key, FromSmallInt(int64(i)))
-				dict.Get(vm.registry, key)
+				dict.SetKey(vm, key, FromSmallInt(int64(i)))
+				dict.GetKey(vm, key)
 				if i%3 == 0 {
-					dict.Delete(vm.registry, key)
+					dict.DeleteKey(vm, key)
 				}
 				if i%7 == 0 {
 					for range dict.Entries() {
@@ -42,8 +42,8 @@ func TestDictionaryObject_ConcurrentAccess(t *testing.T) {
 	wg.Wait()
 }
 
-func TestArrayListObject_ConcurrentAccess(t *testing.T) {
-	al := createArrayList(0)
+func TestListObject_ConcurrentAccess(t *testing.T) {
+	al := &ListObject{}
 
 	const goroutines = 8
 	const ops = 500
@@ -54,11 +54,11 @@ func TestArrayListObject_ConcurrentAccess(t *testing.T) {
 		go func(g int) {
 			defer wg.Done()
 			for i := 0; i < ops; i++ {
-				al.Add(FromSmallInt(int64(i)))
+				al.Append(FromSmallInt(int64(i)))
 				al.At(i % 16)
 				al.AtPut(i%16, FromSmallInt(int64(g)))
 				if i%5 == 0 {
-					al.RemoveLast()
+					al.Remove(0)
 				}
 				if i%9 == 0 {
 					for range al.Snapshot() {

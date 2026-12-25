@@ -19,8 +19,6 @@ package vm
 const (
 	// marker 2 (processMarker) is retired: Process is a pointer-carrying
 	// kindProcess heap Value since the pointer-value migration. Do not reuse.
-	grpcClientMarker   uint32 = 7 << 24
-	grpcStreamMarker   uint32 = 9 << 24
 	characterMarker    uint32 = 37 << 24
 	httpServerMarker   uint32 = 38 << 24
 	httpRequestMarker  uint32 = 39 << 24
@@ -37,29 +35,16 @@ const (
 	jsonReaderMarker uint32 = 48 << 24
 	jsonWriterMarker uint32 = 49 << 24
 
-	// gRPC primitives (exported for vm/contrib/grpc)
-	GrpcClientMarker = grpcClientMarker
-	GrpcStreamMarker = grpcStreamMarker
-
-	// CUE evaluation primitives (exported for vm/contrib/cue)
-	CueContextMarker uint32 = 50 << 24
-	CueValueMarker   uint32 = 51 << 24
+	// 7, 9, 50, 51, 53 and 54 belonged to removed plugins. Do not reuse.
 
 	// HTTP client
 	httpClientMarker uint32 = 52 << 24
-
-	// TupleSpace (exported for vm/contrib/cue)
-	TupleSpaceMarker uint32 = 53 << 24
-
-	// ConstraintStore (exported for vm/contrib/cue)
-	ConstraintStoreMarker uint32 = 54 << 24
 
 	// SSE (Server-Sent Events) connection
 	sseConnectionMarker uint32 = 57 << 24
 
 	// Cli (cobra-backed CLI command wrapper)
 	cliCommandMarker uint32 = 58 << 24
-
 )
 
 // markerMask extracts the marker byte from a symbol ID.

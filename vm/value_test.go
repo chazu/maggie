@@ -2,6 +2,8 @@ package vm
 
 import (
 	"math"
+	"reflect"
+	"slices"
 	"testing"
 	"unsafe"
 )
@@ -183,6 +185,7 @@ func TestSmallIntTypeChecks(t *testing.T) {
 func TestObjectPointerRoundTrip(t *testing.T) {
 	// Create some test objects on the heap
 	type testObj struct {
+		heapHeader
 		x int
 		y string
 	}
@@ -216,7 +219,10 @@ func TestObjectPointerRoundTrip(t *testing.T) {
 }
 
 func TestObjectTypeChecks(t *testing.T) {
-	obj := &struct{ x int }{x: 1}
+	obj := &struct {
+		heapHeader
+		x int
+	}{x: 1}
 	v := FromObjectPtr(unsafe.Pointer(obj))
 
 	if v.IsFloat() {
@@ -672,5 +678,47 @@ func BenchmarkBlockRoundtrip(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		v := makeBlockValue(bv)
 		_ = v.blockPtr()
+	}
+}
+
+// Every type that a heap Value points to starts with its kind: see loadShared.
+func TestHeapHeaderComesFirst(t *testing.T) {
+	for _, x := range []any{
+		Object{}, Class{}, Cell{}, BlockValue{}, ContextValue{}, StringObject{}, DictionaryObject{},
+		ListObject{}, BigIntObject{}, ExceptionObject{}, ResultObject{}, GoObjectWrapper{}, WeakReference{},
+		ChannelObject{}, ProcessObject{}, MutexObject{}, WaitGroupObject{}, SemaphoreObject{},
+		CancellationContextObject{}, FutureObject{}, Node{}, remoteRef{}, extensionObject{},
+	} {
+		typ := reflect.TypeOf(x)
+		if f := typ.Field(0); f.Type != reflect.TypeOf(heapHeader{}) || f.Offset != 0 {
+			t.Errorf("%v does not start with a heapHeader", typ)
+		}
+	}
+}
+
+// Processes that race on a variable get one of the values written, never a
+// value with the kind of one and the pointer of another.
+func TestLoadShared(t *testing.T) {
+	vm := NewVM()
+	values := []Value{FromSmallInt(17), Nil, FromFloat64(1.5), vm.registry.NewStringValue("str"), makeHeap(kindList, unsafe.Pointer(newList(nil)))}
+	obj := NewObject(vm.ObjectClass.VTable, 5)
+	for _, slot := range []int{0, 4} {
+		done := make(chan bool)
+		for _, v := range values {
+			go func() {
+				for range 200_000 {
+					obj.SetSlot(slot, v)
+				}
+				done <- true
+			}()
+		}
+		for range 1_000_000 {
+			if got := obj.GetSlot(slot); !slices.Contains(values, got) {
+				t.Fatalf("got %x %p", got.hi, got.ptr)
+			}
+		}
+		for range values {
+			<-done
+		}
 	}
 }

@@ -37,10 +37,9 @@ type compilationFrame struct {
 	temps              map[string]int
 	args               map[string]int
 	numArgs            int
-	numTemps           int
+	numTemps           int // slots in use
+	maxTemps           int // most slots that inlined loops had in use, if more
 	inBlock            bool
-	outerTemps         map[string]int
-	outerArgs          map[string]int
 	enclosingBlockVars map[string]int
 	capturedVars       map[string]int
 	blockNestingDepth  int
@@ -254,7 +253,7 @@ func (c *Compiler) CompileMethod(method *MethodDef) *vm.CompiledMethod {
 
 	// Build the method
 	b := vm.NewCompiledMethodBuilder(method.Selector, c.frame.numArgs)
-	b.SetNumTemps(c.frame.numTemps)
+	b.SetNumTemps(max(c.frame.numTemps, c.frame.maxTemps))
 
 	// Copy bytecode
 	for _, code := range c.frame.builder.Bytes() {
@@ -278,8 +277,20 @@ func (c *Compiler) CompileMethod(method *MethodDef) *vm.CompiledMethod {
 
 	// Peephole optimize bytecode (constant folding, push-pop elimination, dead code)
 	result.Bytecode, result.SourceMap = Peephole(result.Bytecode, result.SourceMap)
+	c.verifyStack(result.Bytecode, method.Selector)
 
 	return result
+}
+
+// verifyStack reports a compiler bug as a compile error instead of emitting
+// code that leaks or underflows the operand stack.
+func (c *Compiler) verifyStack(bytecode []byte, where string) {
+	if len(c.errors) > 0 {
+		return // already failing; the bytecode may be incomplete
+	}
+	if err := vm.VerifyStack(bytecode); err != nil {
+		c.errorf("internal compiler error in %s: %v", where, err)
+	}
 }
 
 // CompileExpression compiles an expression for REPL/eval. It delegates to
@@ -503,24 +514,30 @@ func (c *Compiler) compileChar(value rune) {
 }
 
 func (c *Compiler) compileArrayLiteral(arr *ArrayLiteral) {
-	if len(arr.Elements) > 0xFF {
-		c.errorAt(arr, "array literal too large: %d elements exceeds maximum of 255", len(arr.Elements))
+	c.compileArray(arr.Elements)
+	if arr.Bytes {
+		c.emitSend("asByteArray", 0)
 	}
-	// Push elements and create array
-	for _, elem := range arr.Elements {
-		c.compileExpr(elem)
-	}
-	c.frame.builder.EmitByte(vm.OpCreateArray, byte(len(arr.Elements)))
 }
 
 func (c *Compiler) compileDynamicArray(arr *DynamicArray) {
-	if len(arr.Elements) > 0xFF {
-		c.errorAt(arr, "dynamic array too large: %d elements exceeds maximum of 255", len(arr.Elements))
+	c.compileArray(arr.Elements)
+}
+
+// compileArray leaves an Array of the values of elements on the stack. One
+// instruction makes at most 255 elements, so a longer array is concatenated.
+func (c *Compiler) compileArray(elements []Expr) {
+	const max = 0xFF
+	for n := 0; n == 0 || n < len(elements); n += max {
+		part := elements[n:min(n+max, len(elements))]
+		for _, elem := range part {
+			c.compileExpr(elem)
+		}
+		c.frame.builder.EmitByte(vm.OpCreateArray, byte(len(part)))
+		if n > 0 {
+			c.emitSend(",", 1)
+		}
 	}
-	for _, elem := range arr.Elements {
-		c.compileExpr(elem)
-	}
-	c.frame.builder.EmitByte(vm.OpCreateArray, byte(len(arr.Elements)))
 }
 
 func (c *Compiler) compileDictionaryLiteral(dict *DictionaryLiteral) {
@@ -594,20 +611,6 @@ func (c *Compiler) compileVariable(name string) {
 			return
 		}
 	}
-	// In a block: check outer METHOD scope temps/args (use home frame access)
-	// HomeBP is propagated to all nested blocks, so they can also access method temps
-	if c.frame.inBlock {
-		if idx, ok := c.frame.outerTemps[name]; ok {
-			c.checkSlotIndex(idx, "outer temp", name)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
-			return
-		}
-		if idx, ok := c.frame.outerArgs[name]; ok {
-			c.checkSlotIndex(idx, "outer arg", name)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
-			return
-		}
-	}
 	// Instance variables come after every lexical scope, so a temp or arg
 	// shadows an ivar of the same name inside blocks just as at method level.
 	if idx, ok := c.instVars[name]; ok {
@@ -641,9 +644,8 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 				// First assignment: create the cell
 				c.compileExpr(assign.Value)
 				c.frame.builder.Emit(vm.OpMakeCell)
-				c.frame.builder.EmitByte(vm.OpStoreTemp, byte(localIdx))
-				c.frame.builder.EmitByte(vm.OpPushTemp, byte(localIdx))
-				c.frame.builder.Emit(vm.OpCellGet) // Leave the VALUE on stack
+				c.frame.builder.EmitByte(vm.OpStoreTemp, byte(localIdx)) // Leaves the cell on stack
+				c.frame.builder.Emit(vm.OpCellGet)                       // Replace it with the value
 				c.frame.cellInitialized[name] = true
 			} else {
 				// Subsequent assignment: store into existing cell
@@ -665,14 +667,16 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 		}
 	}
 
-	// Compile value (for non-cell variables)
+	// Compile value (for non-cell variables). The OpStore* opcodes peek: they
+	// leave the stored value on the stack, which is the expression's value.
+	// Never follow one with a push: the extra slot is not popped until the
+	// method returns, so a loop would leak one per iteration.
 	c.compileExpr(assign.Value)
 
 	// Check if it's a temp
 	if idx, ok := c.frame.temps[name]; ok {
 		c.checkSlotIndex(idx, "temp", name)
 		c.frame.builder.EmitByte(vm.OpStoreTemp, byte(idx))
-		c.frame.builder.EmitByte(vm.OpPushTemp, byte(idx)) // Leave value on stack
 		return
 	}
 
@@ -680,7 +684,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 	if idx, ok := c.frame.args[name]; ok {
 		c.checkSlotIndex(idx, "argument", name)
 		c.frame.builder.EmitByte(vm.OpStoreTemp, byte(idx))
-		c.frame.builder.EmitByte(vm.OpPushTemp, byte(idx))
 		return
 	}
 
@@ -689,20 +692,8 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 		if idx, ok := c.frame.capturedVars[name]; ok {
 			c.checkSlotIndex(idx, "captured variable", name)
 			c.frame.builder.EmitByte(vm.OpStoreCaptured, byte(idx))
-			c.frame.builder.EmitByte(vm.OpPushCaptured, byte(idx)) // Leave value on stack
 			return
 		}
-	}
-
-	// In a block: check outer scope temps (use home frame access)
-	if c.frame.inBlock {
-		if idx, ok := c.frame.outerTemps[name]; ok {
-			c.checkSlotIndex(idx, "outer temp", name)
-			c.frame.builder.EmitByte(vm.OpStoreHomeTemp, byte(idx))
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx)) // Leave value on stack
-			return
-		}
-		// Note: we don't allow assigning to outer args, treat as global
 	}
 
 	// Instance variables come after every lexical scope (same order as
@@ -710,7 +701,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 	if idx, ok := c.instVars[name]; ok {
 		c.checkSlotIndex(idx, "instance variable", name)
 		c.frame.builder.EmitByte(vm.OpStoreIvar, byte(idx))
-		c.frame.builder.EmitByte(vm.OpPushIvar, byte(idx)) // Leave value on stack
 		return
 	}
 
@@ -718,7 +708,6 @@ func (c *Compiler) compileAssignment(assign *Assignment) {
 	resolved := c.resolveGlobalName(name)
 	idx := c.addLiteral(c.symbols.SymbolValue(resolved))
 	c.frame.builder.EmitUint16(vm.OpStoreGlobal, uint16(idx))
-	c.frame.builder.EmitUint16(vm.OpPushGlobal, uint16(idx))
 }
 
 // ---------------------------------------------------------------------------
@@ -947,8 +936,6 @@ func (c *Compiler) compileBlock(block *Block) {
 		numArgs:            len(block.Parameters),
 		numTemps:           len(block.Parameters) + len(block.Temps),
 		inBlock:            true,
-		outerTemps:         make(map[string]int),
-		outerArgs:          make(map[string]int),
 		enclosingBlockVars: newEnclosingBlockVars,
 		capturedVars:       newCapturedVars,
 		blockNestingDepth:  newNestingDepth,
@@ -1003,14 +990,17 @@ func (c *Compiler) compileBlock(block *Block) {
 	}
 	c.frame.builder.Emit(vm.OpBlockReturn)
 
+	bytecode, sourceMap := Peephole(c.frame.builder.Bytes(), c.frame.sourceMap)
+	c.verifyStack(bytecode, "block")
+
 	// Create BlockMethod with its own literals
 	blockMethod := &vm.BlockMethod{
 		Arity:       c.frame.numArgs,
-		NumTemps:    c.frame.numTemps,
+		NumTemps:    max(c.frame.numTemps, c.frame.maxTemps),
 		NumCaptures: numCaptures,
-		Bytecode:    c.frame.builder.Bytes(),
+		Bytecode:    bytecode,
 		Literals:    c.frame.literals,
-		SourceMap:   c.frame.sourceMap,
+		SourceMap:   sourceMap,
 	}
 
 	// Pop back to outer frame
@@ -1036,12 +1026,6 @@ func (c *Compiler) compileBlock(block *Block) {
 			}
 			c.checkSlotIndex(idx, "block variable", varName)
 			c.frame.builder.EmitByte(vm.OpPushTemp, byte(idx))
-		} else if idx, ok := c.frame.outerTemps[varName]; ok {
-			c.checkSlotIndex(idx, "outer temp", varName)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
-		} else if idx, ok := c.frame.outerArgs[varName]; ok {
-			c.checkSlotIndex(idx, "outer arg", varName)
-			c.frame.builder.EmitByte(vm.OpPushHomeTemp, byte(idx))
 		}
 	}
 
@@ -1179,6 +1163,7 @@ func (c *Compiler) findCellVariables(method *MethodDef) map[string]bool {
 	// block skipped here is guaranteed to be inlined there.
 	var walkNode func(n Node, depth int)
 	var walkStmts func(stmts []Stmt, depth int)
+	var walkBlock func(blk *Block, depth int)
 
 	walkNode = func(n Node, depth int) {
 		Inspect(n, func(m Node) bool {
@@ -1208,18 +1193,16 @@ func (c *Compiler) findCellVariables(method *MethodDef) map[string]bool {
 				return false // value walked above
 			case *KeywordMessage:
 				if parts, ok := keywordInlineParts(e); ok {
-					isLoop := e.Selector == "whileTrue:" || e.Selector == "whileFalse:"
-					if isLoop {
-						loops = append(loops, activeLoop{e, depth})
-					}
 					for _, sub := range parts.exprs {
 						walkNode(sub, depth)
 					}
-					for _, blk := range parts.blocks {
-						// Inlinable blocks have no params/temps to register.
-						walkStmts(blk.Statements, depth)
+					if parts.loop {
+						loops = append(loops, activeLoop{e, depth})
 					}
-					if isLoop {
+					for _, blk := range parts.blocks {
+						walkBlock(blk, depth)
+					}
+					if parts.loop {
 						loops = loops[:len(loops)-1]
 					}
 					return false // handled recursion ourselves
@@ -1232,36 +1215,37 @@ func (c *Compiler) findCellVariables(method *MethodDef) map[string]bool {
 					return false
 				}
 			case *Block:
-				// Register this block's parameters and temps at depth+1,
-				// walk its body at that depth, then record which of them
-				// need cells and restore whatever those names meant outside.
-				// Entries are keyed by bare name, so without the restore a
-				// sibling block reusing a name (:x, :each, | t |) overwrote
-				// an earlier variable's record and lost its cell.
-				names := make([]string, 0, len(e.Parameters)+len(e.Temps))
-				names = append(append(names, e.Parameters...), e.Temps...)
-				saved := make(map[string]*varInfo, len(names))
-				for _, name := range names {
-					if _, done := saved[name]; !done {
-						saved[name] = varInfos[name]
-					}
-					varInfos[name] = &varInfo{blockDepth: depth + 1}
-				}
-				walkStmts(e.Statements, depth+1)
-				for name, prev := range saved {
-					if needsCell(varInfos[name]) {
-						cellVars[name] = true
-					}
-					if prev == nil {
-						delete(varInfos, name)
-					} else {
-						varInfos[name] = prev
-					}
-				}
+				walkBlock(e, depth+1)
 				return false // handled recursion ourselves
 			}
 			return true
 		})
+	}
+
+	// walkBlock registers a block's parameters and temps at depth, walks its
+	// body, then records which of them need cells and restores whatever those
+	// names meant outside. Entries are keyed by bare name, so without the
+	// restore a sibling block reusing a name (:x, :each, | t |) overwrote an
+	// earlier variable's record and lost its cell.
+	walkBlock = func(blk *Block, depth int) {
+		saved := make(map[string]*varInfo, len(blk.Parameters)+len(blk.Temps))
+		for _, name := range append(append([]string{}, blk.Parameters...), blk.Temps...) {
+			if _, done := saved[name]; !done {
+				saved[name] = varInfos[name]
+			}
+			varInfos[name] = &varInfo{blockDepth: depth}
+		}
+		walkStmts(blk.Statements, depth)
+		for name, prev := range saved {
+			if needsCell(varInfos[name]) {
+				cellVars[name] = true
+			}
+			if prev == nil {
+				delete(varInfos, name)
+			} else {
+				varInfos[name] = prev
+			}
+		}
 	}
 
 	walkStmts = func(stmts []Stmt, depth int) {
@@ -1319,10 +1303,6 @@ func Compile(source string, selectors *vm.SelectorTable, symbols *vm.SymbolTable
 		return nil, formatErrors("parse errors", parser.Errors())
 	}
 
-	// Run semantic analysis (warnings only, don't fail)
-	warnings := Analyze(method, nil)
-	_ = warnings // In the future, could log these or return them
-
 	compiler := NewCompiler(selectors, symbols, registry)
 	// Without the receiver class's instance variables, every ivar reference
 	// would resolve to a (nil) global — the live-coding/IDE compile path must
@@ -1352,25 +1332,22 @@ func init() {
 // splicing can corrupt string literals or block bodies (the old dot-scanner
 // turned `3 + 4. 'x.y'` into a method whose string literal was "x. ^y").
 //
-// Returns the compiled method, semantic warnings (advisory — e.g.
-// possibly-undefined variables), and any parse/compile error. The full
+// The full
 // method compilation path runs, including cell-variable analysis, so blocks
 // with mutable captures behave identically to method-compiled code.
-func CompileDoIt(source string, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry) (*vm.CompiledMethod, []string, error) {
+func CompileDoIt(source string, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry) (*vm.CompiledMethod, error) {
 	method, err := ParseDoIt(source)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-
-	warnings := Analyze(method, nil)
 
 	compiler := NewCompiler(selectors, symbols, registry)
 	compiled := compiler.CompileMethod(method)
 	if len(compiler.Errors()) > 0 {
-		return nil, warnings, formatErrors("compile errors", compiler.Errors())
+		return nil, formatErrors("compile errors", compiler.Errors())
 	}
 	compiled.Source = source
-	return compiled, warnings, nil
+	return compiled, nil
 }
 
 // ParseDoIt parses eval input — an optional | temps | declaration followed
@@ -1451,10 +1428,6 @@ func CompileMethodDef(method *MethodDef, selectors *vm.SelectorTable, symbols *v
 // CompileMethodDefWithIvars compiles a method with instance variable context.
 // The instVars slice contains the instance variable names in order.
 func CompileMethodDefWithIvars(method *MethodDef, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry, instVars []string) (*vm.CompiledMethod, error) {
-	// Run semantic analysis (warnings only, don't fail)
-	warnings := Analyze(method, instVars)
-	_ = warnings // In the future, could log these or return them
-
 	compiler := NewCompiler(selectors, symbols, registry)
 	if len(instVars) > 0 {
 		compiler.SetInstanceVars(instVars)
@@ -1470,9 +1443,6 @@ func CompileMethodDefWithIvars(method *MethodDef, selectors *vm.SelectorTable, s
 // When namespace/imports/classTable are provided, bare class names in global lookups
 // are resolved to FQN at compile time.
 func CompileMethodDefWithContext(method *MethodDef, selectors *vm.SelectorTable, symbols *vm.SymbolTable, registry *vm.ObjectRegistry, instVars []string, namespace string, imports []string, classTable *vm.ClassTable) (*vm.CompiledMethod, error) {
-	warnings := Analyze(method, instVars)
-	_ = warnings
-
 	comp := NewCompiler(selectors, symbols, registry)
 	if len(instVars) > 0 {
 		comp.SetInstanceVars(instVars)

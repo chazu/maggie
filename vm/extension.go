@@ -20,6 +20,8 @@ import "unsafe"
 // classForHeap's kindExtension case (see vm.go). Keeping one shared kind avoids
 // bloating the heapKind enum and classForHeap with ~20 near-identical cases.
 type extensionObject struct {
+	heapHeader
+
 	marker uint32
 	obj    any
 }
@@ -45,14 +47,6 @@ func (v Value) extensionObjectOf() *extensionObject {
 func isExtensionValue(v Value, marker uint32) bool {
 	e := v.extensionObjectOf()
 	return e != nil && e.marker == marker
-}
-
-// extensionMarker returns the marker of an extension Value, or 0 if v is not one.
-func extensionMarker(v Value) uint32 {
-	if e := v.extensionObjectOf(); e != nil {
-		return e.marker
-	}
-	return 0
 }
 
 // ---------------------------------------------------------------------------

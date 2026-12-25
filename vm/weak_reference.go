@@ -18,6 +18,8 @@ import (
 // is involved. Optional finalization is wired through runtime.AddCleanup on the
 // target object.
 type WeakReference struct {
+	heapHeader
+
 	ptr     weak.Pointer[Object] // Go-native weak pointer to the target
 	cleared atomic.Bool          // set by an explicit Clear() (makes Get return nil)
 

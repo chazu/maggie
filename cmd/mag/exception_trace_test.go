@@ -100,4 +100,3 @@ func TestExceptionStackTraceUnhandledIncludesTrace(t *testing.T) {
 		}
 	}
 }
-

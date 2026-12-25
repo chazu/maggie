@@ -171,25 +171,11 @@ Flag subclass: Object
   (s indexOfSubstring: 'required=') >>> 0
   ```
   """
-  method: printString ^<String> [
-      | base <String> |
-      base := 'Flag name=', name printString,
-              ' type=', type printString,
-              ' default=', default printString.
-      required ifTrue: [^base, ' required=true'].
-      ^base
-  ]
-
-  """
-  Emit the same debug representation as `printString` onto a
-  stream-style collector. The collector only needs to respond to
-  `nextPutAll:` — anything that behaves like an appending stream
-  works. `printOn:` is a trivial delegation to `printString`, so
-  the textual assertions on `printString` above cover its output
-  exhaustively.
-  """
   method: printOn: aStream [
-      aStream nextPutAll: self printString
+      aStream nextPutAll: 'Flag name='; print: name;
+          nextPutAll: ' type='; print: type;
+          nextPutAll: ' default='; print: default.
+      required ifTrue: [aStream nextPutAll: ' required=true']
   ]
 
   # --- Equality -----------------------------------------------------------

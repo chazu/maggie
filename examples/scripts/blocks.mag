@@ -1,0 +1,27 @@
+"Blocks: code as an object, and the only control structure there is."
+| adder addFive fibonacci count |
+adder := [:n | [:x | x + n]].
+addFive := adder value: 5.
+(addFive value: 10) println.
+fibonacci := nil.
+fibonacci := [:n |
+  n < 2 ifTrue: [n]
+    ifFalse: [(fibonacci value: n - 1) + (fibonacci value: n - 2)]
+].
+((1 to: 15) collect: [:n | fibonacci value: n]) asArray println.
+
+"ifTrue: and whileTrue: are messages that take blocks."
+count := 0.
+[count < 3] whileTrue: [
+  count := count + 1.
+  count println
+].
+
+"^ in a block leaves the method it was written in, here the whole script."
+#(3 1 4 1 5) do: [:each |
+  each > 3 ifTrue: [
+    ('found ' , each printString) println.
+    ^0
+  ]
+].
+'never reached' println

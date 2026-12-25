@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/big"
+	"slices"
 	"sync/atomic"
 	"unsafe"
 )
@@ -18,12 +19,13 @@ type CallFrame struct {
 	Receiver Value           // the object receiving the message
 	IP       int             // instruction pointer (offset into bytecode)
 	BP       int             // base pointer (start of this frame's temps on stack)
+	serial   uint64          // unique to this activation; 0 when the slot is free
 
 	// For block frames
 	Block      *BlockMethod    // nil for regular methods
 	Captures   []Value         // captured variables for blocks
-	HomeFrame  int             // frame pointer of enclosing method (for home temp access)
-	HomeBP     int             // base pointer of home frame (for OpPushHomeTemp/OpStoreHomeTemp)
+	HomeFrame  int             // index of the enclosing method's frame, -1 if detached
+	HomeSerial uint64          // serial that frame had; see frameAlive
 	HomeSelf   Value           // self from enclosing method (for ivar access in blocks)
 	HomeMethod *CompiledMethod // method containing nested blocks (for cross-interpreter block execution)
 }
@@ -65,8 +67,8 @@ func (f *CallFrame) Self() Value {
 const (
 	DefaultMaxStackDepth = 131072 // Maximum operand stack depth
 	DefaultMaxFrameDepth = 8192   // Maximum call frame depth
-	DefaultInitialStack  = 2048   // Initial stack allocation
-	DefaultInitialFrames = 512    // Initial frame allocation
+	DefaultInitialStack  = 128    // Initial stack allocation; every process has one
+	DefaultInitialFrames = 16     // Initial frame allocation
 )
 
 // Interpreter executes Maggie bytecode.
@@ -83,9 +85,8 @@ type Interpreter struct {
 
 	// Process-level restriction fields (Phase 4: process isolation)
 	localWrites map[string]Value // process-local global writes (nil until first write)
-	hidden      map[string]bool  // restricted global names (nil if unrestricted)
+	restriction *restriction     // limits the globals the process can name
 	forked      bool             // true for forked interpreters (writes go to localWrites)
-	processID   uint64           // ID of the ProcessObject this interpreter belongs to (0 = main)
 	// proc is the process this interpreter runs (nil for the main and
 	// request interpreters, which cannot be killed). killDelivered is set
 	// once the kill has been raised, so ensure: blocks run during the unwind.
@@ -106,6 +107,7 @@ type Interpreter struct {
 	sp     int         // stack pointer (points to next free slot)
 	frames []CallFrame // call stack (value-type pool, no heap alloc per frame)
 	fp     int         // frame pointer (current frame index)
+	serial uint64      // last frame serial handed out; see newSerial
 
 	// Configurable limits (0 means use defaults)
 	MaxStackDepth int // Maximum operand stack depth before overflow
@@ -120,8 +122,13 @@ type Interpreter struct {
 
 	// Exception handling
 	exceptionHandlers *ExceptionHandler // Stack of installed exception handlers
+	handlingOverflow  bool              // a StackOverflow handler is running
 
-	// Well-known selector IDs (cached for fast dispatch)
+	wellKnownSelectors
+}
+
+// wellKnownSelectors holds the IDs of selectors that have opcodes.
+type wellKnownSelectors struct {
 	selectorPlus   int
 	selectorMinus  int
 	selectorTimes  int
@@ -141,6 +148,7 @@ type Interpreter struct {
 	selectorValue2 int
 	selectorNew    int
 	selectorClass  int
+	selectorHash   int
 }
 
 // NewInterpreter creates a new standalone interpreter backed by a fresh VM.
@@ -198,11 +206,12 @@ func (interp *Interpreter) internWellKnownSelectors() {
 	interp.selectorValue2 = interp.Selectors.Intern("value:value:")
 	interp.selectorNew = interp.Selectors.Intern("new")
 	interp.selectorClass = interp.Selectors.Intern("class")
+	interp.selectorHash = interp.Selectors.Intern("hash")
 }
 
 // LookupGlobal returns the value of a global, respecting process restrictions.
 func (i *Interpreter) LookupGlobal(name string) (Value, bool) {
-	if i.hidden != nil && i.hidden[name] {
+	if i.restriction != nil && i.IsGlobalHidden(name) {
 		return Nil, false
 	}
 	if i.localWrites != nil {
@@ -222,8 +231,8 @@ func (i *Interpreter) LookupGlobal(name string) (Value, bool) {
 
 // SetGlobal sets a global, respecting process restrictions and fork isolation.
 func (i *Interpreter) SetGlobal(name string, val Value) {
-	if i.hidden != nil && i.hidden[name] {
-		return // silently deny
+	if i.restriction != nil && i.IsGlobalHidden(name) {
+		return // the callers signal
 	}
 	if i.forked {
 		if i.localWrites == nil {
@@ -239,11 +248,6 @@ func (i *Interpreter) SetGlobal(name string, val Value) {
 			i.globals[name] = val
 		}
 	}
-}
-
-// IsGlobalHidden reports whether a global name is hidden in this process.
-func (i *Interpreter) IsGlobalHidden(name string) bool {
-	return i.hidden != nil && i.hidden[name]
 }
 
 // StackTrace returns a formatted stack trace of the current call stack.
@@ -267,16 +271,15 @@ func (i *Interpreter) StackTrace() string {
 			}
 		} else if frame.Method != nil {
 			// Method frame
-			methodName := frame.Method.Name()
-			className := "<unknown>"
+			name := frame.Method.Name() // statements outside a method have no class
 			if frame.Method.Class() != nil {
-				className = frame.Method.Class().Name
+				name = frame.Method.Class().Name + ">>" + name
 			}
 			loc := frame.Method.SourceLocation(frame.IP)
 			if loc != nil {
-				location = fmt.Sprintf("  [%d] %s>>%s at line %d, column %d", j, className, methodName, loc.Line, loc.Column)
+				location = fmt.Sprintf("  [%d] %s at line %d, column %d", j, name, loc.Line, loc.Column)
 			} else {
-				location = fmt.Sprintf("  [%d] %s>>%s at IP %d", j, className, methodName, frame.IP)
+				location = fmt.Sprintf("  [%d] %s at IP %d", j, name, frame.IP)
 			}
 		}
 		result += location + "\n"
@@ -291,13 +294,16 @@ func (i *Interpreter) StackTrace() string {
 
 func (i *Interpreter) push(v Value) {
 	if i.sp >= len(i.stack) {
-		// Grow the stack dynamically instead of panicking
-		newStack := make([]Value, len(i.stack)*2)
-		copy(newStack, i.stack)
-		i.stack = newStack
+		i.growStack()
 	}
 	i.stack[i.sp] = v
 	i.sp++
+}
+
+func (i *Interpreter) growStack() {
+	stack := make([]Value, 2*len(i.stack))
+	copy(stack, i.stack)
+	i.stack = stack
 }
 
 func (i *Interpreter) pop() Value {
@@ -342,16 +348,6 @@ func (i *Interpreter) dropN(n int) {
 	i.sp -= n
 }
 
-// getTemp returns a temporary variable relative to the current frame's base pointer.
-func (i *Interpreter) getTemp(index int) Value {
-	return i.stack[i.frames[i.fp].BP+index]
-}
-
-// setTemp sets a temporary variable relative to the current frame's base pointer.
-func (i *Interpreter) setTemp(index int, v Value) {
-	i.stack[i.frames[i.fp].BP+index] = v
-}
-
 // ---------------------------------------------------------------------------
 // Frame management
 // ---------------------------------------------------------------------------
@@ -371,59 +367,68 @@ func (i *Interpreter) checkFrameOverflow() {
 	if i.fp+1 < maxFrames {
 		return // no overflow
 	}
-
-	// Build a useful error message
 	msg := fmt.Sprintf("Stack overflow: frame depth exceeded limit of %d", maxFrames)
-
-	if i.vm != nil && i.vm.StackOverflowClass != nil {
-		// Signal a Maggie-level StackOverflow exception (catchable with on:do:)
-		exObj := &ExceptionObject{
-			ExceptionClass: i.vm.StackOverflowClass,
-			MessageText:    i.vm.registry.NewStringValue(msg),
-			Resumable:      false,
-		}
-		// Capture the (overflowing) call stack for diagnostic value.
-		exObj.CapturedFrames = i.CaptureTrace(MaxCapturedTraceDepth)
-		exVal := i.vm.registry.RegisterExceptionValue(exObj)
-		panic(SignaledException{
-			Exception: exVal,
-			Object:    exObj,
-		})
+	if i.vm == nil || i.vm.StackOverflowClass == nil {
+		panic(msg)
 	}
-
-	// No VM or no StackOverflow class available (e.g. standalone interpreter
-	// in tests): panic with a descriptive string so it doesn't become an
-	// opaque Go index-out-of-range.
-	panic(msg)
+	exVal, ex := i.vm.newException(i.vm.StackOverflowClass, i.vm.registry.NewStringValue(msg))
+	if i.handlingOverflow {
+		// The handler itself ran out of the extra room. Give up on it.
+		panic(SignaledException{Exception: exVal, Object: ex})
+	}
+	// The handler runs on top of the stack that is full, so give it room.
+	i.MaxFrameDepth = maxFrames + overflowHeadroom
+	i.handlingOverflow = true
+	defer func() {
+		i.MaxFrameDepth = maxFrames
+		i.handlingOverflow = false
+	}()
+	i.vm.signalExceptionObject(exVal, ex)
+	panic(SignaledException{Exception: exVal, Object: ex}) // not resumable
 }
 
-// signalMustBeBoolean raises a catchable Error when an inlined conditional
-// jump (OpJumpTrue/OpJumpFalse) pops a non-boolean value — the bytecode
-// analog of the doesNotUnderstand a real ifTrue:/whileTrue:/and: send would
-// raise on a non-boolean receiver.
-func (i *Interpreter) signalMustBeBoolean(cond Value) {
-	className := "an object"
-	if i.vm != nil {
-		if cls := i.vm.ClassFor(cond); cls != nil {
-			className = cls.Name
-		}
-	}
-	msg := fmt.Sprintf("mustBeBoolean: conditional expected true or false, got %s", className)
+// overflowHeadroom is how many frames a StackOverflow handler may use.
+const overflowHeadroom = 1024
 
-	if i.vm != nil && i.vm.ErrorClass != nil {
-		exObj := &ExceptionObject{
-			ExceptionClass: i.vm.ErrorClass,
-			MessageText:    i.vm.registry.NewStringValue(msg),
-			Resumable:      false,
-		}
-		exObj.CapturedFrames = i.CaptureTrace(MaxCapturedTraceDepth)
-		exVal := i.vm.registry.RegisterExceptionValue(exObj)
-		panic(SignaledException{
-			Exception: exVal,
-			Object:    exObj,
-		})
+// signalMustBeBoolean signals an Error when a conditional or loop condition is
+// neither true nor false.
+func (i *Interpreter) signalMustBeBoolean(cond Value) {
+	i.vm.signalException(i.vm.ErrorClass, i.vm.registry.NewStringValue(
+		"mustBeBoolean: conditional expected true or false, got "+i.vm.describeForError(cond)))
+}
+
+// newSerial answers a number no other activation in this process has had.
+// Interpreters take blocks of them from a shared counter.
+func (i *Interpreter) newSerial() uint64 {
+	const block = 1 << 20
+	if i.serial%block == 0 {
+		i.serial = serialBlocks.Add(1) * block
 	}
-	panic(msg)
+	i.serial++
+	return i.serial
+}
+
+var serialBlocks atomic.Uint64
+
+// frameAlive reports whether the frame at index fp is still the activation
+// that had the given serial. It is not once that method has returned, nor in
+// a process other than the one it ran in.
+func (i *Interpreter) frameAlive(fp int, serial uint64) bool {
+	return fp >= 0 && fp <= i.fp && i.frames[fp].serial == serial
+}
+
+// pushTemps pushes a frame's arguments, then nil for each of its other temps.
+// args may lie on the stack just above sp.
+func (i *Interpreter) pushTemps(args []Value, count int) {
+	count = max(count, len(args))
+	for i.sp+count > len(i.stack) {
+		i.growStack()
+	}
+	temps := i.stack[i.sp : i.sp+count]
+	for j := copy(temps, args); j < count; j++ {
+		temps[j] = Nil
+	}
+	i.sp += count
 }
 
 func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []Value) {
@@ -441,13 +446,7 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	// Save the base pointer for this frame
 	bp := i.sp
 
-	// Push temps (args first, then locals initialized to nil)
-	for _, arg := range args {
-		i.push(arg)
-	}
-	for j := len(args); j < method.NumTemps; j++ {
-		i.push(Nil)
-	}
+	i.pushTemps(args, method.NumTemps)
 
 	f := &i.frames[i.fp]
 	f.Method = method
@@ -456,8 +455,9 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	f.BP = bp
 	f.Block = nil
 	f.Captures = nil
+	f.serial = i.newSerial()
 	f.HomeFrame = 0
-	f.HomeBP = 0
+	f.HomeSerial = 0
 	f.HomeSelf = Nil
 	f.HomeMethod = nil
 
@@ -467,7 +467,8 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	}
 }
 
-func (i *Interpreter) pushBlockFrame(block *BlockMethod, captures []Value, args []Value, homeFrame int, homeBP int, homeSelf Value, homeMethod *CompiledMethod) {
+func (i *Interpreter) pushBlockFrame(bv *BlockValue, args []Value) {
+	block, homeFrame := bv.Block, bv.HomeFrame
 	i.checkFrameOverflow()
 	i.checkKilled()
 
@@ -481,13 +482,7 @@ func (i *Interpreter) pushBlockFrame(block *BlockMethod, captures []Value, args 
 
 	bp := i.sp
 
-	// Push temps (args first, then locals initialized to nil)
-	for _, arg := range args {
-		i.push(arg)
-	}
-	for j := len(args); j < block.NumTemps; j++ {
-		i.push(Nil)
-	}
+	i.pushTemps(args, block.NumTemps)
 
 	f := &i.frames[i.fp]
 	f.Method = nil   // block frame
@@ -495,11 +490,12 @@ func (i *Interpreter) pushBlockFrame(block *BlockMethod, captures []Value, args 
 	f.IP = 0
 	f.BP = bp
 	f.Block = block
-	f.Captures = captures
+	f.serial = i.newSerial()
+	f.Captures = bv.Captures
 	f.HomeFrame = homeFrame
-	f.HomeBP = homeBP
-	f.HomeSelf = homeSelf
-	f.HomeMethod = homeMethod // method containing nested blocks
+	f.HomeSerial = bv.HomeSerial
+	f.HomeSelf = bv.HomeSelf
+	f.HomeMethod = bv.HomeMethod // method containing nested blocks
 
 	// Profile block invocation
 	if i.Profiler != nil {
@@ -578,33 +574,35 @@ func (i *Interpreter) Execute(method *CompiledMethod, receiver Value, args []Val
 			i.unwindValue = Nil
 			return result
 		}
-		// NLR targeting a frame below us — should not happen in normal usage.
-		// Convert to panic as safety valve.
-		panic(NonLocalReturn{Value: i.unwindValue, HomeFrame: i.unwindTarget})
+		// A ^ on its way to a method below us: leave i.unwinding set, so that
+		// whoever called us keeps unwinding.
+		return Nil
 	}
 	return result
 }
 
-// ExecuteBlock runs a block with captured variables and arguments.
-func (i *Interpreter) ExecuteBlock(block *BlockMethod, captures []Value, args []Value, homeFrame int, homeSelf Value, homeMethod *CompiledMethod) Value {
-	// Get the home frame's BP for OpPushHomeTemp/OpStoreHomeTemp
-	homeBP := 0
-	if homeFrame >= 0 && homeFrame <= i.fp {
-		homeBP = i.frames[homeFrame].BP
-	}
-	i.pushBlockFrame(block, captures, args, homeFrame, homeBP, homeSelf, homeMethod)
+// ExecuteBlock evaluates a block with exactly the arguments it expects.
+func (i *Interpreter) ExecuteBlock(bv *BlockValue, args []Value) Value {
+	i.pushBlockFrame(bv, args)
 	return i.runFrame()
 }
 
-// ExecuteBlockDetached runs a block in "detached" mode where non-local returns (^)
-// become local returns instead of attempting to return from the home frame.
-// This is used for forked blocks where the home frame is in a different goroutine.
-// When HomeFrame is -1, OpReturnTop treats ^ as a local return.
-func (i *Interpreter) ExecuteBlockDetached(block *BlockMethod, captures []Value, args []Value, homeSelf Value, homeMethod *CompiledMethod) Value {
-	// HomeFrame = -1 signals detached mode
-	// HomeBP = 0 since we can't access the home frame's stack
-	i.pushBlockFrame(block, captures, args, -1, 0, homeSelf, homeMethod)
-	return i.runFrame()
+// ExecuteBlockDetached evaluates a block as the body of a process or handler
+// of its own, where the method it was written in is not running: a ^ in it, or
+// in blocks inside it, ends the body with that value.
+func (i *Interpreter) ExecuteBlockDetached(bv *BlockValue, args []Value) Value {
+	if len(args) != bv.Block.Arity {
+		return i.vm.signalWrongArgumentCount(bv.Block.Arity, len(args))
+	}
+	detached := *bv
+	detached.HomeFrame = -1
+	i.pushBlockFrame(&detached, args)
+	homeFrame := i.fp
+	result := i.runFrame()
+	if v, handled := i.handleNLR(homeFrame, result); handled {
+		return v
+	}
+	return result
 }
 
 // runFrame is the unified interpreter loop for both methods and blocks.
@@ -615,13 +613,16 @@ func (i *Interpreter) runFrame() Value {
 	// dispatched instruction. A debugger attaching mid-frame is observed at the
 	// next frame boundary (send/call).
 	debugActive := i.vm != nil && i.vm.Debugger != nil && i.vm.Debugger.IsActive()
-	for {
-		frame := &i.frames[i.fp]
-		bc := frame.Bytecode()
-		literals := frame.Literals()
-		isBlock := frame.IsBlock()
+reload:
+	// A send may move the frames, so whatever may send comes back here.
+	frame := &i.frames[i.fp]
+	bc := frame.Bytecode()
+	literals := frame.Literals()
+	isBlock := frame.IsBlock()
+	ip, bp := frame.IP, frame.BP
 
-		if frame.IP >= len(bc) {
+	for {
+		if ip >= len(bc) {
 			// Implicit return at end of frame
 			receiver := frame.Receiver // save before popFrame zeroes the frame
 			i.popFrame()
@@ -634,6 +635,7 @@ func (i *Interpreter) runFrame() Value {
 		// --- Debugger hook ---
 		// Check for breakpoints / stepping when debugger is active.
 		if debugActive {
+			frame.IP = ip
 			var loc *SourceLoc
 			className := ""
 			methodName := ""
@@ -661,129 +663,122 @@ func (i *Interpreter) runFrame() Value {
 			}
 		}
 
-		op := Opcode(bc[frame.IP])
-		frame.IP++
+		op := Opcode(bc[ip])
+		ip++
 
+		// These never send, so they work on ip and leave frame alone.
 		switch op {
-		// --- Stack operations ---
 		case OpNOP:
 			// Do nothing
+			continue
 
 		case OpPOP:
 			i.pop()
+			continue
 
 		case OpDUP:
 			i.push(i.top())
+			continue
 
-		// --- Push constants ---
 		case OpPushNil:
 			i.push(Nil)
+			continue
 
 		case OpPushTrue:
 			i.push(True)
+			continue
 
 		case OpPushFalse:
 			i.push(False)
+			continue
 
 		case OpPushSelf:
 			i.push(frame.Self())
+			continue
 
 		case OpPushInt8:
-			val := int8(bc[frame.IP])
-			frame.IP++
+			val := int8(bc[ip])
+			ip++
 			i.push(FromSmallInt(int64(val)))
+			continue
 
 		case OpPushInt32:
-			val := int32(binary.LittleEndian.Uint32(bc[frame.IP:]))
-			frame.IP += 4
+			val := int32(binary.LittleEndian.Uint32(bc[ip:]))
+			ip += 4
 			i.push(FromSmallInt(int64(val)))
+			continue
 
 		case OpPushLiteral:
-			idx := binary.LittleEndian.Uint16(bc[frame.IP:])
-			frame.IP += 2
+			idx := binary.LittleEndian.Uint16(bc[ip:])
+			ip += 2
 			if int(idx) >= len(literals) {
 				panic(fmt.Sprintf("runFrame: literal index %d out of bounds (len=%d)",
 					idx, len(literals)))
 			}
 			i.push(literals[idx])
+			continue
 
 		case OpPushFloat:
-			bits := binary.LittleEndian.Uint64(bc[frame.IP:])
-			frame.IP += 8
+			bits := binary.LittleEndian.Uint64(bc[ip:])
+			ip += 8
 			i.push(Value{hi: bits})
+			continue
 
-		case OpPushContext:
-			// Create a reified context (thisContext) representing the current execution state
-			ctx := i.createContext(frame)
-			i.push(i.vm.registry.RegisterContextValue(ctx))
-
-		// --- Variables ---
 		case OpPushTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			i.push(i.getTemp(int(idx)))
+			idx := bc[ip]
+			ip++
+			i.push(i.stack[bp+int(idx)])
+			continue
 
 		case OpStoreTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			i.setTemp(int(idx), i.top())
-
-		case OpPushHomeTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			// Access temp from home frame using HomeBP
-			i.push(i.stack[frame.HomeBP+int(idx)])
-
-		case OpStoreHomeTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			// Store into temp in home frame using HomeBP
-			i.stack[frame.HomeBP+int(idx)] = i.top()
+			idx := bc[ip]
+			ip++
+			i.stack[bp+int(idx)] = i.top()
+			continue
 
 		case OpPushIvar:
-			idx := bc[frame.IP]
-			frame.IP++
-			obj := ObjectFromValue(frame.Self())
+			idx := bc[ip]
+			ip++
+			obj := instanceVars(frame.Self())
 			if obj != nil && int(idx) < obj.NumSlots() {
 				i.push(obj.GetSlot(int(idx)))
 			} else {
 				i.push(Nil)
 			}
+			continue
 
 		case OpStoreIvar:
-			idx := bc[frame.IP]
-			frame.IP++
-			obj := ObjectFromValue(frame.Self())
+			idx := bc[ip]
+			ip++
+			obj := instanceVars(frame.Self())
 			if obj != nil && int(idx) < obj.NumSlots() {
 				obj.SetSlot(int(idx), i.top())
 			}
-
-		case OpPushGlobal:
-			i.execPushGlobal(frame, bc, literals)
-
-		case OpStoreGlobal:
-			i.execStoreGlobal(frame, bc, literals)
+			continue
 
 		case OpPushCaptured:
-			idx := bc[frame.IP]
-			frame.IP++
+			idx := bc[ip]
+			ip++
 			if int(idx) < len(frame.Captures) {
 				i.push(frame.Captures[idx])
 			} else {
 				i.push(Nil)
 			}
+			continue
 
 		case OpStoreCaptured:
-			idx := bc[frame.IP]
-			frame.IP++
+			idx := bc[ip]
+			ip++
 			if int(idx) < len(frame.Captures) {
 				frame.Captures[idx] = i.top()
 			}
+			continue
 
 		case OpMakeCell:
 			// Pop value from stack, create a cell containing it, push cell reference
 			val := i.pop()
 			i.push(NewCell(val))
+			continue
 
 		case OpCellGet:
 			// Pop cell reference, push the value contained in the cell
@@ -795,6 +790,7 @@ func (i *Interpreter) runFrame() Value {
 				// If not a cell, just push the value back (graceful degradation)
 				i.push(cellRef)
 			}
+			continue
 
 		case OpCellSet:
 			// Stack: [... cell value] -> [... value]
@@ -805,6 +801,143 @@ func (i *Interpreter) runFrame() Value {
 				cellRef.CellSet(val)
 			}
 			i.push(val)
+			continue
+
+		case OpSendPlus:
+			if a, b, ok := i.smallInts(); ok {
+				if sum := a + b; (sum^a)&(sum^b) >= 0 {
+					i.replaceTwo(shiftedSmallInt(sum))
+					continue
+				}
+			}
+
+		case OpSendMinus:
+			if a, b, ok := i.smallInts(); ok {
+				if diff := a - b; (a^b)&(a^diff) >= 0 {
+					i.replaceTwo(shiftedSmallInt(diff))
+					continue
+				}
+			}
+
+		case OpSendLT:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a < b))
+				continue
+			}
+
+		case OpSendGT:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a > b))
+				continue
+			}
+
+		case OpSendLE:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a <= b))
+				continue
+			}
+
+		case OpSendGE:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a >= b))
+				continue
+			}
+
+		case OpSendEQ:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a == b))
+				continue
+			}
+
+		case OpSendNE:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a != b))
+				continue
+			}
+
+		case OpJump:
+			offset := int16(binary.LittleEndian.Uint16(bc[ip:]))
+			ip += 2
+			ip += int(offset)
+			if offset < 0 {
+				// Backward jump: an inlined loop that may never send.
+				i.checkKilled()
+			}
+			continue
+
+		case OpJumpTrue:
+			if cond := i.top(); cond == True {
+				i.sp--
+				ip += 2 + int(int16(binary.LittleEndian.Uint16(bc[ip:])))
+				continue
+			} else if cond == False {
+				i.sp--
+				ip += 2
+				continue
+			}
+
+		case OpJumpFalse:
+			if cond := i.top(); cond == False {
+				i.sp--
+				ip += 2 + int(int16(binary.LittleEndian.Uint16(bc[ip:])))
+				continue
+			} else if cond == True {
+				i.sp--
+				ip += 2
+				continue
+			}
+
+		case OpJumpNil:
+			offset := int16(binary.LittleEndian.Uint16(bc[ip:]))
+			ip += 2
+			cond := i.pop()
+			if cond == Nil {
+				ip += int(offset)
+			}
+			continue
+
+		case OpJumpNotNil:
+			offset := int16(binary.LittleEndian.Uint16(bc[ip:]))
+			ip += 2
+			cond := i.pop()
+			if cond != Nil {
+				ip += int(offset)
+			}
+			continue
+
+		case OpCaptureTemp:
+			idx := bc[ip]
+			ip++
+			i.push(i.stack[bp+int(idx)])
+			continue
+
+		case OpCaptureIvar:
+			idx := bc[ip]
+			ip++
+			obj := instanceVars(frame.Self())
+			if obj != nil {
+				i.push(obj.GetSlot(int(idx)))
+			} else {
+				i.push(Nil)
+			}
+			continue
+		}
+
+		// The rest may send, which looks at frame.IP and may move the frames.
+		frame.IP = ip
+		switch op {
+		// --- Push constants ---
+		case OpPushContext:
+			// Create a reified context (thisContext) representing the current execution state
+			ctx := i.createContext(frame)
+			i.push(i.vm.registry.RegisterContextValue(ctx))
+
+		// --- Variables ---
+		case OpPushGlobal:
+			i.execPushGlobal(frame, bc, literals)
+
+		case OpStoreGlobal:
+			i.execStoreGlobal(frame, bc, literals)
 
 		case OpPushClassVar:
 			i.execPushClassVar(frame, bc, literals)
@@ -828,7 +961,7 @@ func (i *Interpreter) runFrame() Value {
 		case OpTailSend:
 			result, doContinue, doReturn := i.execTailSend(frame, bc, isBlock)
 			if doContinue {
-				continue
+				goto reload
 			}
 			if doReturn {
 				return Nil
@@ -946,16 +1079,15 @@ func (i *Interpreter) runFrame() Value {
 			}
 
 		case OpSendValue:
-			if result, doReturn := i.execOptimizedUnarySend(i.primitiveValue); doReturn {
+			result := i.sendValue(0)
+			if i.unwinding {
+				i.popFrame()
 				return Nil
-			} else {
-				i.push(result)
 			}
+			i.push(result)
 
 		case OpSendValue1:
-			arg := i.pop()
-			rcvr := i.pop()
-			result := i.primitiveValue1(rcvr, arg)
+			result := i.sendValue(1)
 			if i.unwinding {
 				i.popFrame()
 				return Nil
@@ -963,10 +1095,7 @@ func (i *Interpreter) runFrame() Value {
 			i.push(result)
 
 		case OpSendValue2:
-			arg2 := i.pop()
-			arg1 := i.pop()
-			rcvr := i.pop()
-			result := i.primitiveValue2(rcvr, arg1, arg2)
+			result := i.sendValue(2)
 			if i.unwinding {
 				i.popFrame()
 				return Nil
@@ -988,53 +1117,19 @@ func (i *Interpreter) runFrame() Value {
 			}
 
 		// --- Control flow ---
-		case OpJump:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
-			frame.IP += 2
-			frame.IP += int(offset)
-			if offset < 0 {
-				// Backward jump: an inlined loop that may never send.
-				i.checkKilled()
-			}
-
 		case OpJumpTrue:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
+			// ST-80 blue-book jump semantics: inlined conditionals require an
+			// actual Boolean (matches the DNU a real ifTrue:/and: send would
+			// raise on a non-boolean).
 			frame.IP += 2
-			cond := i.pop()
-			if cond == True {
-				frame.IP += int(offset)
-			} else if cond != False {
-				// ST-80 blue-book jump semantics: inlined conditionals
-				// require an actual Boolean (matches the DNU a real
-				// ifTrue:/and: send would raise on a non-boolean).
-				i.signalMustBeBoolean(cond)
-			}
+			i.signalMustBeBoolean(i.pop())
 
 		case OpJumpFalse:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
+			// ST-80 blue-book jump semantics: inlined conditionals require an
+			// actual Boolean (matches the DNU a real ifTrue:/and: send would
+			// raise on a non-boolean).
 			frame.IP += 2
-			cond := i.pop()
-			if cond == False {
-				frame.IP += int(offset)
-			} else if cond != True {
-				i.signalMustBeBoolean(cond)
-			}
-
-		case OpJumpNil:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
-			frame.IP += 2
-			cond := i.pop()
-			if cond == Nil {
-				frame.IP += int(offset)
-			}
-
-		case OpJumpNotNil:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
-			frame.IP += 2
-			cond := i.pop()
-			if cond != Nil {
-				frame.IP += int(offset)
-			}
+			i.signalMustBeBoolean(i.pop())
 
 		// --- Returns ---
 		case OpReturnTop:
@@ -1058,21 +1153,6 @@ func (i *Interpreter) runFrame() Value {
 		// --- Blocks ---
 		case OpCreateBlock:
 			i.execCreateBlock(frame, bc, isBlock)
-
-		case OpCaptureTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			i.push(i.getTemp(int(idx)))
-
-		case OpCaptureIvar:
-			idx := bc[frame.IP]
-			frame.IP++
-			obj := ObjectFromValue(frame.Self())
-			if obj != nil {
-				i.push(obj.GetSlot(int(idx)))
-			} else {
-				i.push(Nil)
-			}
 
 		// --- Object creation ---
 		case OpCreateArray:
@@ -1112,7 +1192,60 @@ func (i *Interpreter) runFrame() Value {
 		default:
 			panic(fmt.Sprintf("unknown opcode: %02X (%s)", op, op))
 		}
+		goto reload
 	}
+}
+
+// smallInts answers the two topmost values, shifted left by 16 bits so that
+// their signs and overflow are those of an int64, if both are SmallIntegers.
+func (i *Interpreter) smallInts() (a, b int64, ok bool) {
+	if i.sp < 2 {
+		return 0, 0, false
+	}
+	x, y := &i.stack[i.sp-2], &i.stack[i.sp-1]
+	if !x.IsSmallInt() || !y.IsSmallInt() {
+		return 0, 0, false
+	}
+	return int64(x.hi << 16), int64(y.hi << 16), true
+}
+
+func shiftedSmallInt(n int64) Value {
+	return Value{hi: nanBits | tagInt | uint64(n)>>16}
+}
+
+func boolValue(b bool) Value {
+	if b {
+		return True
+	}
+	return False
+}
+
+// replaceTwo pops two values and pushes one.
+func (i *Interpreter) replaceTwo(v Value) {
+	i.sp--
+	i.stack[i.sp-1] = v
+}
+
+// valueWith evaluates valuable with one argument. i must be the interpreter
+// of the current goroutine.
+func (i *Interpreter) valueWith(valuable, arg Value) Value {
+	i.push(valuable)
+	i.push(arg)
+	return i.sendValue(1)
+}
+
+// sendValue sends value, value: or value:value: to what lies under its argc
+// arguments on the stack.
+func (i *Interpreter) sendValue(argc int) Value {
+	args := i.peekN(argc)
+	i.dropN(argc)
+	rcvr := i.pop()
+	if bv := rcvr.blockPtr(); bv != nil && bv.Block.Arity == argc {
+		// As in send, the frame may overwrite args as it copies them.
+		i.pushBlockFrame(bv, args)
+		return i.runFrame()
+	}
+	return i.vm.valueOf(rcvr, slices.Clone(args))
 }
 
 // ---------------------------------------------------------------------------
@@ -1120,7 +1253,6 @@ func (i *Interpreter) runFrame() Value {
 // ---------------------------------------------------------------------------
 
 // send performs a message send via VTable lookup.
-// Uses inline caching for faster dispatch on monomorphic call sites.
 func (i *Interpreter) send(selector int, argc int) (result Value) {
 	// peekN returns a zero-allocation view into the stack.
 	// Safe for pushFrame (which copies values individually) and for
@@ -1137,44 +1269,9 @@ func (i *Interpreter) send(selector int, argc int) (result Value) {
 		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
-	// Get receiver's class for inline cache lookup
-	receiverClass := vt.Class()
-
-	// Try inline cache first (if we have a calling method context)
-	var method Method
-	var ic *InlineCache
-
-	callerFrame := &i.frames[i.fp]
-	if callerFrame.Method != nil && !callerFrame.IsBlock() {
-		// Calculate call site PC (IP is past the SEND instruction)
-		// OpSend = 1 byte opcode + 2 byte selector + 1 byte argc = 4 bytes
-		callSitePC := callerFrame.IP - 4
-
-		// Look up the pre-built inline cache for this call site. The
-		// table is built once on first dispatch by scanning the method's
-		// bytecode for OpSend instructions; it is immutable thereafter,
-		// so the lookup is race-free under concurrent dispatch.
-		ic = callerFrame.Method.GetInlineCaches().Get(callSitePC)
-
-		if ic != nil {
-			if cachedMethod := ic.Lookup(receiverClass); cachedMethod != nil {
-				method = cachedMethod
-			}
-		}
-	}
-
-	// Cache miss - do full vtable lookup
+	method := vt.Lookup(selector)
 	if method == nil {
-		epoch := methodEpoch.Load() // before the lookup; see UpdateAt
-		method = vt.Lookup(selector)
-		if method == nil {
-			return i.sendDoesNotUnderstand(rcvr, selector, args)
-		}
-
-		// Update cache on miss
-		if ic != nil {
-			ic.UpdateAt(receiverClass, method, epoch)
-		}
+		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
 	// Check if it's a compiled method or primitive
@@ -1270,8 +1367,8 @@ func (i *Interpreter) sendDoesNotUnderstand(receiver Value, selectorID int, args
 
 	dnuMethod := vt.Lookup(dnuSelectorID)
 	if dnuMethod == nil {
-		// doesNotUnderstand: not yet installed — fall back to Nil
-		return Nil
+		return i.vm.signalNotUnderstood(receiver, i.vm.createMessage(
+			i.vm.Symbols.SymbolValue(i.vm.Selectors.Name(selectorID)), args))
 	}
 
 	// Create a Message object with the original selector and arguments.
@@ -1300,7 +1397,7 @@ func (i *Interpreter) sendSuper(selector int, argc int, callingMethod *CompiledM
 
 	// Start lookup from superclass
 	if definingClass == nil || definingClass.Superclass == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
 	// For class methods, use ClassVTable; for instance methods, use VTable
@@ -1310,13 +1407,12 @@ func (i *Interpreter) sendSuper(selector int, argc int, callingMethod *CompiledM
 	} else {
 		vt = definingClass.Superclass.VTable
 	}
-	if vt == nil {
-		return Nil
+	var method Method
+	if vt != nil {
+		method = vt.Lookup(selector)
 	}
-
-	method := vt.Lookup(selector)
 	if method == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
 	if cm, ok := method.(*CompiledMethod); ok {
@@ -1545,62 +1641,41 @@ func (i *Interpreter) createContextForFrame(frameIdx int) *ContextValue {
 // This is a simplified representation; a full implementation would
 // use a proper Block class.
 type BlockValue struct {
-	Block      *BlockMethod
-	Captures   []Value
-	HomeFrame  int             // frame pointer of the method that created this block
-	HomeSelf   Value           // self from the enclosing method context
-	HomeMethod *CompiledMethod // the method containing nested blocks (needed for cross-interpreter execution)
-}
+	heapHeader
 
-// NonLocalReturn is used to propagate non-local returns from blocks.
-// When a block executes ^value, it needs to return from the enclosing method,
-// not just from the block itself.
-type NonLocalReturn struct {
-	Value     Value
-	HomeFrame int // target frame to return to
+	Block    *BlockMethod
+	Captures []Value
+
+	// HomeFrame is the frame index of the method activation the block belongs
+	// to, or -1 if there is none. The frame may be gone, and its slot reused,
+	// by the time the block runs: HomeSerial tells (see frameAlive).
+	HomeFrame  int
+	HomeSerial uint64
+	HomeSelf   Value           // self in that method
+	HomeMethod *CompiledMethod // that method
 }
 
 func (i *Interpreter) createBlockValue(block *BlockMethod, captures []Value) Value {
-	// Determine the home frame (the enclosing method's frame)
-	// If we're in a block, propagate its HomeFrame; otherwise use current frame
-	homeFrame := i.fp
-	var homeSelf Value = Nil
-	var homeMethod *CompiledMethod
-	if i.fp >= 0 {
-		frame := &i.frames[i.fp]
-		homeMethod = frame.Method // capture the method (may be nil for block frames)
-		if frame.Block != nil {
-			// We're inside a block. Use HomeSelf which was captured when
-			// this block was created (correct for both same-interpreter
-			// and detached/forked blocks).
-			homeSelf = frame.HomeSelf
-			if frame.HomeFrame >= 0 {
-				homeFrame = frame.HomeFrame
-				// Also get homeMethod from the actual home frame
-				if homeFrame <= i.fp {
-					homeMethod = i.frames[homeFrame].Method
-				}
-			}
-		} else {
-			// We're in a method frame. The receiver is self.
-			homeSelf = frame.Receiver
-		}
-		// If frame has a HomeMethod set (e.g., from ExecuteBlock), use that
-		if frame.HomeMethod != nil {
-			homeMethod = frame.HomeMethod
-		}
+	if i.fp < 0 {
+		return makeBlockValue(&BlockValue{Block: block, Captures: captures, HomeFrame: -1, HomeSelf: Nil})
 	}
-
+	frame := &i.frames[i.fp]
 	bv := &BlockValue{
 		Block:      block,
 		Captures:   captures,
-		HomeFrame:  homeFrame,  // remember the enclosing method's frame
-		HomeSelf:   homeSelf,   // capture self from enclosing method
-		HomeMethod: homeMethod, // capture the method containing nested blocks
+		HomeFrame:  i.fp,
+		HomeSerial: frame.serial,
+		HomeSelf:   frame.Self(),
+		HomeMethod: frame.Method,
 	}
-
-	// The block is a pointer-carrying kindBlock Value traced by Go's GC — no
-	// registry, slot, or generation needed.
+	if frame.Block != nil {
+		bv.HomeMethod = frame.HomeMethod
+		if frame.HomeFrame >= 0 {
+			// A block inside a block has the same home. (Inside a detached
+			// block, home is the detached block itself.)
+			bv.HomeFrame, bv.HomeSerial = frame.HomeFrame, frame.HomeSerial
+		}
+	}
 	return makeBlockValue(bv)
 }
 
@@ -1617,13 +1692,12 @@ func (i *Interpreter) getBlockValue(v Value) *BlockValue {
 // implementations (e.g., Set>>size, class-side new) to be dispatched correctly
 // by the optimized unary opcodes (OpSendSize, OpSendNew, etc.).
 func (i *Interpreter) sendUnaryFallback(rcvr Value, selectorID int) (result Value) {
-	vt := i.vtableFor(rcvr)
-	if vt == nil {
-		return Nil
+	var method Method
+	if vt := i.vtableFor(rcvr); vt != nil {
+		method = vt.Lookup(selectorID)
 	}
-	method := vt.Lookup(selectorID)
 	if method == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selectorID, nil)
 	}
 	if cm, ok := method.(*CompiledMethod); ok {
 		i.pushFrame(cm, rcvr, nil)
@@ -1650,13 +1724,12 @@ func (i *Interpreter) sendUnaryFallback(rcvr Value, selectorID int) (result Valu
 // loaded from .mag files (e.g., String comparison operators) to be dispatched
 // correctly by the optimized binary opcodes (OpSendLT, OpSendGT, etc.).
 func (i *Interpreter) sendBinaryFallback(rcvr, arg Value, selectorID int) (result Value) {
-	vt := i.vtableFor(rcvr)
-	if vt == nil {
-		return Nil
+	var method Method
+	if vt := i.vtableFor(rcvr); vt != nil {
+		method = vt.Lookup(selectorID)
 	}
-	method := vt.Lookup(selectorID)
 	if method == nil {
-		return Nil
+		return i.sendDoesNotUnderstand(rcvr, selectorID, []Value{arg})
 	}
 	// Stack-local buffer avoids heap allocation for the single-arg slice.
 	// pushFrame iterates args individually, so this is safe.
@@ -1761,27 +1834,17 @@ func (i *Interpreter) primitiveTimes(a, b Value) Value {
 	return i.sendBinaryFallback(a, b, i.selectorTimes)
 }
 
-
 func (i *Interpreter) primitiveDiv(a, b Value) Value {
 	if a.IsSmallInt() && b.IsSmallInt() {
-		if b.SmallInt() == 0 {
-			// Raise a catchable ZeroDivide, consistent with //, \\, and the
-			// SmallInteger slow-path / (returning nil silently corrupted code
-			// that relied on / raising like every other division operator).
-			return i.vm.SignalZeroDivide()
+		x, y := a.SmallInt(), b.SmallInt()
+		if y != 0 && x%y == 0 {
+			// MinSmallInt / -1 overflows the 48-bit range; promote.
+			return i.vm.registry.NewIntegerValue(x / y)
 		}
-		// MinSmallInt / -1 overflows the 48-bit range; promote.
-		return i.vm.registry.NewIntegerValue(a.SmallInt() / b.SmallInt())
-	}
-	if a.IsFloat() && b.IsFloat() {
+	} else if a.IsFloat() && b.IsFloat() && b.Float64() != 0 {
 		return FromFloat64(a.Float64() / b.Float64())
 	}
-	if a.IsSmallInt() && b.IsFloat() {
-		return FromFloat64(float64(a.SmallInt()) / b.Float64())
-	}
-	if a.IsFloat() && b.IsSmallInt() {
-		return FromFloat64(a.Float64() / float64(b.SmallInt()))
-	}
+	// Everything else (a Fraction result, ZeroDivide, mixed kinds) is in /.
 	return i.sendBinaryFallback(a, b, i.selectorDiv)
 }
 
@@ -1848,35 +1911,17 @@ func (i *Interpreter) primitiveGE(a, b Value) Value {
 }
 
 func (i *Interpreter) primitiveEQ(a, b Value) Value {
-	if a == b {
-		if a.IsFloat() {
-			return FromBool(a.Float64() == a.Float64()) // NaN = NaN is false (IEEE 754)
-		}
-		return True // identical NaN-boxed values (incl. equal SmallInts, nil, booleans)
+	switch {
+	case a.IsSmallInt() && b.IsSmallInt():
+		return FromBool(a == b)
+	case a.IsFloat() && b.IsFloat():
+		return FromBool(a.Float64() == b.Float64()) // NaN is not equal to itself
+	case IsStringValue(a):
+		return FromBool(a == b || IsStringValue(b) && i.vm.registry.CompareStrings(a, b))
+	case a.IsSymbol() || a == Nil || a == True || a == False:
+		return FromBool(a == b)
 	}
-	// Fast paths for the common value types.
-	if a.IsFloat() && b.IsFloat() {
-		return FromBool(a.Float64() == b.Float64())
-	}
-	if IsStringValue(a) && IsStringValue(b) {
-		return FromBool(i.vm.registry.CompareStrings(a, b))
-	}
-	if a.IsSmallInt() && b.IsSmallInt() {
-		// Equal SmallInts are identical (handled above); distinct ones differ.
-		return False
-	}
-	// A BigInteger or a user object may define value equality, so dispatch to
-	// the receiver's = method — returning False here silently broke BigInteger
-	// equality (e.g. (100 factorial) = (100 factorial) answered false) and every
-	// user-defined = override. For all other receiver kinds (nil, booleans,
-	// symbols, characters, strings/floats already handled, or a type mismatch),
-	// identity above already settled equality, so the answer is False. Narrowing
-	// the fallback this way also avoids invoking = primitives (e.g. String) that
-	// answer nil for an incomparable argument, which would break `… ifTrue:`.
-	if IsBigIntValue(a) || a.IsObject() {
-		return i.sendBinaryFallback(a, b, i.selectorEQ)
-	}
-	return False
+	return i.sendBinaryFallback(a, b, i.selectorEQ)
 }
 
 func (i *Interpreter) primitiveNE(a, b Value) Value {
@@ -1887,123 +1932,19 @@ func (i *Interpreter) primitiveNE(a, b Value) Value {
 }
 
 func (i *Interpreter) primitiveAt(rcvr, idx Value) Value {
-	if !idx.IsSmallInt() {
-		return i.vm.SignalPrimitiveError("at:", "index must be an integer")
-	}
-	index := idx.SmallInt()
-
-	// Handle arrays/objects (1-based indexing)
-	if rcvr.IsObject() {
-		obj := ObjectFromValue(rcvr)
-		if obj != nil {
-			if index < 1 || index > int64(obj.NumSlots()) {
-				return i.vm.SignalSubscriptOutOfBounds("at:", index, obj.NumSlots())
-			}
-			return obj.GetSlot(int(index - 1))
-		}
-	}
-
-	// Handle strings (1-based indexing)
-	if IsStringValue(rcvr) {
-		str := i.vm.registry.GetStringContent(rcvr)
-		if index < 1 || index > int64(len(str)) {
-			return i.vm.SignalSubscriptOutOfBounds("at:", index, len(str))
-		}
-		// Return character as small integer (ASCII/Unicode code point)
-		return FromSmallInt(int64(str[index-1]))
-	}
-
-	return i.vm.SignalPrimitiveError("at:", "receiver must be an indexable object")
+	return i.sendBinaryFallback(rcvr, idx, i.selectorAt)
 }
 
 func (i *Interpreter) primitiveAtPut(rcvr, idx, val Value) Value {
-	if !idx.IsSmallInt() {
-		return i.vm.SignalPrimitiveError("at:put:", "index must be an integer")
-	}
-	index := idx.SmallInt()
-
-	// Handle arrays/objects (1-based indexing)
-	if rcvr.IsObject() {
-		obj := ObjectFromValue(rcvr)
-		if obj != nil {
-			if index < 1 || index > int64(obj.NumSlots()) {
-				return i.vm.SignalSubscriptOutOfBounds("at:put:", index, obj.NumSlots())
-			}
-			obj.SetSlot(int(index-1), val)
-		}
-	}
-
-	// Strings are immutable, so at:put: on strings is a no-op
-	return val
+	return i.vm.Send(rcvr, "at:put:", []Value{idx, val})
 }
 
 func (i *Interpreter) primitiveSize(rcvr Value) Value {
-	// Handle arrays: NumSlots is the array length
-	if rcvr.IsObject() {
-		obj := ObjectFromValue(rcvr)
-		if obj != nil {
-			cls := obj.VTablePtr().Class()
-			// Only use NumSlots for Array (and its subclasses).
-			// Other classes (Set, Dictionary, etc.) may define their own
-			// size method that differs from the number of instance variable slots.
-			if cls != nil && (cls == i.vm.ArrayClass || cls.Superclass == i.vm.ArrayClass) {
-				return FromSmallInt(int64(obj.NumSlots()))
-			}
-			// Fall back to VTable dispatch for all other object types
-			return i.sendUnaryFallback(rcvr, i.selectorSize)
-		}
-	}
-
-	// Handle strings
-	if IsStringValue(rcvr) {
-		str := i.vm.registry.GetStringContent(rcvr)
-		return FromSmallInt(int64(len(str)))
-	}
-
-	// Fall back to VTable dispatch for other types
 	return i.sendUnaryFallback(rcvr, i.selectorSize)
 }
 
-func (i *Interpreter) primitiveValue(rcvr Value) Value {
-	// Execute block with no arguments
-	if bv := i.getBlockValue(rcvr); bv != nil {
-		return i.ExecuteBlock(bv.Block, bv.Captures, nil, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}
-	return Nil
-}
-
-func (i *Interpreter) primitiveValue1(rcvr Value, arg Value) Value {
-	bv := i.getBlockValue(rcvr)
-	if bv != nil {
-		return i.ExecuteBlock(bv.Block, bv.Captures, []Value{arg}, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}
-	return Nil
-}
-
-func (i *Interpreter) primitiveValue2(rcvr, arg1, arg2 Value) Value {
-	if bv := i.getBlockValue(rcvr); bv != nil {
-		return i.ExecuteBlock(bv.Block, bv.Captures, []Value{arg1, arg2}, bv.HomeFrame, bv.HomeSelf, bv.HomeMethod)
-	}
-	return Nil
-}
-
-
 func (i *Interpreter) primitiveNew(rcvr Value) Value {
-	// Try VTable dispatch first — many classes (Set, Dictionary, etc.)
-	// define custom new that initializes instance variables.
-	result := i.sendUnaryFallback(rcvr, i.selectorNew)
-	if result != Nil {
-		return result
-	}
-	// Fallback: create a basic instance (for classes without custom new)
-	if rcvr.IsObject() {
-		cls := i.vm.classFromValue(rcvr)
-		if cls != nil {
-			obj := cls.NewInstance()
-			return obj.ToValue()
-		}
-	}
-	return Nil
+	return i.sendUnaryFallback(rcvr, i.selectorNew)
 }
 
 func (i *Interpreter) primitiveClass(rcvr Value) Value {

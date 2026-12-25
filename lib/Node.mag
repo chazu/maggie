@@ -1,49 +1,159 @@
 """
-A connection to a remote Maggie node. Create with `Node connect:` and
-use to obtain references to remote processes for distributed messaging.
+Another Maggie program, on this machine or a different one, that this one is
+connected to. Programs that trust each other can send messages to each other's
+processes, share channels, and run code on each other.
+
+One of them listens, and the other connects. After that it makes no difference
+who did what: a single connection carries everything, both ways.
 
 ```example
-| node <Node> worker <RemoteProcess> |
-node := Node connect: 'localhost:8081'.
-node addr               "=> 'localhost:8081'"
-node ping               "=> true/false"
-worker := node processNamed: 'worker-1'.
+"on build2:"
+Node listen: ':7400'.
+
+"elsewhere:"
+| build2 <Node> |
+build2 := (Node connect: 'build2:7400') value.
+([3 + 4] forkOn: build2) await.                                 "=> 7"
+((build2 processNamed: 'jobs') asyncSend: #next with: nil) await
 ```
+
+A node has an id, which goes with a secret key in the project's `.maggie`
+folder. `mag node` prints it. Only nodes that are listed in `maggie.toml` can
+connect, or be connected to:
+
+    [[trust]]
+    name = "laptop"
+    id = "3b6a27bc..."
+    may = ["message", "spawn"]
+
+A node that may `message` can send messages to processes registered by name. One
+that may `spawn` can run code here, which sees only what `forkSandboxed` allows.
+What needs neither is to use the channels and processes that it was sent.
+
+When a connection is lost, whatever waits for the other node gets a
+`RemoteError` at once, monitors report `#noconnection`, and the processes that
+the other node started here are terminated. A node that does not respond any more
+is given up after 15 seconds. Nobody reconnects automatically: connect again.
 """
 Node subclass: Object
 
   """
-  Return the address string for this node connection.
+  Connect to the node that listens at an address. Answers a Result: a Success
+  with the Node, or a Failure that says why not.
+
+  ```test
+  (Node connect: 'localhost:1') isFailure >>> true
+  ```
   """
-  method: addr ^<String> [
-      ^self primAddr
-  ]
+  classMethod: connect: address <String> ^<Result> ! <Network> [ <primitive> ]
 
   """
-  Check if the remote node is reachable. Returns true or false.
+  Let other nodes connect at an address such as `'localhost:7400'`, or `':7400'`
+  for all the network interfaces that there are. Answers a Result with the
+  address, in which port 0 has been replaced by the one that was chosen.
+
+  ```test
+  (Node listen: 'nowhere at all') isFailure >>> true
+  ```
   """
-  method: ping ^<Boolean> ! <Network> [
-      ^self primPing
-  ]
+  classMethod: listen: address <String> ^<Result> ! <Network> [ <primitive> ]
 
   """
-  Return the hex-encoded 32-byte public key (NodeID) of this node.
+  Answer this program as it looks from another node. It is for testing: all that
+  goes there and back is copied, and blocks run as restricted, as if it really
+  were elsewhere.
+
+  ```test
+  node := Node loopback.
+  list := OrderedCollection with: 1.
+  (([list add: 2. list] forkOn: node) await) size >>> 2
+  list size >>> 1
+  [([File] forkOn: node) await] on: RestrictedGlobal do: [:e | 'not allowed'] >>> 'not allowed'
+  ```
   """
-  method: nodeID ^<String> [
-      ^self primNodeID
-  ]
+  classMethod: loopback ^<Node> ! <Network> [ <primitive> ]
 
   """
-  Return a RemoteProcess targeting the named process on this node.
-  The process must be registered with `registerAs:` on the remote side.
+  Let no more nodes connect. Connections that there are stay.
+
+  ```test
+  Node stopListening == Node >>> true
+  ```
   """
-  method: processNamed: name <String> ^<RemoteProcess> [
-      ^self primProcessNamed: name
-  ]
+  classMethod: stopListening ! <Network> [ <primitive> ]
+
+  """Answer a Result with the id of this node, for the others to trust."""
+  classMethod: id ^<Result> [ <primitive> ]
 
   """
-  Return a string representation.
+  Answer an Array of the nodes that are connected, whoever connected them.
+
+  ```test
+  node := Node loopback.
+  (Node all includes: node) >>> true
+  node close
+  ```
   """
-  method: printString ^<String> [
-      ^'a Node(', self addr, ')'
-  ]
+  classMethod: all ^<Array> [ <primitive> ]
+
+  """
+  Answer the address that this node was connected to, or connected from.
+
+  ```test
+  Node loopback address >>> 'loopback'
+  ```
+  """
+  method: address ^<String> [ <primitive> ]
+
+  """
+  Answer the id of the node: 64 hexadecimal digits.
+
+  ```test
+  Node loopback id size >>> 64
+  ```
+  """
+  method: id ^<String> [ <primitive> ]
+
+  """
+  Answer whether the connection still stands.
+
+  ```test
+  Node loopback isConnected >>> true
+  ```
+  """
+  method: isConnected ^<Boolean> [ <primitive> ]
+
+  """
+  Close the connection, once all that was sent has left. The end of the program
+  does the same.
+
+  ```test
+  node := Node loopback.
+  node close.
+  node isConnected >>> false
+  ```
+  """
+  method: close ! <Network> [ <primitive> ]
+
+  """
+  Answer the process that is registered on the node under a name, with
+  `registerAs:`. Nothing is asked of the node yet: if there is no such process,
+  whatever is done with it fails.
+
+  ```test
+  echo := [[| m | m := Process receive. m reply: m payload] repeat] fork.
+  echo registerAs: 'echo'.
+  ((Node loopback processNamed: 'echo') asyncSend: #hello with: 'you') await >>> 'you'
+  echo terminate
+  ```
+  """
+  method: processNamed: name <String> ^<RemoteProcess> [ <primitive> ]
+
+  """
+  Append what the node is, and where.
+
+  ```test
+  Node loopback printString >>> 'a Node (loopback)'
+  ```
+  """
+  method: printOn: aStream [ aStream nextPutAll: 'a Node ('; nextPutAll: self address; nextPut: $) ]

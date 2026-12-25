@@ -7,7 +7,6 @@ import (
 	"github.com/chazu/maggie/vm"
 )
 
-
 // SD-9 regression: a plain global assignment must classify as EXCLUSIVE even
 // though no schema-mutating selector appears in the text.
 func TestDoForSource_GlobalAssignmentIsExclusive(t *testing.T) {

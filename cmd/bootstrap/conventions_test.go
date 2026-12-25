@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/chazu/maggie/compiler"
 	"github.com/chazu/maggie/vm"
@@ -196,6 +197,17 @@ func TestConventions_PrimSelectorSendsAreRegistered(t *testing.T) {
 	}
 }
 
+// isPlumbing reports whether a selector is by its name the private part of
+// another method: a primitive behind a wrapper, or a constructor's setter.
+func isPlumbing(selector string) bool {
+	for _, prefix := range []string{"prim", "set"} {
+		if rest, ok := strings.CutPrefix(selector, prefix); ok && rest != "" && unicode.IsUpper(rune(rest[0])) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestConventions_UndeclaredSelectorRatchet: VM-registered selectors on lib
 // classes that the lib source never declares are invisible API. The
 // baseline file lists the current debt; it may only shrink.
@@ -213,12 +225,12 @@ func TestConventions_UndeclaredSelectorRatchet(t *testing.T) {
 		classDeclared := declaredSelectors(cd.ClassMethods)
 
 		for name := range vtableSelectorNames(vmInst, cls.VTable) {
-			if _, ok := instDeclared[name]; !ok {
+			if _, ok := instDeclared[name]; !ok && !isPlumbing(name) {
 				undeclared = append(undeclared, fmt.Sprintf("%s>>%s", className, name))
 			}
 		}
 		for name := range vtableSelectorNames(vmInst, cls.ClassVTable) {
-			if _, ok := classDeclared[name]; !ok {
+			if _, ok := classDeclared[name]; !ok && !isPlumbing(name) {
 				undeclared = append(undeclared, fmt.Sprintf("%s class>>%s", className, name))
 			}
 		}
@@ -274,7 +286,8 @@ func TestConventions_UndeclaredSelectorRatchet(t *testing.T) {
 }
 
 // TestConventions_DoctestRatchet: the count of lib methods without a
-// ```example doctest may only shrink.
+// doctest may only shrink. The prim* and set* plumbing behind a documented
+// method needs none, nor does an abstract method.
 func TestConventions_DoctestRatchet(t *testing.T) {
 	defs := libClassDefs(t)
 
@@ -282,8 +295,11 @@ func TestConventions_DoctestRatchet(t *testing.T) {
 	total := 0
 	for _, cd := range defs {
 		for _, m := range append(append([]*compiler.MethodDef{}, cd.Methods...), cd.ClassMethods...) {
+			if isPlumbing(m.Selector) || strings.Contains(m.SourceText, "subclassResponsibility") {
+				continue
+			}
 			total++
-			if !strings.Contains(m.DocString, "```example") {
+			if !strings.Contains(m.DocString, "```example") && !strings.Contains(m.DocString, "```test") {
 				missing++
 			}
 		}
@@ -311,7 +327,7 @@ func TestConventions_DoctestRatchet(t *testing.T) {
 	}
 
 	if missing > baselineCount {
-		t.Fatalf("doctest coverage regressed: %d methods lack a ```example doctest (baseline %d). "+
+		t.Fatalf("doctest coverage regressed: %d methods lack a doctest (baseline %d). "+
 			"New lib methods must ship with doctests (docs/CONVENTIONS.md).", missing, baselineCount)
 	}
 	if missing < baselineCount {

@@ -14,19 +14,6 @@ type WrapperPackageInfo struct {
 	PkgName    string // short package name (e.g., "strings")
 }
 
-// contribPackages are the vm/contrib plugin packages that self-register their
-// primitives (CUE, TupleSpace, ConstraintStore, DuckDB, gRPC, SQLite) via
-// init() + vm.RegisterContrib. Embedded build mains MUST blank-import these or
-// the primitives are absent at runtime ("Message not understood"). This list
-// must mirror the contrib imports in cmd/mag/main.go.
-var contribPackages = []string{
-	"vm/contrib/cue",
-	"vm/contrib/duckdb",
-	"vm/contrib/ganso",
-	"vm/contrib/grpc",
-	"vm/contrib/sqlite",
-}
-
 func detectModulePath(projectDir string) (string, error) {
 	goModPath := filepath.Join(projectDir, "go.mod")
 	data, err := os.ReadFile(goModPath)
@@ -50,8 +37,8 @@ type EmbeddedBuildOptions struct {
 	Namespace      string // e.g. "ProcyonPark" — from maggie.toml [project] namespace
 	WrapDir        string // optional: directory containing gowrap packages
 	WrapperPkgs    []WrapperPackageInfo
-	ProjectDir     string // project root (must have go.mod if WrapperPkgs non-empty)
-	MaggieDir      string // path to maggie repo (for go.mod replace)
+	ProjectDir     string   // project root (must have go.mod if WrapperPkgs non-empty)
+	MaggieDir      string   // path to maggie repo (for go.mod replace)
 	ExtraGoModDirs []string // additional dirs whose go.mod should be merged (e.g., deps with go-wrap)
 	Verbose        bool
 }
@@ -526,12 +513,6 @@ func generateEmbeddedMain(maggieModule, entryPoint, namespace, projectDir, wrapD
 	fmt.Fprintf(&b, "\t\"%s/compiler\"\n", maggieModule)
 	fmt.Fprintf(&b, "\t\"%s/vm\"\n", maggieModule)
 
-	// Blank-import contrib plugins so their init() registers primitives
-	// (CUE, TupleSpace, etc.) before vm.NewVM() applies contribs.
-	for _, pkg := range contribPackages {
-		fmt.Fprintf(&b, "\t_ \"%s/%s\"\n", maggieModule, pkg)
-	}
-
 	// Import wrapper packages if any
 	if len(wrapperPkgs) > 0 {
 		wrapModule := "mag-embedded-build"
@@ -656,4 +637,3 @@ func copyDir(src, dst string) error {
 		return os.WriteFile(target, data, info.Mode())
 	})
 }
-

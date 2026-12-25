@@ -1,304 +1,157 @@
 """
-Integer values represented as tagged pointers for efficient arithmetic.
-
-SmallInteger is the primary numeric type in Maggie, storing exact
-integers in the 48-bit range. Arithmetic operators (+, -, *, /, \\, //),
-comparisons (<, >, <=, >=, =), and iteration (timesRepeat:, to:do:,
-to:by:do:) are implemented as primitives for performance. When
-arithmetic overflows SmallInteger range, the result is automatically
-promoted to BigInteger. The methods below provide higher-level numeric
-operations built on those primitives.
+An Integer of up to 48 bits, which takes no memory of its own.
 
 ```test
 3 + 4 >>> 7
-10 - 3 >>> 7
-6 * 7 >>> 42
-10 / 3 >>> 3
-10 \\ 3 >>> 1
-```
-
-```example
-"Smalltalk-style iteration"
-| sum <Integer> |
-sum := 0.
-1 to: 100 do: [:i | sum := sum + i].
-sum
+10 / 4 >>> 5/2
+10 // 4 >>> 2
 ```
 """
-SmallInteger subclass: Number
+SmallInteger subclass: Integer
+
+  # --- Arithmetic and comparison ---
 
   """
-  Return the negation of the receiver.
+  Answer the sum.
 
   ```test
-  5 negated >>> -5
-  -3 negated >>> 3
-  0 negated >>> 0
+  3 + 4 >>> 7
   ```
   """
-  method: negated ^<Integer> [
-      ^0 - self
-  ]
+  method: + other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return the absolute value of the receiver.
+  Answer the difference.
 
   ```test
-  -5 abs >>> 5
-  5 abs >>> 5
-  0 abs >>> 0
+  3 - 4 >>> -1
   ```
   """
-  method: abs ^<Integer> [
-      self < 0 ifTrue: [^self negated].
-      ^self
-  ]
+  method: - other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return -1, 0, or 1 indicating the sign of the receiver.
+  Answer the product.
 
   ```test
-  -42 sign >>> -1
-  0 sign >>> 0
-  17 sign >>> 1
+  6 * 7 >>> 42
   ```
   """
-  method: sign ^<Integer> [
-      self < 0 ifTrue: [^-1].
-      self > 0 ifTrue: [^1].
-      ^0
-  ]
-
-  # max:, min:, between:and: inherited from Magnitude
+  method: * other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return true if the receiver is divisible by 2.
+  Divide exactly: the result is a Fraction unless it comes out whole.
 
   ```test
-  4 even >>> true
-  7 even >>> false
-  0 even >>> true
+  10 / 4 >>> 5/2
+  10 / 5 >>> 2
   ```
   """
-  method: even ^<Boolean> [
-      ^(self \\ 2) = 0
-  ]
+  method: / other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return true if the receiver is not divisible by 2.
+  Divide and round down to an Integer.
 
   ```test
-  7 odd >>> true
-  4 odd >>> false
-  0 odd >>> false
+  -7 // 2 >>> -4
   ```
   """
-  method: odd ^<Boolean> [
-      ^self even not
-  ]
+  method: // other <Number> ^<Integer> [ <primitive> ]
 
   """
-  Return true if the receiver is greater than zero.
+  Answer the remainder of //, which has the sign of the argument.
 
   ```test
-  5 positive >>> true
-  -3 positive >>> false
-  0 positive >>> false
-  ```
-  """
-  method: positive ^<Boolean> [
-      ^self > 0
-  ]
-
-  """
-  Return true if the receiver is less than zero.
-
-  ```test
-  -3 negative >>> true
-  5 negative >>> false
-  0 negative >>> false
-  ```
-  """
-  method: negative ^<Boolean> [
-      ^self < 0
-  ]
-
-  """
-  Return true if the receiver is zero.
-
-  ```test
-  0 isZero >>> true
-  1 isZero >>> false
-  -1 isZero >>> false
-  ```
-  """
-  method: isZero ^<Boolean> [
-      ^self = 0
-  ]
-
-  # Iteration
-  # Note: timesRepeat:, to:do:, and to:by:do: are implemented as primitives.
-  # Do NOT define them here — compiled methods would override the primitives
-  # and cause performance issues by creating new blocks on each iteration.
-
-  """
-  Return the factorial of the receiver (n!).
-  The receiver must be non-negative.
-
-  ```test
-  0 factorial >>> 1
-  1 factorial >>> 1
-  5 factorial >>> 120
-  10 factorial >>> 3628800
-  ```
-
-  ```example
-  "Build a table of factorials"
-  1 to: 8 do: [:n |
-      (n printString, '! = ', n factorial printString) print
-  ]
-  ```
-  """
-  method: factorial ^<Integer> [
-      | result |
-      self < 0 ifTrue: [^self error: 'factorial is undefined for negative integers'].
-      result := 1.
-      1 to: self do: [:i | result := result * i].
-      ^result
-  ]
-
-  """
-  Return the greatest common divisor of the receiver and the argument
-  using Euclid's algorithm.
-
-  ```test
-  12 gcd: 8 >>> 4
-  7 gcd: 5 >>> 1
-  100 gcd: 75 >>> 25
-  0 gcd: 5 >>> 5
-  -12 gcd: 8 >>> 4
-  ```
-  """
-  method: gcd: other <Integer> ^<Integer> [
-      other = 0 ifTrue: [^self abs].
-      ^other gcd: (self \\ other)
-  ]
-
-  """
-  Return the least common multiple of the receiver and the argument.
-
-  ```test
-  4 lcm: 6 >>> 12
-  3 lcm: 5 >>> 15
-  7 lcm: 7 >>> 7
-  0 lcm: 0 >>> 0
-  ```
-  """
-  method: lcm: other <Integer> ^<Integer> [
-      (self = 0 or: [other = 0]) ifTrue: [^0].
-      ^(self * other) abs // (self gcd: other)
-  ]
-
-  """
-  Return the decimal string representation of the receiver.
-
-  ```test
-  42 printString >>> '42'
-  -7 printString >>> '-7'
-  0 printString >>> '0'
-  ```
-  """
-  method: printString ^<String> [
-      ^self primPrintString
-  ]
-
-  # --- Arithmetic primitives ---
-
-  """Return the sum of the receiver and the argument."""
-  method: + other <Integer> ^<Integer> [ <primitive> ]
-
-  """Return the difference of the receiver and the argument."""
-  method: - other <Integer> ^<Integer> [ <primitive> ]
-
-  """Return the product of the receiver and the argument."""
-  method: * other <Integer> ^<Integer> [ <primitive> ]
-
-  """Return the integer quotient of the receiver divided by the argument (truncated toward zero)."""
-  method: / other <Integer> ^<Integer> [ <primitive> ]
-
-  """Return the integer quotient of the receiver divided by the argument (truncated toward negative infinity)."""
-  method: // other <Integer> ^<Integer> [ <primitive> ]
-
-  """
-  Return the receiver modulo the argument, rounded toward negative infinity:
-  the result has the sign of the argument, so it pairs with //
-  ((a // b) * b + (a \\ b) = a). Use rem: for the remainder that pairs with /.
-
-  ```test
-  17 \\ 5 >>> 2
   -7 \\ 2 >>> 1
-  7 \\ -2 >>> -1
-  -7 \\ -2 >>> -1
   ```
   """
-  method: \\ other <Integer> ^<Integer> [ <primitive> ]
+  method: \\ other <Number> ^<Number> [ <primitive> ]
 
   """
-  Return the remainder of the receiver divided by the argument, truncated
-  toward zero: the result has the sign of the receiver, so it pairs with /
-  ((a / b) * b + (a rem: b) = a).
+  Divide and round towards zero.
 
   ```test
-  17 rem: 5 >>> 2
-  -7 rem: 2 >>> -1
-  7 rem: -2 >>> 1
-  ```
-
-  ```example
-  "rem: keeps the receiver's sign; \\ takes the divisor's"
-  {-7 rem: 2. -7 \\ 2}
+  -7 quo: 2 >>> -3
   ```
   """
-  method: rem: other <Integer> ^<Integer> [ <primitive> ]
+  method: quo: other <Number> ^<Integer> [ <primitive> ]
 
-  # --- Comparison primitives ---
+  """
+  Answer the remainder of quo:, which has the sign of the receiver.
 
-  """Return true if the receiver is less than the argument."""
-  method: < other <Integer> ^<Boolean> [ <primitive> ]
+  ```test
+  -7 rem: 2 >>> -1
+  ```
+  """
+  method: rem: other <Number> ^<Number> [ <primitive> ]
 
-  """Return true if the receiver is greater than the argument."""
-  method: > other <Integer> ^<Boolean> [ <primitive> ]
+  """
+  Answer whether the receiver is less than other.
 
-  """Return true if the receiver is less than or equal to the argument."""
-  method: <= other <Integer> ^<Boolean> [ <primitive> ]
+  ```test
+  3 < 4 >>> true
+  ```
+  """
+  method: < other <Number> ^<Boolean> [ <primitive> ]
 
-  """Return true if the receiver is greater than or equal to the argument."""
-  method: >= other <Integer> ^<Boolean> [ <primitive> ]
+  """
+  Answer whether the receiver is greater than other.
 
-  """Return true if the receiver equals the argument."""
+  ```test
+  3 > 4 >>> false
+  ```
+  """
+  method: > other <Number> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver is not greater than other.
+
+  ```test
+  3 <= 3 >>> true
+  ```
+  """
+  method: <= other <Number> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the receiver is not less than other.
+
+  ```test
+  3 >= 4 >>> false
+  ```
+  """
+  method: >= other <Number> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether other is the same number, of whatever class.
+
+  ```test
+  3 = 3.0 >>> true
+  ```
+  """
   method: = other <Object> ^<Boolean> [ <primitive> ]
 
-  # --- Bitwise primitives ---
+  """
+  Equal numbers have equal hashes, whatever their classes.
 
-  """Return the bitwise AND of the receiver and the argument."""
-  method: bitAnd: other <Integer> ^<Integer> [ <primitive> ]
+  ```test
+  3 hash = 3.0 hash >>> true
+  ```
+  """
+  method: hash ^<Integer> [ <primitive> ]
 
-  """Return the bitwise OR of the receiver and the argument."""
-  method: bitOr: other <Integer> ^<Integer> [ <primitive> ]
+  """
+  Answer the largest SmallInteger. Larger Integers are BigIntegers.
 
-  """Return the bitwise XOR of the receiver and the argument."""
-  method: bitXor: other <Integer> ^<Integer> [ <primitive> ]
+  ```test
+  SmallInteger maxVal >>> 140737488355327
+  ```
+  """
+  classMethod: maxVal ^<SmallInteger> [ ^140737488355327 ]
 
-  """Shift the receiver left by count bits (negative count shifts right)."""
-  method: bitShift: count <Integer> ^<Integer> [ <primitive> ]
+  """
+  Answer the smallest SmallInteger.
 
-  # --- Iteration primitives ---
-
-  """Evaluate block the receiver number of times."""
-  method: timesRepeat: block [ <primitive> ]
-
-  """Evaluate block with each integer from the receiver to stop, inclusive."""
-  method: to: stop <Integer> do: block [ <primitive> ]
-
-  """Evaluate block with each integer from the receiver to stop, stepping by step."""
-  method: to: stop <Integer> by: step <Integer> do: block [ <primitive> ]
+  ```test
+  SmallInteger minVal + SmallInteger maxVal >>> -1
+  ```
+  """
+  classMethod: minVal ^<SmallInteger> [ ^-140737488355328 ]

@@ -62,10 +62,10 @@ func TestInspector_EvaluateInDictionary(t *testing.T) {
 	dictObj := vmInst.Registry().GetDictionaryObject(dict)
 
 	nameKey := vmInst.Symbols.SymbolValue("name")
-	dictObj.Set(vmInst.Registry(), nameKey, vmInst.Registry().NewStringValue("Alice"))
+	dictObj.SetKey(vmInst, nameKey, vmInst.Registry().NewStringValue("Alice"))
 
 	ageKey := vmInst.Symbols.SymbolValue("age")
-	dictObj.Set(vmInst.Registry(), ageKey, vm.FromSmallInt(30))
+	dictObj.SetKey(vmInst, ageKey, vm.FromSmallInt(30))
 
 	// self size
 	result := vmInst.Send(compilerClass, "evaluate:in:", []vm.Value{

@@ -1,86 +1,140 @@
 """
-A reference to a process on a remote Maggie node. Created via
-`Node>>processNamed:`. Supports fire-and-forget messaging
-(`cast:with:`) and request-response (`asyncSend:with:`).
+A process on another node. It comes from `Node>>processNamed:`, from
+`spawnOn:`, or in a message: a `Process` that is sent to another node arrives as
+one of these. It understands what makes sense from afar of what a `Process`
+does. `Process>>monitor:` takes it as well.
 
 ```example
-| node <Node> worker <RemoteProcess> future <Future> result <Integer> |
-node := Node connect: 'localhost:8081'.
-worker := node processNamed: 'compute'.
-
-"Fire-and-forget"
-worker cast: #logEvent: with: eventData.
-
-"Request-response (returns a Future)"
-future := worker asyncSend: #compute: with: 42.
-result := future await.
+| counter <RemoteProcess> |
+counter := node processNamed: 'counter'.
+counter send: #add: with: 5.
+(counter asyncSend: #total with: nil) await
 ```
+
+An object in a message arrives as a copy, and its class must exist on the other
+node, with the same instance variables. Channels and Processes arrive as
+references. Mutexes, Futures and the like, open files and blocks cannot be sent:
+trying to signals `RemoteError`.
 """
 RemoteProcess subclass: Object
-  instanceVars: node <Node> name <String>
 
   """
-  The name of the remote process.
-  """
-  method: name ^<String> [
-      ^name
-  ]
+  Send a value to the mailbox of the process. Answers whether it is on its way,
+  which is `false` if the connection is lost. Messages arrive in the order they
+  were sent. Nothing tells whether one arrived: it does not if the process has
+  ended, or lags behind so far that its mailbox is full (4096 messages). Where
+  that matters use `asyncSend:with:`, or a Channel, which makes the sender wait.
 
-  """
-  The Node connection this process belongs to.
-  """
-  method: node ^<Node> [
-      ^node
-  ]
-
-  """
-  Fire-and-forget: send a message to the remote process without
-  waiting for a response. Returns true if the send was initiated.
-
-  ```example
-  worker cast: #log: with: 'hello'
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  (worker send: 5) >>> true
   ```
   """
-  method: cast: selector <Symbol> with: payload ^<Boolean> ! <Network> [
-      ^self primCast: selector with: payload
-  ]
+  method: send: value ^<Boolean> ! <Network> [ <primitive> ]
 
   """
-  Request-response: send a message to the remote process and return a Future
-  that resolves with the remote process's REPLY value.
+  Like `send:`, for a message with a selector.
 
-  The target receives a `MailboxMessage` for which `isRequest` is true; it
-  answers by sending `reply:` to that message. The reply travels back as its own
-  signed envelope and resolves this Future. If delivery fails (no such process,
-  mailbox full, permission denied) or the remote node dies before replying, the
-  Future resolves with an error instead.
-
-  Requirement: the responding node must have a connection back to this node
-  (e.g. both nodes `connect:` to each other) so the reply can be routed. If the
-  target never sends `reply:`, this Future stays pending — await it with a
-  timeout.
-
-  ```example
-  | future <Future> result <Integer> |
-  future := worker asyncSend: #compute: with: 42.
-  result := future await.        "=> the value the remote handler replied with"
-  ```
-
-  The remote handler side looks like:
-
-  ```example
-  | msg <MailboxMessage> |
-  [ msg := Process receive.
-    msg isRequest ifTrue: [ msg reply: (self compute: msg payload) ] ] repeat
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  (worker send: #double: with: 5) >>> true
   ```
   """
-  method: asyncSend: selector <Symbol> with: payload ^<Future> ! <Network> [
-      ^self primAsyncSend: selector with: payload
-  ]
+  method: send: selector <Symbol> with: payload ^<Boolean> ! <Network> [ <primitive> ]
 
   """
-  Return a string representation.
+  Send a message that asks for a reply, and answer a Future of that. It fails if
+  there is no such process, if the process ends without a reply, and if the
+  connection is lost. See `Process>>asyncSend:with:`.
+
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  (worker asyncSend: #double: with: 21) await >>> 42
+  ```
   """
-  method: printString ^<String> [
-      ^'a RemoteProcess(', name, ')'
+  method: asyncSend: selector <Symbol> with: payload ^<Future> ! <Network> [ <primitive> ]
+
+  """
+  Terminate the process, as `Process>>terminate` does. It must not be one that
+  is only known by its name.
+
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  worker terminate.
+  worker wait >>> nil
+  ```
+  """
+  method: terminate ! <Network> [ <primitive> ]
+
+  """
+  Ask whether the process is still running.
+
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  worker isAlive >>> true
+  ```
+  """
+  method: isAlive ^<Boolean> ! <Network> [ <primitive> ]
+
+  """
+  Ask whether the process has ended, or cannot be reached any more.
+
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  worker isTerminated >>> false
+  ```
+  """
+  method: isTerminated ^<Boolean> ! <Network> [ ^self isAlive not ]
+
+  """
+  Wait until the process has ended, and answer its result, or signal the
+  exception that ended it.
+
+  ```test
+  ([3 + 4] spawnOn: Node loopback) wait >>> 7
+  ```
+  """
+  method: wait ! <Network, Process> [ <primitive> ]
+
+  """
+  Like `wait`, but evaluate a block and answer its value if the process has not
+  ended after ms milliseconds.
+
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  (worker wait: 1 ifTimeout: ['busy']) >>> 'busy'
+  ```
+  """
+  method: wait: ms <Integer> ifTimeout: aBlock <Block> ! <Network, Process> [ <primitive> ]
+
+  """
+  Answer the node that the process runs on.
+
+  ```test
+  worker := [[| m | m := Process receive. m isRequest ifTrue: [m reply: m payload * 2]] repeat] spawnOn: Node loopback.
+  worker node address >>> 'loopback'
+  ```
+  """
+  method: node ^<Node> [ <primitive> ]
+
+  """
+  Answer the name that the process was looked up by, or nil.
+
+  ```test
+  (Node loopback processNamed: 'jobs') name >>> 'jobs'
+  ```
+  """
+  method: name ^<String> [ <primitive> ]
+
+  """
+  Append what the process is, and where.
+
+  ```test
+  (Node loopback processNamed: 'jobs') printString >>> 'a RemoteProcess (jobs on loopback)'
+  ```
+  """
+  method: printOn: aStream [
+      aStream nextPutAll: 'a RemoteProcess ('.
+      self name ifNotNil: [:name | aStream nextPutAll: name; nextPutAll: ' on '].
+      aStream nextPutAll: self node address; nextPut: $)
   ]

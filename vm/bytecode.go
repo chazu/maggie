@@ -43,8 +43,6 @@ const (
 	OpStoreGlobal   Opcode = 0x25 // store into global (16-bit index)
 	OpPushCaptured  Opcode = 0x26 // push captured variable (8-bit index)
 	OpStoreCaptured Opcode = 0x27 // store into captured variable (8-bit index)
-	OpPushHomeTemp  Opcode = 0x28 // push temp from home frame (8-bit index) - for blocks
-	OpStoreHomeTemp Opcode = 0x29 // store into temp in home frame (8-bit index) - for blocks
 	OpMakeCell      Opcode = 0x2A // create cell from top of stack, push cell reference
 	OpCellGet       Opcode = 0x2B // pop cell reference, push contained value
 	OpCellSet       Opcode = 0x2C // pop value, pop cell, store value in cell, push value
@@ -151,11 +149,9 @@ var opcodeTable = map[Opcode]OpcodeInfo{
 	OpStoreGlobal:   {"STORE_GLOBAL", 2, 0},
 	OpPushCaptured:  {"PUSH_CAPTURED", 1, 1},
 	OpStoreCaptured: {"STORE_CAPTURED", 1, 0},
-	OpPushHomeTemp:  {"PUSH_HOME_TEMP", 1, 1},
-	OpStoreHomeTemp: {"STORE_HOME_TEMP", 1, 0},
-	OpMakeCell:      {"MAKE_CELL", 0, 0},  // pops value, pushes cell (net 0)
-	OpCellGet:       {"CELL_GET", 0, 0},   // pops cell, pushes value (net 0)
-	OpCellSet:       {"CELL_SET", 0, -1},  // pops value, pops cell, stores, pushes value (net -1)
+	OpMakeCell:      {"MAKE_CELL", 0, 0},      // pops value, pushes cell (net 0)
+	OpCellGet:       {"CELL_GET", 0, 0},       // pops cell, pushes value (net 0)
+	OpCellSet:       {"CELL_SET", 0, -1},      // pops value, pops cell, stores, pushes value (net -1)
 	OpPushClassVar:  {"PUSH_CLASSVAR", 2, 1},  // pushes class variable value
 	OpStoreClassVar: {"STORE_CLASSVAR", 2, 0}, // pops value, stores in class var
 
@@ -217,6 +213,15 @@ func (op Opcode) Info() OpcodeInfo {
 	return OpcodeInfo{Name: fmt.Sprintf("UNKNOWN_%02X", byte(op)), OperandBytes: 0, StackEffect: 0}
 }
 
+// operandBytes is opcodeTable's OperandBytes by opcode, for passes that step
+// through bytecode.
+var operandBytes = func() (sizes [256]uint8) {
+	for op, info := range opcodeTable {
+		sizes[op] = uint8(info.OperandBytes)
+	}
+	return sizes
+}()
+
 // Name returns the human-readable name for an opcode.
 func (op Opcode) Name() string {
 	return op.Info().Name
@@ -224,7 +229,7 @@ func (op Opcode) Name() string {
 
 // OperandBytes returns the number of operand bytes for an opcode.
 func (op Opcode) OperandBytes() int {
-	return op.Info().OperandBytes
+	return int(operandBytes[op])
 }
 
 // String implements the Stringer interface.
@@ -322,8 +327,8 @@ func (b *BytecodeBuilder) EmitCreateObject(classIndex uint16, nSlots uint8) {
 // Label represents a forward reference in bytecode.
 type Label struct {
 	resolved bool
-	position int    // position to patch (if unresolved) or target (if resolved)
-	refs     []int  // positions that reference this label
+	position int   // position to patch (if unresolved) or target (if resolved)
+	refs     []int // positions that reference this label
 }
 
 // NewLabel creates an unresolved label.
@@ -503,7 +508,7 @@ func DisassembleInstruction(r *BytecodeReader) string {
 		v := r.ReadInt8()
 		return fmt.Sprintf("%04d  %s %d", pos, info.Name, v)
 
-	case OpPushTemp, OpPushIvar, OpStoreTemp, OpStoreIvar, OpPushCaptured, OpStoreCaptured, OpPushHomeTemp, OpStoreHomeTemp:
+	case OpPushTemp, OpPushIvar, OpStoreTemp, OpStoreIvar, OpPushCaptured, OpStoreCaptured:
 		idx := r.ReadOperandByte()
 		return fmt.Sprintf("%04d  %s %d", pos, info.Name, idx)
 

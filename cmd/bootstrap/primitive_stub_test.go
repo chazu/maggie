@@ -111,13 +111,13 @@ func TestFloatMathThroughBootstrap(t *testing.T) {
 		{"sin", 1.0, nil, math.Sin(1.0)},
 		{"cos", 0.0, nil, 1.0},
 		{"tan", 0.0, nil, 0.0},
-		{"asin", 0.0, nil, 0.0},
-		{"acos", 1.0, nil, 0.0},
-		{"atan", 0.0, nil, 0.0},
+		{"arcSin", 0.0, nil, 0.0},
+		{"arcCos", 1.0, nil, 0.0},
+		{"arcTan", 0.0, nil, 0.0},
 		{"ln", 1.0, nil, 0.0},
-		{"log10", 100.0, nil, 2.0},
+		{"log", 100.0, nil, 2.0},
 		{"exp", 0.0, nil, 1.0},
-		{"pow:", 2.0, []vm.Value{vm.FromFloat64(10.0)}, 1024.0},
+		{"primPow:", 2.0, []vm.Value{vm.FromFloat64(10.0)}, 1024.0},
 	}
 
 	for _, tt := range tests {

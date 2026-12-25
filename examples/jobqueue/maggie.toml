@@ -1,0 +1,14 @@
+[project]
+name = "jobqueue"
+namespace = "JobQueue"
+version = "1.0.0"
+description = "A service that evaluates jobs in a pool of supervised workers"
+
+[source]
+dirs = ["src"]
+entry = "JobQueue::Main.start"
+
+[test]
+dirs = ["test"]
+entry = "JobQueue::Soak.test"
+timeout = 60000

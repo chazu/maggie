@@ -56,9 +56,7 @@ Semaphore subclass: Object
   (Semaphore new: 5) available  "=> 5"
   ```
   """
-  classMethod: new: capacity <Integer> ^<Semaphore> [
-      ^self primNew: capacity
-  ]
+  classMethod: new: capacity <Integer> ^<Semaphore> [ <primitive> ]
 
   """
   Create a binary semaphore with a single permit.
@@ -68,9 +66,7 @@ Semaphore subclass: Object
   Semaphore new available  "=> 1"
   ```
   """
-  classMethod: new ^<Semaphore> [
-      ^self primNew: 1
-  ]
+  classMethod: new ^<Semaphore> [ <primitive> ]
 
   """
   Acquire a permit, blocking if none are available. Use
@@ -83,9 +79,7 @@ Semaphore subclass: Object
   sem release
   ```
   """
-  method: acquire ! <Process> [
-      ^self primAcquire
-  ]
+  method: acquire ! <Process> [ <primitive> ]
 
   """
   Release a permit back to the semaphore, potentially unblocking
@@ -100,9 +94,7 @@ Semaphore subclass: Object
   s available     "=> 1"
   ```
   """
-  method: release [
-      ^self primRelease
-  ]
+  method: release [ <primitive> ]
 
   """
   Try to acquire a permit without blocking. Returns `true` if a
@@ -117,9 +109,7 @@ Semaphore subclass: Object
   s tryAcquire                   "=> false"
   ```
   """
-  method: tryAcquire ^<Boolean> [
-      ^self primTryAcquire
-  ]
+  method: tryAcquire ^<Boolean> [ <primitive> ]
 
   """
   Return the number of currently available permits.
@@ -134,9 +124,7 @@ Semaphore subclass: Object
   s available                    "=> 1"
   ```
   """
-  method: available ^<Integer> [
-      ^self primAvailable
-  ]
+  method: available ^<Integer> [ <primitive> ]
 
   """
   Return the total permit capacity of the semaphore.
@@ -146,9 +134,7 @@ Semaphore subclass: Object
   (Semaphore new: 10) capacity  "=> 10"
   ```
   """
-  method: capacity ^<Integer> [
-      ^self primCapacity
-  ]
+  method: capacity ^<Integer> [ <primitive> ]
 
   """
   Evaluate `aBlock` while holding a permit. The permit is
@@ -164,9 +150,7 @@ Semaphore subclass: Object
   s available                         "=> 1"
   ```
   """
-  method: critical: aBlock ! <Process> [
-      ^self primCritical: aBlock
-  ]
+  method: critical: aBlock ! <Process> [ <primitive> ]
 
   """
   Alias for `critical:`. Evaluate `aBlock` while holding a permit.
@@ -243,6 +227,4 @@ Semaphore subclass: Object
   "=> 'a Semaphore (3/3 available)'"
   ```
   """
-  method: printString ^<String> [
-      ^'a Semaphore (', self available printString, '/', self capacity printString, ' available)'
-  ]
+  method: printOn: aStream [ aStream nextPutAll: 'a Semaphore ('; print: self available; nextPut: $/; print: self capacity; nextPutAll: ' available)' ]

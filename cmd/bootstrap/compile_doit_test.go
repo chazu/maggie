@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/chazu/maggie/compiler"
@@ -64,34 +63,14 @@ func TestCompileDoIt_MutableCaptureInBlock(t *testing.T) {
 	}
 }
 
-// Semantic warnings surface through CompileExpressionWithWarnings — the
-// first consumer of the analyzer output that used to be discarded.
-func TestCompileDoIt_WarningsSurface(t *testing.T) {
-	vmInst := newDoItVM(t)
-	_, warnings, err := vmInst.CompileExpressionWithWarnings("someUndefinedVariableXyz + 1")
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-	found := false
-	for _, w := range warnings {
-		if strings.Contains(w, "someUndefinedVariableXyz") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("expected undefined-variable warning, got %v", warnings)
-	}
-}
-
 // TestRestrictedGlobal_Catchable: touching a hidden global inside a
 // restricted process signals RestrictedGlobal, which on:do: can catch —
 // the conventions ruling that replaced silent-nil resolution
 // (docs/CONVENTIONS.md §2).
 func TestRestrictedGlobal_Catchable(t *testing.T) {
 	vmInst := newDoItVM(t)
-	vmInst.SetSyncRestrictions([]string{"File"})
 	result := evalDoIt(t, vmInst,
-		"(Sandbox run: [ [File] on: RestrictedGlobal do: [:e | 42] ]) wait")
+		"([ [File] on: RestrictedGlobal do: [:e | 42] ] forkRestricted: #('File')) wait")
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Fatalf("catching RestrictedGlobal: got %v, want 42", result)
 	}

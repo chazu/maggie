@@ -372,7 +372,7 @@ func TestIntegrationAbs(t *testing.T) {
 
 	// Compile abs method (different from primitive)
 	source := `myAbs
-	self < 0 ifTrue: [^self negated].
+	self < 0 ifTrue: [^0 - self].
 	^self`
 
 	method, err := Compile(source, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), nil)
@@ -404,9 +404,9 @@ func TestIntegrationLargeIntLiterals(t *testing.T) {
 		want   string
 	}{
 		{"200000000000000", "200000000000000"},           // exceeds SmallInt, fits int64
-		{"200000000000000 + 1", "200000000000001"},        // exact arithmetic
-		{"9007199254740993", "9007199254740993"},          // would lose low bit as float64
-		{"99999999999999999999", "99999999999999999999"},  // exceeds int64
+		{"200000000000000 + 1", "200000000000001"},       // exact arithmetic
+		{"9007199254740993", "9007199254740993"},         // would lose low bit as float64
+		{"99999999999999999999", "99999999999999999999"}, // exceeds int64
 		{"99999999999999999999 + 1", "100000000000000000000"},
 	}
 	for _, tc := range cases {
@@ -504,15 +504,13 @@ func TestIntegrationRetryContinuation(t *testing.T) {
 	}
 }
 
-// TestIntegrationResumeReturnsValue guards the regression where e resume:<v>
-// dropped the value and returned the zero Value (decoding as 0) because the
-// Resume outcome reused handlerDone and was overwritten by the normal-completion
-// fall-through.
+// TestIntegrationResumeReturnsValue checks that e resume: v makes the signal
+// itself answer v and carries on from there, rather than ending the on:do:.
 func TestIntegrationResumeReturnsValue(t *testing.T) {
 	vmInst := vm.NewVM()
 	source := `run
     | r |
-    r := [Warning signal: 'w'. 77] on: Warning do: [:e | e resume: 100].
+    r := [(Warning signal: 'w') + 1] on: Warning do: [:e | e resume: 100].
     ^r`
 	method, err := Compile(source, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), nil)
 	if err != nil {
@@ -526,7 +524,7 @@ func TestIntegrationResumeReturnsValue(t *testing.T) {
 	if execErr != nil {
 		t.Fatalf("execute error: %v", execErr)
 	}
-	if !result.IsSmallInt() || result.SmallInt() != 100 {
-		t.Errorf("resume: dropped its value: got %v, want 100", result)
+	if !result.IsSmallInt() || result.SmallInt() != 101 {
+		t.Errorf("resume: did not continue at the signal: got %v, want 101", result)
 	}
 }

@@ -1,0 +1,11 @@
+"A script: run it with `mag examples/scripts/hello.mag`. The statements at the end of a
+ file run in order. Classes, if the script needs any, come before them."
+'Hello, World!' println.
+
+"Integers have no limit, and division is exact."
+50 factorial println.
+(1 / 3 + (1 / 6)) println.
+
+"Messages are read from left to right: unary first, then binary, then keyword."
+(3 + 4 * 2) println.
+(17 \\ 5 max: 1 + 2) println

@@ -1,0 +1,35 @@
+"""Standard output, as a stream."""
+Transcript subclass: Object
+
+  """Write anObject's displayString."""
+  classMethod: show: anObject ^<Self> [ anObject displayString print ]
+
+  """Write anObject's displayString."""
+  classMethod: display: anObject ^<Self> [ anObject displayString print ]
+
+  """Write anObject's printString."""
+  classMethod: print: anObject ^<Self> [ anObject printString print ]
+
+  """Write anObject's displayString and a line break."""
+  classMethod: showln: anObject ^<Self> [ anObject displayString println ]
+
+  """Write anObject's displayString; easy to repeat."""
+  classMethod: << anObject ^<Self> [ anObject displayString print ]
+
+  """Write the characters of a String."""
+  classMethod: nextPutAll: aString <String> [ ^aString print ]
+
+  """Write a Character."""
+  classMethod: nextPut: aCharacter <Character> [ aCharacter asString print. ^aCharacter ]
+
+  """Write a line break."""
+  classMethod: cr ^<Self> [ String lf print ]
+
+  """Write a line break."""
+  classMethod: nl ^<Self> [ String lf print ]
+
+  """Write a tab."""
+  classMethod: tab ^<Self> [ String tab print ]
+
+  """Write a space."""
+  classMethod: space ^<Self> [ ' ' print ]

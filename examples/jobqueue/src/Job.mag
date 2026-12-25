@@ -1,0 +1,56 @@
+namespace: 'JobQueue'
+
+"""
+An expression to evaluate, and what became of it. Its state goes from #queued to
+#running and then to #done or #failed, or back to #queued if the worker died.
+Only the queue and the worker that has the job change it.
+
+```test
+job := Job new setId: 1 source: '3 + 4'.
+job state >>> #queued
+job finish: #done with: '7'.
+job asDictionary at: 'result' >>> '7'
+```
+"""
+Job subclass: Object
+  instanceVars: id source state attempts result finished
+
+  method: setId: anInteger source: aString [
+      id := anInteger.
+      source := aString.
+      state := #queued.
+      attempts := 0.
+      finished := Channel new
+  ]
+
+  method: id [ ^id ]
+  method: source [ ^source ]
+  method: state [ ^state ]
+  method: attempts [ ^attempts ]
+  method: result [ ^result ]
+  method: isFinished [ ^finished isClosed ]
+
+  method: begin [
+      state := #running.
+      attempts := attempts + 1
+  ]
+
+  method: requeue [ state := #queued ]
+
+  method: finish: aState with: aString [
+      result := aString.
+      state := aState.
+      finished close
+  ]
+
+  "Wait until the job is finished or the time is up. Answer whether it is finished."
+  method: waitAtMost: ms [
+      ^Channel select: {
+          finished onReceive: [:ignored | true].
+          (CancellationContext withTimeout: ms) doneChannel onReceive: [:ignored | self isFinished]
+      }
+  ]
+
+  method: asDictionary [
+      ^#{'id' -> id. 'source' -> source. 'state' -> state asString. 'attempts' -> attempts. 'result' -> result}
+  ]

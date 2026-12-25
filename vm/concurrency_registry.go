@@ -117,7 +117,6 @@ func (cr *ConcurrencyRegistry) CreateProcess(mailboxCapacity ...int) *ProcessObj
 		mailbox: NewMailbox(cap),
 	}
 	proc.state.Store(int32(ProcessRunning))
-	proc.waitGroup.Add(1)
 	return proc
 }
 
@@ -129,7 +128,7 @@ func (cr *ConcurrencyRegistry) ProcessCount() int {
 }
 
 // ---------------------------------------------------------------------------
-// Mutexes, WaitGroups, Semaphores, CancellationContexts, Futures, ArrayLists
+// Mutexes, WaitGroups, Semaphores, CancellationContexts, Futures, lists
 // ---------------------------------------------------------------------------
 
 // RegisterMutex wraps a mutex in a heap Value traced by the Go GC.
@@ -183,32 +182,6 @@ func (cr *ConcurrencyRegistry) GetCancellationContext(v Value) *CancellationCont
 		return nil
 	}
 	return (*CancellationContextObject)(v.ptr)
-}
-
-// RegisterFuture returns a future as a pointer-carrying heap Value.
-func (cr *ConcurrencyRegistry) RegisterFuture(f *FutureObject) Value {
-	return futureToValue(f)
-}
-
-// GetFuture retrieves a future from its Value.
-func (cr *ConcurrencyRegistry) GetFuture(v Value) *FutureObject {
-	if !isFutureValue(v) {
-		return nil
-	}
-	return (*FutureObject)(v.ptr)
-}
-
-// RegisterArrayList wraps an array list in a heap Value traced by the Go GC.
-func (cr *ConcurrencyRegistry) RegisterArrayList(al *ArrayListObject) Value {
-	return makeHeap(kindArrayList, unsafe.Pointer(al))
-}
-
-// GetArrayList retrieves an array list from its Value.
-func (cr *ConcurrencyRegistry) GetArrayList(v Value) *ArrayListObject {
-	if !isArrayListValue(v) {
-		return nil
-	}
-	return (*ArrayListObject)(v.ptr)
 }
 
 // ---------------------------------------------------------------------------

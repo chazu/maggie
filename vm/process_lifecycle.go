@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,7 +22,6 @@ type processKilled struct{}
 // bindProcess ties a forked interpreter to the process it runs, so that
 // finishing the process from outside stops it.
 func (i *Interpreter) bindProcess(proc *ProcessObject) {
-	i.processID = proc.id
 	i.proc = proc
 }
 
@@ -154,11 +154,21 @@ func (vm *VM) lockKillable(mu *sync.Mutex) {
 	}
 }
 
-// HandleForkedPanic is the standard recover() handler for goroutines spawned
-// by fork primitives. If r is nil it is a no-op. NonLocalReturn panics are
-// converted to ExitNormal (matching ExecuteBlockDetached semantics). Any
-// other panic is logged to stderr (with stack trace if MAGGIE_DEBUG=1) and
-// converted to ExitError so callers of primExitReason can observe it.
+const reportDelay = time.Second
+
+// reportDeath prints how proc died, unless that was done or somebody waited
+// for it in the meantime.
+func (vm *VM) reportDeath(proc *ProcessObject) {
+	if text, ok := vm.unreported.LoadAndDelete(proc); ok {
+		fmt.Fprintf(os.Stderr, "Process terminated: %s\n", text)
+	}
+}
+
+// HandleForkedPanic finishes a process whose goroutine panicked with r; nil
+// means that it did not. An exception nobody handled ends the process: whoever
+// waits for it gets the exception, links and monitors get the reason, and with
+// none of these it is reported on stderr rather than lost, though not at once,
+// as somebody may be about to wait.
 func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	if r == nil {
 		return
@@ -166,23 +176,17 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	if _, ok := r.(processKilled); ok {
 		return // already finished by whoever killed it
 	}
-	if nlr, ok := r.(NonLocalReturn); ok {
-		vm.FinishProcess(proc, ExitNormal(nlr.Value))
-		return
-	}
-	// An uncaught Maggie exception (signaled, no on:do: handler in the
-	// forked process) terminates the process with a readable error.
+	proc.mu.Lock()
+	watched := len(proc.links)+len(proc.monitors) > 0 || proc.waiters.Load() > 0
+	proc.mu.Unlock()
 	if sig, ok := r.(SignaledException); ok {
-		msg := "unhandled exception"
-		if sig.Object != nil {
-			if sig.Object.ExceptionClass != nil {
-				msg = sig.Object.ExceptionClass.Name
-			}
-			if text := vm.registry.GetStringContent(sig.Object.MessageText); text != "" {
-				msg += ": " + text
-			}
+		text, _ := FormatUnhandledPanic(vm, r)
+		if !watched {
+			vm.unreported.Store(proc, text)
+			time.AfterFunc(reportDelay, func() { vm.reportDeath(proc) })
 		}
-		vm.FinishProcess(proc, ExitError(fmt.Errorf("%s", msg)))
+		summary, _, _ := strings.Cut(text, "\n")
+		vm.FinishProcess(proc, ExitException(errors.New(summary), sig.Exception))
 		return
 	}
 	stack := debug.Stack()
@@ -194,6 +198,29 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	vm.FinishProcess(proc, ExitError(fmt.Errorf("process panic: %v", r)))
 }
 
+// processOutcome answers the result of a process that has ended, and signals
+// what ended it if that was an error. A terminated process has no result: nil.
+func (vm *VM) processOutcome(proc *ProcessObject) Value {
+	vm.unreported.Delete(proc)
+	reason := proc.ExitReason()
+	if isExceptionValue(reason.ExceptionValue) {
+		return vm.signalCopy(reason.ExceptionValue)
+	}
+	if reason.Error != nil {
+		return vm.SignalPrimitiveError("wait", reason.Error.Error())
+	}
+	return reason.Result
+}
+
+// signalCopy signals an exception that others may get as well. Each gets its own
+// copy, since handling one changes it. The copy keeps the stack trace.
+func (vm *VM) signalCopy(v Value) Value {
+	ex := vm.registry.GetExceptionFromValue(v)
+	own := &ExceptionObject{ExceptionClass: ex.ExceptionClass, MessageText: ex.MessageText, Tag: ex.Tag,
+		Receiver: ex.Receiver, Message: ex.Message, Fields: ex.Fields, CapturedFrames: ex.CapturedFrames}
+	return vm.signalExceptionObject(vm.registry.RegisterExceptionValue(own), own)
+}
+
 // FinishProcess is called when a forked goroutine completes. It sets the
 // exit reason, notifies linked processes and monitors, and cleans up.
 // This replaces direct calls to proc.markDone().
@@ -201,7 +228,7 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 	// One-shot: the goroutine's own completion, an explicit terminate, a
 	// linked-process exit signal, and node-death cleanup can all race to
 	// finish the same process. Only the first proceeds — a second
-	// waitGroup.Done()/close(proc.done) would panic and abort the whole VM.
+	// close(proc.done) would panic and abort the whole VM.
 	if !proc.finished.CompareAndSwap(false, true) {
 		return
 	}
@@ -232,15 +259,8 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 		proc.monitors = nil
 	}
 
-	// Snapshot remote monitors
-	var remoteRefs []*RemoteMonitorRef
-	if len(proc.remoteMonitors) > 0 {
-		remoteRefs = make([]*RemoteMonitorRef, 0, len(proc.remoteMonitors))
-		for _, ref := range proc.remoteMonitors {
-			remoteRefs = append(remoteRefs, ref)
-		}
-		proc.remoteMonitors = nil
-	}
+	watching, requests, selected := proc.myMonitors, proc.requests, proc.selected
+	proc.myMonitors, proc.requests, proc.selected = nil, nil, nil
 
 	proc.mu.Unlock()
 
@@ -252,9 +272,11 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 	vm.UnregisterProcessNamesFor(proc.id)
 	vm.registry.UnregisterProcess(proc.id)
 
-	proc.waitGroup.Done()
 	if proc.mailbox != nil {
 		proc.mailbox.Close()
+	}
+	for channel := range selected {
+		channel.leave(proc)
 	}
 	close(proc.done)
 
@@ -279,10 +301,10 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 		}
 	}
 
-	// Send DOWN notifications to remote watchers
-	for _, rmRef := range remoteRefs {
-		vm.sendRemoteDown(rmRef, reason) // also removes the (node, refID) entry
+	for _, ref := range watching {
+		vm.DemonitorProcess(ref)
 	}
+	failRequests(requests)
 }
 
 // deliverExitSignal handles a linked process death notification.
@@ -302,7 +324,7 @@ func (vm *VM) deliverExitSignal(target *ProcessObject, from *ProcessObject, reas
 		// Deliver as a mailbox message with selector #exit
 		msg := vm.createExitMessage(from, reason)
 		if target.mailbox != nil {
-			target.mailbox.TrySend(msg)
+			target.mailbox.sendNotice(msg)
 		}
 	} else {
 		// Kill the target process with a "linked" signal.
@@ -314,49 +336,20 @@ func (vm *VM) deliverExitSignal(target *ProcessObject, from *ProcessObject, reas
 	}
 }
 
-// deliverDownMessage sends a processDown: notification to a watcher's
-// mailbox. watched is the (just-terminated) process the monitor observed —
-// its pointer Value stays valid after termination, so the watcher can still
-// inspect it.
+// deliverDownMessage tells a process that one which it monitors has ended.
 func (vm *VM) deliverDownMessage(watcher *ProcessObject, ref *MonitorRef, watched *ProcessObject, reason ExitReason) {
-	// Clean up the watcher's myMonitors
-	watcher.mu.Lock()
-	delete(watcher.myMonitors, ref.ID)
-	watcher.mu.Unlock()
-
-	// Payload: [refID, processValue, reasonSymbol, resultValue]
-	// watched is nil for remote monitors (the watched process lives on
-	// another node) — the payload then carries Nil for the process slot.
-	watchedVal := Nil
-	if watched != nil {
-		watchedVal = processToValue(watched)
-	}
-	downInfo := vm.createDownInfo(ref, watched, reason)
-	msg := vm.CreateMailboxMessage(
-		watchedVal,
-		"processDown:",
-		downInfo,
-	)
-
-	if watcher.mailbox != nil {
-		watcher.mailbox.TrySend(msg)
-	}
+	vm.deliverDown(watcher, ref, processToValue(watched), vm.exitReasonToValue(reason), reason.Result)
 }
 
-// createDownInfo builds the payload for a DOWN notification. watched may be
-// nil (remote monitor) — the process slot is then Nil.
-func (vm *VM) createDownInfo(ref *MonitorRef, watched *ProcessObject, reason ExitReason) Value {
-	watchedVal := Nil
-	if watched != nil {
-		watchedVal = processToValue(watched)
+func (vm *VM) deliverDown(watcher *ProcessObject, ref *MonitorRef, watched, reason, result Value) {
+	watcher.mu.Lock()
+	_, wanted := watcher.myMonitors[ref.ID]
+	delete(watcher.myMonitors, ref.ID)
+	watcher.mu.Unlock()
+	if wanted {
+		info := vm.NewArrayWithElements([]Value{FromSmallInt(int64(ref.ID)), watched, reason, result})
+		watcher.mailbox.sendNotice(vm.CreateMailboxMessage(watched, "processDown:", info))
 	}
-	arr := NewObject(vm.ArrayClass.VTable, 4)
-	arr.SetSize(4)
-	arr.SetSlot(0, FromSmallInt(int64(ref.ID)))
-	arr.SetSlot(1, watchedVal)
-	arr.SetSlot(2, vm.exitReasonToValue(reason))
-	arr.SetSlot(3, reason.Result)
-	return arr.ToValue()
 }
 
 // createExitMessage builds a mailbox message for a trapped exit signal.

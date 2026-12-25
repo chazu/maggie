@@ -1,3 +1,5 @@
+namespace: 'MultiTarget'
+
 Server subclass: Object
 
   classMethod: start [

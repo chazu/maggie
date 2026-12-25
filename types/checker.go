@@ -10,11 +10,15 @@ import (
 
 // Diagnostic represents a type checking warning or error.
 type Diagnostic struct {
+	Path    string // empty if the source did not come from a file
 	Pos     compiler.Position
 	Message string
 }
 
 func (d Diagnostic) String() string {
+	if d.Path != "" {
+		return fmt.Sprintf("%s:%d:%d: %s", d.Path, d.Pos.Line, d.Pos.Column, d.Message)
+	}
 	return fmt.Sprintf("line %d, col %d: %s", d.Pos.Line, d.Pos.Column, d.Message)
 }
 
@@ -27,6 +31,7 @@ type Checker struct {
 	VM          *vm.VM
 	Verbose     bool
 	Diagnostics []Diagnostic
+	Path        string // the file being checked, for Diagnostics
 
 	declared     map[string]bool   // class/trait names defined in checked sources
 	superclasses map[string]string // class name -> superclass, from checked sources
@@ -91,6 +96,9 @@ func (c *Checker) CheckSourceFile(sf *compiler.SourceFile) {
 	}
 	for _, method := range sf.Methods {
 		c.checkMethodDef(method, "", false)
+	}
+	if sf.Script != nil {
+		c.checkMethodDef(sf.Script, "UndefinedObject", false)
 	}
 }
 
@@ -252,7 +260,7 @@ func (c *Checker) checkEffects(method *compiler.MethodDef, declared, inferred Ef
 }
 
 func (c *Checker) addDiagnostic(pos compiler.Position, message string) {
-	c.Diagnostics = append(c.Diagnostics, Diagnostic{Pos: pos, Message: message})
+	c.Diagnostics = append(c.Diagnostics, Diagnostic{Path: c.Path, Pos: pos, Message: message})
 }
 
 // DeclareTypes records the class and trait names a source file defines, so

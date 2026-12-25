@@ -760,9 +760,7 @@ func TestHttpServerDoubleStart(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 
 	// Second start should return immediately (already running)
-	srv := vm.vmGetHttpServer(serverVal)
-	if srv != nil {
-		srv.running.Store(true)
+	if srv := vm.vmGetHttpServer(serverVal); srv != nil {
 		result := assertSuccess(t, vm, vm.Send(serverVal, "start", nil), "second start")
 		if result != serverVal {
 			t.Error("second start should answer Success wrapping the receiver immediately")

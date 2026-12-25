@@ -72,12 +72,12 @@ var GlobalEffects = map[string]Effect{
 	"UnixSocketServer": EffectNetwork,
 	"GrpcClient":       EffectNetwork,
 
-	"Process":              EffectProcess,
-	"Channel":              EffectProcess,
-	"Mutex":                EffectProcess,
-	"WaitGroup":            EffectProcess,
-	"Semaphore":            EffectProcess,
-	"CancellationContext":  EffectProcess,
+	"Process":             EffectProcess,
+	"Channel":             EffectProcess,
+	"Mutex":               EffectProcess,
+	"WaitGroup":           EffectProcess,
+	"Semaphore":           EffectProcess,
+	"CancellationContext": EffectProcess,
 }
 
 // SelectorEffects maps specific class+selector pairs to effects.

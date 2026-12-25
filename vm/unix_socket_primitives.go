@@ -46,10 +46,6 @@ func (c *UnixConnObject) read(buf []byte) (int, error) {
 // Value encoding helpers
 // ---------------------------------------------------------------------------
 
-func isUnixListenerValue(v Value) bool {
-	return isExtensionValue(v, unixListenerMarker)
-}
-
 func isUnixConnValue(v Value) bool {
 	return isExtensionValue(v, unixConnMarker)
 }

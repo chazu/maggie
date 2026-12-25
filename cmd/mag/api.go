@@ -16,13 +16,13 @@ import (
 //
 //	mag api            compact text index of core classes
 //	mag api --json     the same as JSON
-//	mag api --all      include tutorial (GuideNN) and IDE (Yutani) classes
+//	mag api --all      include tutorial (GuideNN) classes
 //	mag api Array      just one class (matches by short or full name)
 func handleApiCommand(vmInst *vm.VM, args []string) int {
 	if wantsHelp(args) {
 		subcmdUsage("api [class] [--json] [--all]",
 			"Print the API (classes and selectors) of the loaded image.",
-			"Examples:\n  mag api            # all classes\n  mag api ArrayList  # one class\n  mag api --json")
+			"Examples:\n  mag api            # all classes\n  mag api Dictionary # one class\n  mag api --json")
 		return 0
 	}
 	asJSON := false

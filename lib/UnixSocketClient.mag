@@ -35,6 +35,6 @@ UnixSocketClient subclass: Object
   conn close
   ```
   """
-  classMethod: connectTo: path <String> ^<Result> ! <IO> [
+  classMethod: connectTo: path <String> ^<Result> ! <IO, Network> [
       ^self primConnectTo: path
   ]

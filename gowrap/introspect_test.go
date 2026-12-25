@@ -59,7 +59,7 @@ func TestIntrospectPackage_Strings(t *testing.T) {
 
 func TestIntrospectPackage_WithFilter(t *testing.T) {
 	filter := map[string]bool{
-		"Contains": true,
+		"Contains":  true,
 		"HasPrefix": true,
 	}
 	model, err := IntrospectPackage("strings", filter)

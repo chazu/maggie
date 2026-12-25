@@ -17,25 +17,15 @@ import (
 // signalRestrictedGlobal raises a catchable RestrictedGlobal error for an
 // access to a global hidden by process restriction (forkRestricted:).
 func (i *Interpreter) signalRestrictedGlobal(name, accessKind string) {
-	msg := fmt.Sprintf("access to restricted global '%s' (%s) from a restricted process", name, accessKind)
-	if i.vm != nil && i.vm.RestrictedGlobalClass != nil {
-		exObj := &ExceptionObject{
-			ExceptionClass: i.vm.RestrictedGlobalClass,
-			MessageText:    i.vm.registry.NewStringValue(msg),
-			Resumable:      false,
-		}
-		exObj.CapturedFrames = i.CaptureTrace(MaxCapturedTraceDepth)
-		exVal := i.vm.registry.RegisterExceptionValue(exObj)
-		panic(SignaledException{Exception: exVal, Object: exObj})
-	}
-	panic(msg)
+	i.vm.signalException(i.vm.RestrictedGlobalClass, i.vm.registry.NewStringValue(
+		fmt.Sprintf("access to restricted global '%s' (%s) from a restricted process", name, accessKind)))
 }
 
 // frameClassVarOwner returns the class that declares a class variable named
 // name, as seen from the method running in frame (its class and superclasses),
 // or nil. The compiler emits a free name — class variable or global — as a
 // global access; class variables are resolved here, at run time, so every
-// compile path (pipeline, rehydration, live coding, trait methods cloned into
+// compile path (pipeline, live coding, another node, trait methods cloned into
 // a host class) gets them without threading class context through each one.
 func frameClassVarOwner(frame *CallFrame, name string) *Class {
 	m := frame.Method
@@ -57,63 +47,30 @@ func frameClassVarOwner(frame *CallFrame, name string) *Class {
 func (i *Interpreter) execPushGlobal(frame *CallFrame, bc []byte, literals []Value) {
 	idx := binary.LittleEndian.Uint16(bc[frame.IP:])
 	frame.IP += 2
-	if int(idx) < len(literals) {
-		// Get global name from literal
-		globalName := ""
-		lit := literals[idx]
-		if lit.IsSymbol() && i.Symbols != nil {
-			globalName = i.Symbols.Name(lit.SymbolID())
-		} else if IsStringValue(lit) {
-			globalName = i.vm.registry.GetStringContent(lit)
-		}
-		if globalName != "" {
-			if owner := frameClassVarOwner(frame, globalName); owner != nil {
-				i.push(i.vm.registry.GetClassVar(owner, globalName))
-				return
-			}
-			if i.hidden != nil && i.hidden[globalName] {
-				// Restricted process touched a hidden global: signal a
-				// catchable RestrictedGlobal instead of silently pushing nil
-				// (which failed later as a mysterious nil-DNU).
-				i.signalRestrictedGlobal(globalName, "read")
-				return
-			} else if i.localWrites != nil {
-				if val, ok := i.localWrites[globalName]; ok {
-					i.push(val)
-				} else {
-					if i.vm != nil {
-						i.vm.globalsMu.RLock()
-					}
-					val, ok := i.globals[globalName]
-					if i.vm != nil {
-						i.vm.globalsMu.RUnlock()
-					}
-					if ok {
-						i.push(val)
-					} else {
-						i.push(Nil)
-					}
-				}
-			} else {
-				if i.vm != nil {
-					i.vm.globalsMu.RLock()
-				}
-				val, ok := i.globals[globalName]
-				if i.vm != nil {
-					i.vm.globalsMu.RUnlock()
-				}
-				if ok {
-					i.push(val)
-				} else {
-					i.push(Nil)
-				}
-			}
-		} else {
-			i.push(Nil)
-		}
-	} else {
-		i.push(Nil)
+	name := i.globalNameAt(literals, idx)
+	if owner := frameClassVarOwner(frame, name); owner != nil {
+		i.push(i.vm.registry.GetClassVar(owner, name))
+		return
 	}
+	if i.restriction != nil && i.IsGlobalHidden(name) {
+		i.signalRestrictedGlobal(name, "read")
+		i.push(Nil)
+		return
+	}
+	val, ok := i.LookupGlobal(name)
+	if !ok {
+		val = i.vm.signalException(i.vm.UndefinedVariableClass,
+			i.vm.registry.NewStringValue("undefined variable: "+name))
+	}
+	i.push(val)
+}
+
+// globalNameAt answers the variable name held by literal idx.
+func (i *Interpreter) globalNameAt(literals []Value, idx uint16) string {
+	if int(idx) >= len(literals) {
+		panic(fmt.Sprintf("global name literal %d out of bounds (len=%d)", idx, len(literals)))
+	}
+	return i.vm.getStringLike(literals[idx])
 }
 
 // execStoreGlobal handles OpStoreGlobal: store TOS into a global variable.
@@ -134,7 +91,7 @@ func (i *Interpreter) execStoreGlobal(frame *CallFrame, bc []byte, literals []Va
 				i.vm.registry.SetClassVar(owner, globalName, i.top())
 				return
 			}
-			if i.hidden != nil && i.hidden[globalName] {
+			if i.restriction != nil && i.IsGlobalHidden(globalName) {
 				// Signal instead of silently dropping the write (see
 				// signalRestrictedGlobal).
 				i.signalRestrictedGlobal(globalName, "write")
@@ -291,24 +248,20 @@ func (i *Interpreter) execSendSuper(frame *CallFrame, bc []byte, isBlock bool) (
 	frame.IP += 2
 	argc := int(bc[frame.IP])
 	frame.IP++
-	// For blocks, we need to find the method from the home frame
-	var method *CompiledMethod
+	// A super send in a block means the superclass of the method's class.
+	method := frame.Method
 	if isBlock {
-		if frame.HomeFrame >= 0 && frame.HomeFrame <= i.fp {
-			method = i.frames[frame.HomeFrame].Method
-		}
-	} else {
-		method = frame.Method
+		method = frame.HomeMethod
 	}
-	if method != nil {
-		result := i.sendSuper(sel, argc, method)
-		if i.unwinding {
-			i.popFrame()
-			return Nil, true
-		}
-		return result, false
+	if method == nil {
+		panic("super send outside a method")
 	}
-	return Nil, false
+	result := i.sendSuper(sel, argc, method)
+	if i.unwinding {
+		i.popFrame()
+		return Nil, true
+	}
+	return result, false
 }
 
 // execOptimizedBinarySend handles all OpSend{Plus,Minus,...} opcodes.
@@ -349,8 +302,12 @@ func (i *Interpreter) execReturnTop(frame *CallFrame, isBlock bool) Value {
 			i.popFrame()
 			return result
 		}
-		// Non-local return: set unwinding flag instead of panic
 		homeFrame := frame.HomeFrame // save before popFrame zeroes the frame
+		if !i.frameAlive(homeFrame, frame.HomeSerial) {
+			return i.vm.signalException(i.vm.BlockCannotReturnClass, i.vm.registry.NewStringValue(
+				"the method this block would return from has already returned"))
+		}
+		// Non-local return: set unwinding flag instead of panic
 		i.popFrame()
 		i.unwinding = true
 		i.unwindValue = result
@@ -369,32 +326,20 @@ func (i *Interpreter) execCreateBlock(frame *CallFrame, bc []byte, isBlock bool)
 	nCaptures := int(bc[frame.IP])
 	frame.IP++
 
-	// Get the block method from the appropriate source
 	var block *BlockMethod
+	home := frame.Method
 	if isBlock {
-		// For block frames, try HomeMethod first (set when executing blocks cross-interpreter)
-		// This handles the case where a block is executed in a different goroutine/interpreter
-		if frame.HomeMethod != nil && int(methodIdx) < len(frame.HomeMethod.Blocks) {
-			block = frame.HomeMethod.Blocks[methodIdx]
-		} else if frame.HomeFrame >= 0 && frame.HomeFrame <= i.fp {
-			// Fall back to looking up from the home frame's method (same-interpreter case)
-			homeMethod := i.frames[frame.HomeFrame].Method
-			if homeMethod != nil && int(methodIdx) < len(homeMethod.Blocks) {
-				block = homeMethod.Blocks[methodIdx]
-			}
-		}
-	} else {
-		// Method frame: get block directly
-		block = frame.Method.GetBlock(int(methodIdx))
+		home = frame.HomeMethod
+	}
+	if home != nil {
+		block = home.GetBlock(int(methodIdx))
+	}
+	if block == nil {
+		panic(fmt.Sprintf("block %d not found in its method", methodIdx))
 	}
 
 	// Captures are retained by BlockValue, so a copy is required.
 	captures := i.popN(nCaptures)
 
-	if block != nil {
-		blockVal := i.createBlockValue(block, captures)
-		i.push(blockVal)
-	} else {
-		i.push(Nil)
-	}
+	i.push(i.createBlockValue(block, captures))
 }

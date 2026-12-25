@@ -598,14 +598,14 @@ LspSub subclass: LspBase
 	warnings := lsp.analyzeSourceFileWarnings(sf)
 	for _, w := range warnings {
 		for _, name := range []string{"'base'", "'own'", "'Shared'"} {
-			if strings.Contains(w, name) {
+			if strings.Contains(w.Message, name) {
 				t.Errorf("false warning for an in-scope variable: %s", w)
 			}
 		}
 	}
 	found := false
 	for _, w := range warnings {
-		found = found || strings.Contains(w, "'bsae'")
+		found = found || strings.Contains(w.Message, "'bsae'")
 	}
 	if !found {
 		t.Errorf("expected a warning for the undefined 'bsae', got %v", warnings)

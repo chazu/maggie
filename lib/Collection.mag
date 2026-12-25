@@ -1,14 +1,245 @@
 """
-Abstract superclass of all collections. Subclasses must implement `do:`
-and `size`. Shared iteration methods are provided by the Enumerable trait.
+The common protocol of collections.
+
+Which one to use: Array for a fixed number of elements, OrderedCollection for
+a list that grows, Dictionary to look things up by key, Set and Bag when only
+membership or counts matter, SortedCollection to keep elements in order.
+
+A block given to do: may add to or remove from the collection. The loop still
+covers the elements that were there when it started.
+
+```test
+(OrderedCollection withAll: #(1 2 3)) size >>> 3
+#(1 2 3) isCollection >>> true
+```
 """
 Collection subclass: Object
   include: Enumerable
 
-  """Type test — true for all collections.
+  # --- Creating ---
 
-  ```example
-  #(1 2 3) isCollection
+  """
+  Answer a collection of the elements of another.
+
+  ```test
+  (Set withAll: #(1 1 2)) size >>> 2
   ```
   """
+  classMethod: withAll: aCollection ^<Collection> [
+      | result |
+      result := self new.
+      result addAll: aCollection.
+      ^result
+  ]
+
+  """
+  Answer a collection of one element.
+
+  ```test
+  (OrderedCollection with: 1) first >>> 1
+  ```
+  """
+  classMethod: with: a ^<Collection> [ ^self withAll: {a} ]
+
+  """
+  Answer a collection of two elements.
+
+  ```test
+  (Array with: 1 with: 2) >>> #(1 2)
+  ```
+  """
+  classMethod: with: a with: b ^<Collection> [ ^self withAll: {a. b} ]
+
+  """
+  Answer a collection of three elements.
+
+  ```test
+  (Array with: 1 with: 2 with: 3) >>> #(1 2 3)
+  ```
+  """
+  classMethod: with: a with: b with: c ^<Collection> [ ^self withAll: {a. b. c} ]
+
+  """
+  Answer a collection of four elements.
+
+  ```test
+  (Array with: 1 with: 2 with: 3 with: 4) >>> #(1 2 3 4)
+  ```
+  """
+  classMethod: with: a with: b with: c with: d ^<Collection> [ ^self withAll: {a. b. c. d} ]
+
+  """
+  Evaluate block for each element. Every kind of collection defines this.
+
+  ```test
+  | s | s := 0. (Set with: 1 with: 2) do: [:x | s := s + x]. s >>> 3
+  ```
+  """
+  method: do: block [ ^self subclassResponsibility ]
+
+  # --- Testing ---
+
   method: isCollection ^<Boolean> [ ^true ]
+
+  """
+  Answer whether the receiver is nil or empty, without having to ask twice.
+
+  ```test
+  #() isEmptyOrNil >>> true
+  nil isEmptyOrNil >>> true
+  ```
+  """
+  method: isEmptyOrNil ^<Boolean> [ ^self isEmpty ]
+
+  """
+  Answer whether there are no elements.
+
+  ```test
+  #() isEmpty >>> true
+  ```
+  """
+  method: isEmpty ^<Boolean> [ ^self size = 0 ]
+
+  """
+  Answer whether every element of another collection is in the receiver.
+
+  ```test
+  #(1 2 3) includesAll: #(1 3) >>> true
+  ```
+  """
+  method: includesAll: aCollection <Collection> ^<Boolean> [
+      ^aCollection allSatisfy: [:each | self includes: each]
+  ]
+
+  """
+  Answer whether some element of another collection is in the receiver.
+
+  ```test
+  #(1 2 3) includesAny: #(5 3) >>> true
+  ```
+  """
+  method: includesAny: aCollection <Collection> ^<Boolean> [
+      ^aCollection anySatisfy: [:each | self includes: each]
+  ]
+
+  """
+  Answer an element, whichever is easiest. Signal NotFound if there are none.
+
+  ```test
+  (Set with: 5) anyOne >>> 5
+  ```
+  """
+  method: anyOne [
+      self do: [:each | ^each].
+      ^NotFound signal: 'the collection is empty'
+  ]
+
+  # --- Adding and removing ---
+
+  """
+  Add an element and answer it, not the collection.
+
+  ```test
+  OrderedCollection new add: 5 >>> 5
+  (OrderedCollection new add: 5; yourself) size >>> 1
+  ```
+  """
+  method: add: anObject [ ^self shouldNotImplement ]
+
+  """
+  Add the elements of another collection, and answer that.
+
+  ```test
+  (Set new addAll: #(1 2); yourself) size >>> 2
+  ```
+  """
+  method: addAll: aCollection [
+      aCollection do: [:each | self add: each].
+      ^aCollection
+  ]
+
+  """
+  Remove one element that equals anObject and answer it. Signal NotFound if
+  there is none.
+
+  ```test
+  (OrderedCollection withAll: #(1 2)) remove: 2 >>> 2
+  ```
+  """
+  method: remove: anObject [
+      ^self remove: anObject ifAbsent: [NotFound signal: anObject printString, ' is not in the collection']
+  ]
+
+  """
+  Remove one element that equals anObject and answer it, or the value of
+  absentBlock if there is none.
+
+  ```test
+  OrderedCollection new remove: 1 ifAbsent: [#none] >>> #none
+  ```
+  """
+  method: remove: anObject ifAbsent: absentBlock [ ^self shouldNotImplement ]
+
+  """
+  Remove each element of another collection, and answer that.
+
+  ```test
+  (OrderedCollection withAll: #(1 2 3)) removeAll: #(1 3); asArray >>> #(2)
+  ```
+  """
+  method: removeAll: aCollection [
+      aCollection do: [:each | self remove: each].
+      ^aCollection
+  ]
+
+  """
+  Remove the elements for which block answers true.
+
+  ```test
+  (OrderedCollection withAll: #(1 2 3)) removeAllSuchThat: [:x | x odd]; asArray >>> #(2)
+  ```
+  """
+  method: removeAllSuchThat: block ^<Self> [
+      self asArray do: [:each | (block value: each) ifTrue: [self remove: each]]
+  ]
+
+  # --- Sorting ---
+
+  """
+  Answer an Array of the elements in ascending order.
+
+  ```test
+  (Set withAll: #(3 1 2)) sorted >>> #(1 2 3)
+  ```
+  """
+  method: sorted ^<Array> [ ^self asArray sorted ]
+
+  """
+  Answer an Array of the elements in the order given by sortBlock.
+
+  ```test
+  (Set withAll: #(3 1 2)) sorted: [:a :b | a >= b] >>> #(3 2 1)
+  ```
+  """
+  method: sorted: sortBlock ^<Array> [ ^self asArray sorted: sortBlock ]
+
+  # --- Printing ---
+
+  """
+  Append the class name and the elements.
+
+  ```test
+  (Set with: 1) printString >>> 'a Set(1)'
+  ```
+  """
+  method: printOn: aStream [
+      super printOn: aStream.
+      self printElementsOn: aStream
+  ]
+
+  # Append the elements in parentheses.
+  method: printElementsOn: aStream [
+      aStream nextPut: $(.
+      self do: [:each | aStream print: each] separatedBy: [aStream space].
+      aStream nextPut: $)
+  ]

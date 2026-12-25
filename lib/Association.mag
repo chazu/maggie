@@ -1,0 +1,40 @@
+"""
+A key with a value, written key -> value.
+
+```test
+(#a -> 1) value >>> 1
+(#a -> 1) printString >>> '#a->1'
+```
+"""
+Association subclass: Object
+  instanceVars: key value
+
+  """
+  Answer the association of a key with a value.
+
+  ```test
+  Association key: 1 value: 2 >>> 1 -> 2
+  ```
+  """
+  classMethod: key: aKey value: aValue ^<Association> [ ^self basicNew setKey: aKey value: aValue ]
+
+  method: setKey: aKey value: aValue ^<Self> [ key := aKey. value := aValue ]
+
+  method: key [ ^key ]
+  method: value [ ^value ]
+  method: value: anObject ^<Self> [ value := anObject ]
+
+  """
+  Answer whether other is an Association with an equal key and value.
+
+  ```test
+  (1 -> 2) = (1 -> 2) >>> true
+  ```
+  """
+  method: = other <Object> ^<Boolean> [
+      ^self class == other class and: [key = other key and: [value = other value]]
+  ]
+
+  method: hash ^<Integer> [ ^key hash bitXor: value hash ]
+
+  method: printOn: aStream [ aStream print: key; nextPutAll: '->'; print: value ]
