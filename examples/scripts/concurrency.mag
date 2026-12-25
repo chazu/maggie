@@ -1,0 +1,32 @@
+"Processes, channels, select and deadlines."
+| ask answers results jobs sum |
+
+"Three mirrors are asked for the same thing, and the first answer wins."
+ask := [:name :ms |
+  | answer |
+  answer := Channel new: 1.
+  [
+    Process sleep: ms.
+    answer send: name
+  ] fork.
+  answer
+].
+answers := {ask value: 'Oslo' value: 900. ask value: 'Lima' value: 10. ask value: 'Bonn' value: 900}.
+(Channel select: (answers collect: [:each | each onReceive: [:name | name , ' was first']])) println.
+
+"Unless none comes in time."
+(Channel select: {(ask value: 'Mars' value: 5000) onReceive: [:name | name]. (CancellationContext withTimeout: 20) doneChannel onReceive: [:ignored | 'Mars is too far away']}) println.
+
+"Four workers share twenty jobs. A closed channel answers nil."
+jobs := Channel new.
+results := Channel new.
+4 timesRepeat: [
+  [| job | [(job := jobs receive) notNil] whileTrue: [results send: job * job]] fork
+].
+[
+  1 to: 20 do: [:n | jobs send: n].
+  jobs close
+] fork.
+sum := 0.
+20 timesRepeat: [sum := sum + results receive].
+sum println

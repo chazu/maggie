@@ -15,6 +15,8 @@ import (
 // Supports timeout, cancellation, and deadline management.
 // Named to distinguish from ContextValue (Smalltalk execution contexts).
 type CancellationContextObject struct {
+	heapHeader
+
 	vtable    *VTable
 	ctx       context.Context
 	cancel    context.CancelFunc         // nil if not cancellable
@@ -147,7 +149,7 @@ func (vm *VM) registerCancellationContextPrimitives() {
 	// CancellationContext class>>withTimeout: milliseconds - create a context with timeout
 	c.AddClassMethod1(vm.Selectors, "withTimeout:", func(v *VM, recv Value, msValue Value) Value {
 		if !msValue.IsSmallInt() {
-			return Nil
+			return v.SignalTypeError("withTimeout:", 1, "an Integer (milliseconds)", msValue)
 		}
 		ms := msValue.SmallInt()
 		timeout := time.Duration(ms) * time.Millisecond
@@ -172,7 +174,7 @@ func (vm *VM) registerCancellationContextPrimitives() {
 			return Nil
 		}
 		if !msValue.IsSmallInt() {
-			return Nil
+			return v.SignalTypeError("withTimeout:", 1, "an Integer (milliseconds)", msValue)
 		}
 		ms := msValue.SmallInt()
 		timeout := time.Duration(ms) * time.Millisecond

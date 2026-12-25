@@ -17,6 +17,8 @@ import (
 // StringObject is a String: an immutable sequence of characters, held as
 // UTF-8. Maggie indexes it by character, not by byte.
 type StringObject struct {
+	heapHeader
+
 	Content string
 
 	length atomic.Int64           // number of characters plus one; 0 until known

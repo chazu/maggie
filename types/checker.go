@@ -97,6 +97,9 @@ func (c *Checker) CheckSourceFile(sf *compiler.SourceFile) {
 	for _, method := range sf.Methods {
 		c.checkMethodDef(method, "", false)
 	}
+	if sf.Script != nil {
+		c.checkMethodDef(sf.Script, "UndefinedObject", false)
+	}
 }
 
 // checkClassDef checks a class definition's methods.

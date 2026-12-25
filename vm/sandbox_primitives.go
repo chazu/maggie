@@ -44,13 +44,7 @@ func (vm *VM) registerSandboxPrimitives() {
 			}
 		}
 
-		proc := v.createProcess()
-		procValue := v.registerProcess(proc)
-
-		// Shares the one fork-goroutine body (FinishProcess cleanup + idempotency).
-		v.runForkedBlock(proc, hidden, bv, nil)
-
-		return procValue
+		return v.fork(bv, hidden, nil, nil)
 	})
 
 	// Sandbox class>>restrictions

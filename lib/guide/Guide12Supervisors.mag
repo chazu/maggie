@@ -1,221 +1,162 @@
 """
-Supervisor trees provide fault tolerance by monitoring child processes
-and restarting them when they crash. This is the Erlang/OTP supervision
-pattern adapted for Maggie's Smalltalk syntax.
-
-A supervisor manages a set of child processes according to a restart
-strategy. When a child dies, the supervisor decides which children
-to restart based on the strategy and the child's restart policy.
+A supervisor starts processes and starts them again when they fail. This is the
+Erlang way to write a program that keeps running: a worker that meets something
+it did not expect may simply die, because a fresh one takes its place.
 """
 Guide12Supervisors subclass: Object
 
   """
-  ## Child Specifications
+  ## A Worker That Comes Back
 
-  A `ChildSpec` defines how to start a child, when to restart it,
-  and how long to wait for graceful shutdown.
+  A `ChildSpec` gives a child its name and its work. The supervisor evaluates the
+  block in a new process, and does so again whenever that process ends.
 
-  ```example
-  "Minimal spec: permanent restart, 5s shutdown timeout"
-  spec := ChildSpec id: 'worker' start: [Worker new run].
-
-  "Full spec with all options"
-  spec := ChildSpec
-      id: 'db-pool'
-      start: [DbPool new: 10 run]
-      restart: #transient
-      shutdown: 10000
-  ```
-
-  **Restart policies:**
-  - `#permanent` — always restart (default)
-  - `#temporary` — never restart; let it stay dead
-  - `#transient` — restart only on abnormal exit (crash), not normal exit
-  """
-  method: s01_childSpecs [
-      "ChildSpec holds id, startBlock, restart policy, and shutdown timeout."
-      ^nil
-  ]
-
-  """
-  ## Restart Strategies
-
-  The supervisor's strategy determines what happens when a child dies:
-
-  **`#oneForOne`** — Only the crashed child is restarted. Other children
-  are unaffected. Use this when children are independent.
-
-  ```example
+  ```test
+  jobs := Channel new: 10.
+  results := Channel new: 10.
   sup := Supervisor new: #oneForOne children: {
-      ChildSpec id: 'a' start: [WorkerA new run].
-      ChildSpec id: 'b' start: [WorkerB new run].
-      ChildSpec id: 'c' start: [WorkerC new run]
+      ChildSpec id: 'divider' start: [[results send: 100 / jobs receive] repeat]
   }.
-  sup start
-  ```
-
-  **`#oneForAll`** — All children are terminated and restarted when any
-  child dies. Use this when children depend on each other and must be
-  in a consistent state.
-
-  ```example
-  sup := Supervisor new: #oneForAll children: {
-      ChildSpec id: 'config' start: [ConfigLoader new run].
-      ChildSpec id: 'cache' start: [Cache new run].
-      ChildSpec id: 'server' start: [Server new run]
-  }.
-  sup start
-  ```
-
-  **`#restForOne`** — The crashed child and all children started after
-  it are terminated and restarted. Use this when later children depend
-  on earlier ones.
-
-  ```example
-  sup := Supervisor new: #restForOne children: {
-      ChildSpec id: 'db' start: [Database connect].
-      ChildSpec id: 'cache' start: [Cache new: db].
-      ChildSpec id: 'api' start: [Api new: cache]
-  }.
-  sup start
-  ```
-  """
-  method: s02_strategies [
-      "Strategies: #oneForOne, #oneForAll, #restForOne."
-      ^nil
-  ]
-
-  """
-  ## Restart Intensity
-
-  To prevent infinite restart loops, supervisors have a restart intensity
-  limit. By default, a supervisor allows 3 restarts in 5 seconds. If this
-  limit is exceeded, the supervisor itself crashes — which propagates to
-  its parent supervisor (if any).
-
-  ```example
-  "Custom restart intensity: 5 restarts in 10 seconds"
-  sup := Supervisor
-      new: #oneForOne
-      children: specs
-      maxRestarts: 5
-      maxSeconds: 10
-  ```
-  """
-  method: s03_restartIntensity [
-      "Max restarts per time window, then supervisor crashes upward."
-      ^nil
-  ]
-
-  """
-  ## Dynamic Children
-
-  Children can be added and removed at runtime:
-
-  ```example
-  sup := Supervisor new: #oneForOne children: {}.
   sup start.
 
-  "Add a worker"
-  sup startChild: (ChildSpec id: 'worker-1' start: [Worker new run]).
+  jobs send: 5.
+  results receive >>> 20
 
-  "Remove a worker"
-  sup terminateChild: 'worker-1'.
+  jobs send: 0.
+  jobs send: 4.
+  results receive >>> 25
 
-  "Query running children"
-  sup runningChildren.    "Array of IDs"
-  sup countChildren.      "Integer count"
+  sup stop.
+  sup isRunning >>> false
   ```
+
+  The second job ends the worker with a `ZeroDivide`. Its successor picks up the
+  third. What the worker was doing is lost: keep what must survive outside it, as
+  the channels are here.
   """
-  method: s04_dynamicChildren [
-      "startChild: and terminateChild: for runtime management."
-      ^nil
-  ]
+  method: s01_worker [ ^nil ]
 
   """
-  ## Supervision Trees
+  ## When to Start Again
 
-  Supervisors can be children of other supervisors, forming a tree.
-  When a child supervisor crashes (e.g., due to restart intensity
-  exceeded), the parent supervisor restarts it according to its own
-  strategy.
+  - `#permanent` children start again whenever they end. This is the default.
+  - `#transient` children start again if they failed, not if they returned.
+  - `#temporary` children never start again.
 
-  ```example
-  "Two-level supervision tree"
-  workerSup := Supervisor new: #oneForOne children: {
-      ChildSpec id: 'w1' start: [Worker new run].
-      ChildSpec id: 'w2' start: [Worker new run]
+  ```test
+  runs := Channel new: 10.
+  sup := Supervisor new: #oneForOne children: {
+      ChildSpec id: 'once' start: [#done] restart: #transient.
+      ChildSpec id: 'flaky' start: [runs send: #try. runs size < 4 ifTrue: [Error signal: 'again']] restart: #transient
   }.
+  sup start.
+  Process sleep: 100.
+  runs size >>> 4
+  sup runningChildren >>> #()
+  sup stop
+  ```
+  """
+  method: s02_restart [ ^nil ]
 
-  topSup := Supervisor new: #oneForAll children: {
-      ChildSpec id: 'db' start: [Database connect].
-      ChildSpec id: 'workers' start: [workerSup start. Process receive]
+  """
+  ## Children That Depend on Each Other
+
+  The strategy says which children start again when one of them ends.
+
+  - `#oneForOne`: only that one. For children that do not depend on each other.
+  - `#oneForAll`: all of them. For children that are useless without each other.
+  - `#restForOne`: that one and those listed after it, which depend on it.
+
+  ```test
+  sup := Supervisor new: #restForOne children: {
+      ChildSpec id: 'config' start: [Process receive].
+      ChildSpec id: 'cache' start: [Process receive].
+      ChildSpec id: 'server' start: [Process receive]
   }.
-  topSup start
-  ```
-  """
-  method: s05_supervisionTrees [
-      "Supervisors as children of other supervisors."
-      ^nil
-  ]
-
-  """
-  ## How It Works
-
-  Internally, a supervisor:
-
-  1. Runs as its own process with `trapExit: true`
-  2. Monitors each child process
-  3. Receives `#processDown:` messages when children die
-  4. Applies the restart strategy and policy
-  5. Tracks restart times to enforce the intensity limit
-
-  The supervisor process uses the standard mailbox for all communication.
-  When stopped, it terminates all children with a shutdown signal.
-  """
-  method: s06_internals [
-      "Supervisor process uses trapExit, monitors, and mailbox."
-      ^nil
-  ]
-
-  """
-  ## DynamicSupervisor
-
-  `DynamicSupervisor` manages a pool of identical children from a single
-  template `ChildSpec`. Unlike `Supervisor`, no children are defined
-  upfront — they are started on demand. This is equivalent to Erlang's
-  `simple_one_for_one` / `DynamicSupervisor`.
-
-  ```example
-  "Template: all children use the same start block"
-  template := ChildSpec
-      id: 'worker'
-      start: [:id | Worker new: id run]
-      restart: #permanent.
-
-  ds := DynamicSupervisor new: template.
-  ds start.
-
-  "Start children on demand with unique IDs"
-  ds startChild: 'worker-1'.
-  ds startChild: 'worker-2'.
-  ds startChild: 'worker-3'.
-
-  ds countChildren.     "=> 3"
-
-  "Remove a specific child"
-  ds terminateChild: 'worker-2'.
-  ds countChildren.     "=> 2"
-
-  ds stop
+  sup start.
+  before := #('config' 'cache' 'server') collect: [:id | sup childAt: id].
+  (sup childAt: 'cache') terminate.
+  Process sleep: 100.
+  after := #('config' 'cache' 'server') collect: [:id | sup childAt: id].
+  (1 to: 3) asArray collect: [:i | (before at: i) == (after at: i)] >>> #(true false false)
+  sup stop
   ```
 
-  Each child is started by calling the template's start block with
-  the child ID as argument (`forkWith:`). When a child crashes, it is
-  restarted individually with the same ID (like `#oneForOne`). The
-  same restart intensity limits apply.
+  Children start in the order in which they are listed and stop in the opposite
+  order, each only after the previous one has ended.
   """
-  method: s07_dynamicSupervisor [
-      "DynamicSupervisor for pool-style child management."
-      ^nil
-  ]
+  method: s03_strategies [ ^nil ]
+
+  """
+  ## Giving Up
+
+  Starting a child again does not help if it cannot work at all. A supervisor
+  that has to do so more than 3 times in 5 seconds stops its children and ends
+  with an error itself.
+
+  ```test
+  sup := Supervisor new: #oneForOne
+      children: {ChildSpec id: 'broken' start: [Error signal: 'no disk']}
+      maxRestarts: 2
+      maxSeconds: 10.
+  [sup start wait] on: Error do: [:e | e messageText] >>> 'too many restarts; the last child to end was ''broken'' (error: Error: no disk)'
+  ```
+  """
+  method: s04_givingUp [ ^nil ]
+
+  """
+  ## Trees
+
+  That error is what a supervisor above is for. A supervisor becomes a child of
+  another by running in the child's process: `run` does in the current process
+  what `start` does in a new one.
+
+  ```test
+  workers := Supervisor new: #oneForOne children: {ChildSpec id: 'w1' start: [Process receive]}.
+  top := Supervisor new: #oneForAll children: {
+      ChildSpec id: 'store' start: [Process receive].
+      ChildSpec id: 'workers' start: [workers run]
+  }.
+  top start.
+  Process sleep: 100.
+  workers runningChildren >>> #('w1')
+  top stop.
+  workers isRunning >>> false
+  ```
+  """
+  method: s05_trees [ ^nil ]
+
+  """
+  ## Children at Run Time
+
+  ```test
+  pool := Supervisor new: #oneForOne children: #().
+  pool start.
+  1 to: 3 do: [:n | pool startChild: (ChildSpec id: n start: [Process receive])].
+  pool runningChildren >>> #(1 2 3)
+  pool terminateChild: 2.
+  pool runningChildren >>> #(1 3)
+  pool stop
+  ```
+  """
+  method: s06_dynamic [ ^nil ]
+
+  """
+  ## Cleaning Up
+
+  Stopping a child terminates its process, which runs its `ensure:` blocks. The
+  supervisor waits for them, for at most 5 seconds; the fourth argument of
+  `ChildSpec id:start:restart:shutdown:` sets another limit, in milliseconds.
+
+  ```test
+  log := Channel new: 5.
+  sup := Supervisor new: #oneForOne children: {
+      ChildSpec id: 'writer' start: [[Process receive] ensure: [Process sleep: 10. log send: 'closed']]
+  }.
+  sup start.
+  Process sleep: 10.
+  sup stop.
+  log tryReceive >>> 'closed'
+  ```
+  """
+  method: s07_shutdown [ ^nil ]

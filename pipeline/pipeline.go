@@ -37,6 +37,12 @@ type Pipeline struct {
 	Warn    io.Writer // where to report likely mistakes; nil = nowhere
 	Exclude []string  // source exclude glob patterns from manifest
 	DevMode bool      // when true, include dev-dependencies
+
+	// AllowScripts accepts files that are named one by one and that end in
+	// statements. Their code is added to Scripts for the caller to run.
+	// Elsewhere statements are an error: nothing would run them.
+	AllowScripts bool
+	Scripts      []*vm.CompiledMethod
 }
 
 // logf prints to Verbose if non-nil.
@@ -517,6 +523,22 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 		if len(classDef.Methods)+len(classDef.ClassMethods) > 0 {
 			p.logf("  %s: %d methods\n", classDef.Name, len(classDef.Methods)+len(classDef.ClassMethods))
 		}
+	}
+
+	for i := range files {
+		pf := &files[i]
+		if pf.SF.Script == nil {
+			continue
+		}
+		pos := pf.SF.Script.Span().Start
+		if !p.AllowScripts || pf.BasePath != "" {
+			return compiled, fmt.Errorf("%s:%d:%d: statement outside a class; only a file named on the command line can be a script", pf.Path, pos.Line, pos.Column)
+		}
+		method, err := compiler.CompileMethodDefWithContext(pf.SF.Script, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), nil, pf.Namespace, pf.Imports, vmInst.Classes)
+		if err != nil {
+			return compiled, fmt.Errorf("error compiling %s: %v", pf.Path, err)
+		}
+		p.Scripts = append(p.Scripts, method)
 	}
 
 	if p.Warn != nil {

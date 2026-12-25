@@ -262,18 +262,60 @@ func isSmalltalkCommentOnly(s string) bool {
 	return false // unterminated comment — leave as-is for the compiler to report
 }
 
+// doctestStatements splits a block into its statements. Each starts on a line
+// of its own and goes on over the lines that are indented further, or that
+// close its brackets.
+func doctestStatements(content string) []string {
+	var out []string
+	first, depth := 0, 0
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if len(out) > 0 && (depth > 0 || indent > first) {
+			out[len(out)-1] += "\n" + trimmed
+		} else {
+			out = append(out, trimmed)
+			first, depth = indent, 0
+		}
+		depth += openBrackets(trimmed)
+	}
+	return out
+}
+
+// openBrackets counts the brackets that a line opens, less those it closes,
+// outside strings, comments and characters.
+func openBrackets(line string) int {
+	n := 0
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '$':
+			i++
+		case c == '(' || c == '[' || c == '{':
+			n++
+		case c == ')' || c == ']' || c == '}':
+			n--
+		}
+	}
+	return n
+}
+
 // parseDoctestAssertions extracts assertion lines (containing >>>) and setup
 // lines from a test block's content. Setup lines are evaluated for side
 // effects only.
 func parseDoctestAssertions(content string) []doctestAssertion {
 	var assertions []doctestAssertion
 
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-
+	for _, trimmed := range doctestStatements(content) {
 		if isSmalltalkCommentOnly(trimmed) {
 			// A "..." comment line is not a statement (Smalltalk strings use
 			// single quotes). Treating it as a setup expression would splice

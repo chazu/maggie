@@ -15,6 +15,8 @@ import (
 // This avoids slice allocation overhead for the common case while
 // still supporting objects of arbitrary size.
 type Object struct {
+	heapHeader
+
 	vtable *VTable // Pointer to method dispatch table
 
 	// forward supports become: — when non-nil, this object has been forwarded
@@ -94,6 +96,8 @@ type vtEntry struct {
 // Class represents a Maggie class.
 // This is a forward declaration; full implementation is in class.go.
 type Class struct {
+	heapHeader
+
 	isMeta      bool     // the class of a class
 	Name        string   // Class name
 	Namespace   string   // Namespace (empty for default)
@@ -194,19 +198,19 @@ func NewObjectWithSlots(vt *VTable, slots []Value) *Object {
 func (obj *Object) GetSlot(index int) Value {
 	switch index {
 	case 0:
-		return obj.slot0
+		return loadShared(&obj.slot0)
 	case 1:
-		return obj.slot1
+		return loadShared(&obj.slot1)
 	case 2:
-		return obj.slot2
+		return loadShared(&obj.slot2)
 	case 3:
-		return obj.slot3
+		return loadShared(&obj.slot3)
 	default:
 		overflowIdx := index - NumInlineSlots
 		if overflowIdx < 0 || overflowIdx >= len(obj.overflow) {
 			panic("Object.GetSlot: index out of range")
 		}
-		return obj.overflow[overflowIdx]
+		return loadShared(&obj.overflow[overflowIdx])
 	}
 }
 
@@ -215,19 +219,19 @@ func (obj *Object) GetSlot(index int) Value {
 func (obj *Object) SetSlot(index int, value Value) {
 	switch index {
 	case 0:
-		obj.slot0 = value
+		storeShared(&obj.slot0, value)
 	case 1:
-		obj.slot1 = value
+		storeShared(&obj.slot1, value)
 	case 2:
-		obj.slot2 = value
+		storeShared(&obj.slot2, value)
 	case 3:
-		obj.slot3 = value
+		storeShared(&obj.slot3, value)
 	default:
 		overflowIdx := index - NumInlineSlots
 		if overflowIdx < 0 || overflowIdx >= len(obj.overflow) {
 			panic("Object.SetSlot: index out of range")
 		}
-		obj.overflow[overflowIdx] = value
+		storeShared(&obj.overflow[overflowIdx], value)
 	}
 }
 
@@ -341,12 +345,12 @@ func MustObjectFromValue(v Value) *Object {
 // ForEachSlot calls fn for each slot in the object.
 // This is useful for garbage collection and debugging.
 func (obj *Object) ForEachSlot(fn func(index int, value Value)) {
-	fn(0, obj.slot0)
-	fn(1, obj.slot1)
-	fn(2, obj.slot2)
-	fn(3, obj.slot3)
-	for i, v := range obj.overflow {
-		fn(NumInlineSlots+i, v)
+	fn(0, loadShared(&obj.slot0))
+	fn(1, loadShared(&obj.slot1))
+	fn(2, loadShared(&obj.slot2))
+	fn(3, loadShared(&obj.slot3))
+	for i := range obj.overflow {
+		fn(NumInlineSlots+i, loadShared(&obj.overflow[i]))
 	}
 }
 

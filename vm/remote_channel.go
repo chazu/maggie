@@ -20,6 +20,8 @@ import (
 // node. Operations are forwarded via injected callback functions, following
 // the same pattern as NodeRefData.
 type RemoteChannelRef struct {
+	heapHeader
+
 	OwnerNode [32]byte // NodeID of the owning node
 	ChannelID uint64   // export ID on the owning node
 	Capacity  int      // buffer capacity (0 = unbuffered)

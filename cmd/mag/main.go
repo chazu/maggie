@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -106,7 +107,16 @@ func run() (exitCode int) {
 			exitCode = 1
 		}
 	}()
-	os.Args = append(os.Args[:1], reorderArgs(os.Args[1:])...)
+	// What follows `--` belongs to the program: see `System args`.
+	args, programArgs := os.Args[1:], []string(nil)
+	if projectEntryPoint != "" {
+		programArgs = args // a binary made by `mag build --full` is the program
+	}
+	if i := slices.Index(args, "--"); i >= 0 {
+		args, programArgs = args[:i], args[i+1:]
+	}
+	vm.SetProgramArgs(programArgs)
+	os.Args = append(os.Args[:1:1], reorderArgs(args)...)
 	verbose := flag.Bool("v", false, "Verbose output")
 	interactive := flag.Bool("i", false, "Start interactive REPL")
 	mainEntry := flag.String("m", "", "Main entry point (e.g., 'Main.run' or just 'main')")
@@ -124,7 +134,7 @@ func run() (exitCode int) {
 
 	flag.Usage = func() {
 		p := progName()
-		fmt.Fprintf(os.Stderr, "Usage: %s [options] [paths...]\n", p)
+		fmt.Fprintf(os.Stderr, "Usage: %s [options] [paths...] [-- program arguments...]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s deps [resolve|update|list]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s fmt [--check] [files or dirs...]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s wrap [packages...]                 (generate Go bindings)\n", p)
@@ -144,6 +154,7 @@ func run() (exitCode int) {
 		flag.PrintDefaults()
 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
 		fmt.Fprintf(os.Stderr, "  %s -i                 # Start REPL\n", p)
+		fmt.Fprintf(os.Stderr, "  %s hello.mag           # Run a script: definitions, then statements\n", p)
 		fmt.Fprintf(os.Stderr, "  %s ./src -m main      # Load src/, run 'main' method\n", p)
 		fmt.Fprintf(os.Stderr, "  %s ./... -m App.start # Load recursively, run App.start\n", p)
 		fmt.Fprintf(os.Stderr, "\nImages:\n")
@@ -188,7 +199,7 @@ func run() (exitCode int) {
 	flag.Parse()
 
 	// Handle subcommands
-	args := flag.Args()
+	args = flag.Args()
 	var docMode string // "doc" or "doctest"
 	var docArgs []string
 	var syncArgs []string
@@ -258,6 +269,7 @@ func run() (exitCode int) {
 	wireVM(vmInst, *verbose)
 
 	pipe := newPipeline(vmInst, *verbose)
+	pipe.AllowScripts = true
 
 	if !*noRC {
 		if err := loadRC(vmInst, *verbose); err != nil {
@@ -451,6 +463,17 @@ func run() (exitCode int) {
 
 	vmInst.Freeze()
 
+	for _, script := range pipe.Scripts {
+		result, err := catchUnhandled(vmInst, func() vm.Value { return vmInst.Execute(script, vm.Nil, nil) })
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+			return 1
+		}
+		if result.IsSmallInt() {
+			return entryExitCode(result.SmallInt())
+		}
+	}
+
 	if *mainEntry != "" {
 		result, err := runMain(vmInst, *mainEntry, *verbose)
 		if err != nil {
@@ -458,7 +481,7 @@ func run() (exitCode int) {
 			return 1
 		}
 		if result.IsSmallInt() {
-			return int(result.SmallInt())
+			return entryExitCode(result.SmallInt())
 		}
 		return 0
 	}
@@ -481,7 +504,7 @@ func run() (exitCode int) {
 			return 1
 		}
 		if result.IsSmallInt() {
-			return int(result.SmallInt())
+			return entryExitCode(result.SmallInt())
 		}
 		return 0
 	}
@@ -694,7 +717,7 @@ func entryExitCode(n int64) int {
 // runMainEntry sends the entry-point message and converts an unhandled Maggie
 // exception (propagated as a panic) into a readable error instead of letting it
 // reach the top-level recover, which prints the raw Go struct via %v.
-func runMainEntry(vmInst *vm.VM, receiver vm.Value, selector string) (result vm.Value, err error) {
+func catchUnhandled(vmInst *vm.VM, run func() vm.Value) (result vm.Value, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := vm.FormatUnhandledPanic(vmInst, r); ok {
@@ -705,7 +728,11 @@ func runMainEntry(vmInst *vm.VM, receiver vm.Value, selector string) (result vm.
 			panic(r)
 		}
 	}()
-	return vmInst.Send(receiver, selector, nil), nil
+	return run(), nil
+}
+
+func runMainEntry(vmInst *vm.VM, receiver vm.Value, selector string) (vm.Value, error) {
+	return catchUnhandled(vmInst, func() vm.Value { return vmInst.Send(receiver, selector, nil) })
 }
 
 func runMain(vmInst *vm.VM, entry string, verbose bool) (vm.Value, error) {

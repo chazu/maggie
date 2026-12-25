@@ -6,6 +6,8 @@ package vm
 // It captures the state of a method or block execution at a point in time.
 // This is the runtime representation of "thisContext" in Smalltalk.
 type ContextValue struct {
+	heapHeader
+
 	// Frame information
 	Method   *CompiledMethod // The method being executed (nil for blocks)
 	Block    *BlockMethod    // The block being executed (nil for methods)

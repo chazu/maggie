@@ -78,17 +78,36 @@ HttpServer subclass: Object
   ]
 
   """
-  Start the server. This blocks the current process until the server
-  is stopped. Answers Success wrapping self on clean shutdown (or at once
-  if already running), or Failure carrying the reason if the server cannot
-  listen (e.g. the port is already in use).
+  Take the port, so that clients can connect from now on. They get their answers
+  once `start` is sent. Answer a Failure if the port cannot be had. With port 0
+  the system chooses a free one; ask for `port` afterwards.
 
-  ```example
-  | server <HttpServer> |
-  server := HttpServer new: 8080.
-  [(server start) onSuccess: [:s | 'stopped' println]
-                  onFailure: [:reason | ('cannot serve: ', reason) println]] fork.
-  "Server is now running in background"
+  ```test
+  server := HttpServer new: 0.
+  server listen isSuccess >>> true
+  server port > 0 >>> true
+  (HttpServer new: server port) listen isFailure >>> true
+  server stop
+  ```
+  """
+  method: listen ^<Result> ! <Network> [
+      <primitive>
+  ]
+
+  """
+  Serve requests, each in a process of its own, until another process sends
+  `stop` or terminates this one. Then answer Success. Answer a Failure if the
+  server cannot listen, such as when the port is taken. Do nothing if the server
+  is already running.
+
+  ```test
+  server := HttpServer new: 0.
+  server route: '/hello' method: 'GET' handler: [:request | 'Hello!'].
+  server listen.
+  serving := [server start] fork.
+  (HttpClient new get: 'http://localhost:', server port printString, '/hello') value >>> 'Hello!'
+  server stop.
+  serving wait isSuccess >>> true
   ```
   """
   method: start ^<Result> ! <Network> [
@@ -96,22 +115,19 @@ HttpServer subclass: Object
   ]
 
   """
-  Stop the server gracefully with a 5-second shutdown timeout.
-  Returns self.
-
-  ```example
-  server stop
-  ```
+  Stop the server. Requests that are being answered get up to 5 seconds to
+  finish.
   """
   method: stop ^<Self> ! <Network> [
       <primitive>
   ]
 
   """
-  Return the port number this server is configured to listen on.
+  The port to listen on. If that is 0, it becomes the port that the system chose
+  as soon as the server listens.
 
-  ```example
-  (HttpServer new: 8080) port   "=> 8080"
+  ```test
+  (HttpServer new: 8080) port >>> 8080
   ```
   """
   method: port ^<Integer> [
@@ -122,9 +138,7 @@ HttpServer subclass: Object
   Return true if the server is currently running.
 
   ```example
-  | server <HttpServer> |
-  server := HttpServer new: 8080.
-  server isRunning   "=> false"
+  (HttpServer new: 8080) isRunning   "=> false"
   ```
   """
   method: isRunning ^<Boolean> [

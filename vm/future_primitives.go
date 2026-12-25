@@ -38,7 +38,7 @@ func (vm *VM) registerFuturePrimitives() {
 			return Nil
 		}
 		if !timeoutVal.IsSmallInt() {
-			return Nil
+			return v.SignalTypeError("await:", 1, "an Integer (milliseconds)", timeoutVal)
 		}
 		ms := timeoutVal.SmallInt()
 		select {
@@ -60,7 +60,7 @@ func (vm *VM) registerFuturePrimitives() {
 			return Nil
 		}
 		if !timeoutVal.IsSmallInt() {
-			return Nil
+			return v.SignalTypeError("await:ifTimeout:", 1, "an Integer (milliseconds)", timeoutVal)
 		}
 		ms := timeoutVal.SmallInt()
 		select {

@@ -16,6 +16,8 @@ import (
 
 // GoObjectWrapper holds an opaque Go value along with its type registry ID.
 type GoObjectWrapper struct {
+	heapHeader
+
 	TypeID uint16
 	Value  interface{}
 }

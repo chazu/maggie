@@ -1,5 +1,34 @@
-Main subclass: Object
+namespace: 'TestingExample'
 
-  classMethod: start [
-    'TestingExample started!' println
+"""
+A stack of numbers with a calculator on top, so that there is something to test.
+"""
+Main subclass: Object
+  instanceVars: stack
+
+  classMethod: start [ (self new evaluate: '3 4 + 5 *') println ]
+
+  method: initialize [ stack := OrderedCollection new ]
+
+  """
+  Evaluate an expression in reverse Polish notation.
+
+  ```test
+  Main new evaluate: '10 2 -' >>> 8
+  ```
+  """
+  method: evaluate: aString [
+      aString substrings do: [:word |
+          word parseInteger
+              onSuccess: [:n | stack addLast: n]
+              onFailure: [:reason | self apply: word]
+      ].
+      ^stack removeLast
+  ]
+
+  method: apply: operator [
+      | right left |
+      right := stack removeLast.
+      left := stack removeLast.
+      stack addLast: (left perform: operator asSymbol with: right)
   ]

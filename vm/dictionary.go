@@ -18,6 +18,8 @@ import (
 // against candidates copied out of the table, and iteration works on a
 // snapshot. Any process may therefore use a shared dictionary at any time.
 type DictionaryObject struct {
+	heapHeader
+
 	mu      sync.RWMutex
 	entries []dictSlot // in insertion order; removed ones stay until a rebuild
 	index   []int32    // open-addressed by hash: 0 is empty, n+1 means entries[n]

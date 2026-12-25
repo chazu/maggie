@@ -642,7 +642,7 @@ func TestFormat_BlankLineBetweenMethods(t *testing.T) {
 	}
 
 	// Should have a blank line between methods
-	if !strings.Contains(formatted, "  ]\n\n  method: b") {
+	if !strings.Contains(formatted, "]\n\n  method: b") {
 		t.Errorf("expected blank line between methods, got: %s", formatted)
 	}
 }

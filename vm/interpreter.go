@@ -272,16 +272,15 @@ func (i *Interpreter) StackTrace() string {
 			}
 		} else if frame.Method != nil {
 			// Method frame
-			methodName := frame.Method.Name()
-			className := "<unknown>"
+			name := frame.Method.Name() // statements outside a method have no class
 			if frame.Method.Class() != nil {
-				className = frame.Method.Class().Name
+				name = frame.Method.Class().Name + ">>" + name
 			}
 			loc := frame.Method.SourceLocation(frame.IP)
 			if loc != nil {
-				location = fmt.Sprintf("  [%d] %s>>%s at line %d, column %d", j, className, methodName, loc.Line, loc.Column)
+				location = fmt.Sprintf("  [%d] %s at line %d, column %d", j, name, loc.Line, loc.Column)
 			} else {
-				location = fmt.Sprintf("  [%d] %s>>%s at IP %d", j, className, methodName, frame.IP)
+				location = fmt.Sprintf("  [%d] %s at IP %d", j, name, frame.IP)
 			}
 		}
 		result += location + "\n"
@@ -1537,6 +1536,8 @@ func (i *Interpreter) createContextForFrame(frameIdx int) *ContextValue {
 // This is a simplified representation; a full implementation would
 // use a proper Block class.
 type BlockValue struct {
+	heapHeader
+
 	Block    *BlockMethod
 	Captures []Value
 

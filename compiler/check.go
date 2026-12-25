@@ -78,6 +78,10 @@ func CheckSourceFile(v *vm.VM, sf *SourceFile, namespace string) []Warning {
 	for _, trait := range sf.Traits {
 		check(trait.Methods, nil, nil)
 	}
+	isGlobal = names
+	if sf.Script != nil {
+		check([]*MethodDef{sf.Script}, nil, nil)
+	}
 	return out
 }
 

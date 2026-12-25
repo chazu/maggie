@@ -18,12 +18,12 @@ func TestAnalyze(t *testing.T) {
 		"foo: arg | t | t := arg. ^t":        nil,
 		"foo | x | ^[:y | | z | z := x + y]": nil,
 		"foo ^self at: 1 put: thisContext":   nil,
-		"foo ^Unknown":                       {"line 1, column 7: 'Unknown' is not defined"},
-		"foo ^[:x | x]. ^x":                  {"line 1, column 17: this is never reached: the statement before it returns"},
-		"foo [:x | x] value + x":             {"line 1, column 23: 'x' is not defined"},
-		"foo oops := 1":                      {"line 1, column 6: 'oops' is not defined, so this sets a global variable"},
-		"foo\n  ^self vlaue":                 {"line 2, column 5: no class implements 'vlaue'"},
-		"foo ^self value; at: 1 ptu: 2":      {"line 1, column 7: no class implements 'at:ptu:'"},
+		"foo ^Unknown":                       {"line 1, column 6: 'Unknown' is not defined"},
+		"foo ^[:x | x]. ^x":                  {"line 1, column 16: this is never reached: the statement before it returns"},
+		"foo [:x | x] value + x":             {"line 1, column 22: 'x' is not defined"},
+		"foo oops := 1":                      {"line 1, column 5: 'oops' is not defined, so this sets a global variable"},
+		"foo\n  ^self vlaue":                 {"line 2, column 4: no class implements 'vlaue'"},
+		"foo ^self value; at: 1 ptu: 2":      {"line 1, column 6: no class implements 'at:ptu:'"},
 	} {
 		p := NewParser(source)
 		method := p.ParseMethod()
@@ -61,7 +61,7 @@ Derived subclass: Base
 		}
 		return got
 	}
-	want := []string{"line 8, column 20: no class implements 'aa'", "line 9, column 28: 'a' is not defined"}
+	want := []string{"line 8, column 19: no class implements 'aa'", "line 9, column 27: 'a' is not defined"}
 	if got := check(source); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

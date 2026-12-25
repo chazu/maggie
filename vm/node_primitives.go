@@ -20,6 +20,8 @@ import (
 // The actual gRPC client is injected via SendFunc to avoid importing
 // vm/dist (which imports vm, creating a cycle).
 type NodeRefData struct {
+	heapHeader
+
 	Addr      string
 	PublicKey ed25519.PublicKey        // OUR public key (used to sign outgoing envelopes)
 	privKey   ed25519.PrivateKey       // OUR private key

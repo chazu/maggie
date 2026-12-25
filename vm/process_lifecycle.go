@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 )
@@ -154,9 +155,10 @@ func (vm *VM) lockKillable(mu *sync.Mutex) {
 	}
 }
 
-// HandleForkedPanic is the standard recover() handler for goroutines spawned
-// by fork primitives. If r is nil it is a no-op. Any other panic is logged to stderr (with stack trace if MAGGIE_DEBUG=1) and
-// converted to ExitError so callers of primExitReason can observe it.
+// HandleForkedPanic finishes a process whose goroutine panicked with r; nil
+// means that it did not. An exception nobody handled ends the process: whoever
+// waits for it gets the exception, links and monitors get the reason, and with
+// none of these it is reported on stderr rather than lost.
 func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	if r == nil {
 		return
@@ -164,19 +166,16 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	if _, ok := r.(processKilled); ok {
 		return // already finished by whoever killed it
 	}
-	// An uncaught Maggie exception (signaled, no on:do: handler in the
-	// forked process) terminates the process with a readable error.
+	proc.mu.Lock()
+	watched := len(proc.links)+len(proc.monitors)+len(proc.remoteMonitors) > 0 || proc.waiters.Load() > 0
+	proc.mu.Unlock()
 	if sig, ok := r.(SignaledException); ok {
-		msg := "unhandled exception"
-		if sig.Object != nil {
-			if sig.Object.ExceptionClass != nil {
-				msg = sig.Object.ExceptionClass.Name
-			}
-			if text := vm.registry.GetStringContent(sig.Object.MessageText); text != "" {
-				msg += ": " + text
-			}
+		text, _ := FormatUnhandledPanic(vm, r)
+		if !watched {
+			fmt.Fprintf(os.Stderr, "Process terminated: %s\n", text)
 		}
-		vm.FinishProcess(proc, ExitError(fmt.Errorf("%s", msg)))
+		summary, _, _ := strings.Cut(text, "\n")
+		vm.FinishProcess(proc, ExitException(errors.New(summary), sig.Exception))
 		return
 	}
 	stack := debug.Stack()
@@ -188,6 +187,23 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	vm.FinishProcess(proc, ExitError(fmt.Errorf("process panic: %v", r)))
 }
 
+// processOutcome answers the result of a process that has ended, and signals
+// what ended it if that was an error. A terminated process has no result: nil.
+func (vm *VM) processOutcome(proc *ProcessObject) Value {
+	reason := proc.ExitReason()
+	if ex := vm.registry.GetExceptionFromValue(reason.ExceptionValue); ex != nil {
+		// Each waiter gets its own copy, since handling one changes it. The
+		// copy keeps the original stack trace.
+		own := &ExceptionObject{ExceptionClass: ex.ExceptionClass, MessageText: ex.MessageText, Tag: ex.Tag,
+			Receiver: ex.Receiver, Message: ex.Message, Fields: ex.Fields, CapturedFrames: ex.CapturedFrames}
+		return vm.signalExceptionObject(vm.registry.RegisterExceptionValue(own), own)
+	}
+	if reason.Error != nil {
+		return vm.SignalPrimitiveError("wait", reason.Error.Error())
+	}
+	return reason.Result
+}
+
 // FinishProcess is called when a forked goroutine completes. It sets the
 // exit reason, notifies linked processes and monitors, and cleans up.
 // This replaces direct calls to proc.markDone().
@@ -195,7 +211,7 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 	// One-shot: the goroutine's own completion, an explicit terminate, a
 	// linked-process exit signal, and node-death cleanup can all race to
 	// finish the same process. Only the first proceeds — a second
-	// waitGroup.Done()/close(proc.done) would panic and abort the whole VM.
+	// close(proc.done) would panic and abort the whole VM.
 	if !proc.finished.CompareAndSwap(false, true) {
 		return
 	}
@@ -246,7 +262,6 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 	vm.UnregisterProcessNamesFor(proc.id)
 	vm.registry.UnregisterProcess(proc.id)
 
-	proc.waitGroup.Done()
 	if proc.mailbox != nil {
 		proc.mailbox.Close()
 	}
@@ -296,7 +311,7 @@ func (vm *VM) deliverExitSignal(target *ProcessObject, from *ProcessObject, reas
 		// Deliver as a mailbox message with selector #exit
 		msg := vm.createExitMessage(from, reason)
 		if target.mailbox != nil {
-			target.mailbox.TrySend(msg)
+			target.mailbox.sendNotice(msg)
 		}
 	} else {
 		// Kill the target process with a "linked" signal.
@@ -333,7 +348,7 @@ func (vm *VM) deliverDownMessage(watcher *ProcessObject, ref *MonitorRef, watche
 	)
 
 	if watcher.mailbox != nil {
-		watcher.mailbox.TrySend(msg)
+		watcher.mailbox.sendNotice(msg)
 	}
 }
 

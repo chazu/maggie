@@ -1,0 +1,20 @@
+"The prime sieve that every Go tutorial tells: a chain of processes, one for each
+ prime, that pass numbers along channels."
+| first numbers |
+first := numbers := Channel new.
+[(2 to: 1000000) do: [:n | first send: n]] fork.
+15 timesRepeat: [
+  | prime from to |
+  from := numbers.
+  to := Channel new.
+  prime := from receive.
+  prime println.
+  [
+    [
+      | n |
+      n := from receive.
+      n \\ prime = 0 ifFalse: [to send: n]
+    ] repeat
+  ] fork.
+  numbers := to
+]

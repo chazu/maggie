@@ -1,3 +1,5 @@
+namespace: 'MultiTarget'
+
 AdminHelper subclass: Object
 
   classMethod: info [

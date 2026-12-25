@@ -1,0 +1,29 @@
+"One function, four ways."
+
+Factorial subclass: Object
+
+  classMethod: recursive: n [
+      n = 0 ifTrue: [^1].
+      ^n * (self recursive: n - 1)
+  ]
+
+  "A call in tail position takes no stack, however deep it goes."
+  classMethod: tail: n times: product [
+      n = 0 ifTrue: [^product].
+      ^self tail: n - 1 times: product * n
+  ]
+
+  classMethod: loop: n [
+      | product |
+      product := 1.
+      1 to: n do: [:i | product := product * i].
+      ^product
+  ]
+
+  classMethod: fold: n [ ^(1 to: n) inject: 1 into: [:product :i | product * i] ]
+
+(Factorial recursive: 20) println.
+(Factorial tail: 20 times: 1) println.
+(Factorial loop: 20) println.
+(Factorial fold: 20) println.
+(Factorial tail: 20000 times: 1) printString size println

@@ -21,6 +21,8 @@ type ExceptionHandler struct {
 
 // ExceptionObject is an instance of Exception or a subclass.
 type ExceptionObject struct {
+	heapHeader
+
 	ExceptionClass *Class
 	MessageText    Value   // Nil until set; Exception>>messageText then answers the description
 	Tag            Value   // optional tag for identification
@@ -706,15 +708,15 @@ func FormatCapturedTrace(frames []TraceFrame) string {
 				line = fmt.Sprintf("  [%d] <block>%s at IP %d", j, ctx, f.IP)
 			}
 		case f.Method != nil:
-			cls := f.ClassName
-			if cls == "" {
-				cls = "<unknown>"
+			name := f.Selector // statements outside a method have no class
+			if f.ClassName != "" {
+				name = f.ClassName + ">>" + name
 			}
 			loc := f.Method.SourceLocation(f.IP)
 			if loc != nil {
-				line = fmt.Sprintf("  [%d] %s>>%s at line %d, column %d", j, cls, f.Selector, loc.Line, loc.Column)
+				line = fmt.Sprintf("  [%d] %s at line %d, column %d", j, name, loc.Line, loc.Column)
 			} else {
-				line = fmt.Sprintf("  [%d] %s>>%s at IP %d", j, cls, f.Selector, f.IP)
+				line = fmt.Sprintf("  [%d] %s at IP %d", j, name, f.IP)
 			}
 		default:
 			// No Method/Block ref (e.g. synthetic frame) — render whatever

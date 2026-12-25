@@ -11,6 +11,8 @@ import (
 // is available. Futures are created by asyncSend:with: on RemoteProcess
 // and can participate in Channel select: via their underlying Go channel.
 type FutureObject struct {
+	heapHeader
+
 	ch             chan Value    // capacity 1, for GoChan/select integration (one-shot)
 	done           chan struct{} // closed once on resolve — broadcasts to all awaiters
 	result         Value         // cached after resolve

@@ -36,7 +36,7 @@ func TestSandboxRun_RestrictsGlobals(t *testing.T) {
 	// Run via Sandbox run:
 	sandboxClass := v.classValue(v.Classes.Lookup("Sandbox"))
 	proc := v.Send(sandboxClass, "run:", []Value{blockVal})
-	v.Send(proc, "wait", nil)
+	v.getProcess(proc).Wait()
 
 	// File is hidden: the access signals RestrictedGlobal; uncaught, the
 	// sandboxed process dies with that error.

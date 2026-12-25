@@ -2115,11 +2115,9 @@ func TestChannelSendOnClosed(t *testing.T) {
 		t.Fatal("Channel should be closed")
 	}
 
-	// Send on closed channel should return Nil (not panic)
-	result := vm.Send(ch, "send:", []Value{FromSmallInt(42)})
-	if result != Nil {
-		t.Errorf("send: on closed channel returned %v, want Nil", result)
-	}
+	expectSignal(t, "send: on a closed channel", func() {
+		vm.Send(ch, "send:", []Value{FromSmallInt(42)})
+	})
 }
 
 // TestChannelDoubleClose verifies that closing an already-closed channel does
@@ -2395,8 +2393,8 @@ func TestSemaphoreOverRelease(t *testing.T) {
 		t.Fatalf("Initial available = %v, want 2", avail)
 	}
 
-	// Release without acquiring -- should be silently ignored (already at capacity)
-	vm.Send(sem, "release", nil)
+	// Releasing without having acquired is a mistake, and changes nothing
+	expectSignal(t, "release with no permit out", func() { vm.Send(sem, "release", nil) })
 
 	// Available should still be 2 (capped at capacity)
 	avail = vm.Send(sem, "available", nil)
@@ -2416,13 +2414,6 @@ func TestSemaphoreOverRelease(t *testing.T) {
 	avail = vm.Send(sem, "available", nil)
 	if avail.SmallInt() != 2 {
 		t.Errorf("Available after legitimate release = %v, want 2", avail)
-	}
-
-	// Over-release again -- should be ignored
-	vm.Send(sem, "release", nil)
-	avail = vm.Send(sem, "available", nil)
-	if avail.SmallInt() != 2 {
-		t.Errorf("Available after second over-release = %v, want 2", avail)
 	}
 }
 
@@ -2635,7 +2626,7 @@ func TestForkRestricted_HidesClasses(t *testing.T) {
 	// Fork with restriction on "File"
 	restrictions := vm.NewArrayWithElements([]Value{vm.registry.NewStringValue("File")})
 	proc := vm.Send(blockVal, "forkRestricted:", []Value{restrictions})
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	// Touching a hidden global signals RestrictedGlobal (catchable); with no
 	// handler in the forked process, the process terminates with that error.
@@ -2695,7 +2686,7 @@ func TestForkRestricted_WritesAreLocal(t *testing.T) {
 
 	// Fork (even without restrictions, forked writes go to localWrites)
 	proc := vm.Send(blockVal, "fork", nil)
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	// testVar should NOT be in VM.Globals
 	if _, ok := vm.globals["testVar"]; ok {
@@ -2730,7 +2721,7 @@ func TestFork_InheritsCallerRestrictions(t *testing.T) {
 	blockVal := vm.interpreter.createBlockValue(block, nil)
 
 	proc := vm.Send(blockVal, "fork", nil)
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	reason := vm.getProcess(proc).ExitReason()
 	if reason.Error == nil || !strings.Contains(reason.Error.Error(), "RestrictedGlobal") {
@@ -2790,7 +2781,7 @@ func TestForkWithoutDo_HidesClasses(t *testing.T) {
 	// Fork using Process forkWithout:do:
 	restrictions := vm.NewArrayWithElements([]Value{vm.registry.NewStringValue("HTTP")})
 	proc := vm.Send(vm.classValue(vm.ProcessClass), "forkWithout:do:", []Value{restrictions, blockVal})
-	vm.Send(proc, "wait", nil)
+	vm.getProcess(proc).Wait()
 
 	reason := vm.getProcess(proc).ExitReason()
 	if reason.Error == nil || !strings.Contains(reason.Error.Error(), "RestrictedGlobal") {

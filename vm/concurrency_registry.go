@@ -117,7 +117,6 @@ func (cr *ConcurrencyRegistry) CreateProcess(mailboxCapacity ...int) *ProcessObj
 		mailbox: NewMailbox(cap),
 	}
 	proc.state.Store(int32(ProcessRunning))
-	proc.waitGroup.Add(1)
 	return proc
 }
 

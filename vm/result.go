@@ -15,6 +15,8 @@ const (
 
 // ResultObject wraps either a success value or failure reason.
 type ResultObject struct {
+	heapHeader
+
 	vtable     *VTable
 	resultType ResultType
 	value      Value // The success value or failure reason

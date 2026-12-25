@@ -49,7 +49,26 @@ membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
 - Cryptographic primitives and `fromHex` answer ByteArrays, not Strings.
   Strings are sequences of characters, not bytes.
 
+**Processes**
+- `wait` signals the exception that ended the process, and returns only after
+  its `ensure:` blocks have run. `wait:ifTimeout:` is new. A process that dies
+  of an error nobody asks about prints it on the standard error output.
+- `Supervisor` is rewritten and absorbs `DynamicSupervisor`: children added at
+  run time are supervised, restarts are counted per period, too many of them
+  are an error, and `stop` returns when every child has ended.
+- `Channel send:` to a closed channel, `Semaphore release` without a permit, a
+  misspelled name in `forkRestricted:` and arguments of the wrong type signal.
+- Processes that race on a variable each see some value that was stored, where
+  they could crash the VM before.
+- `HttpServer listen` takes the port before `start` serves it, and port 0 lets
+  the system choose one.
+
 **Tools**
+- A `.mag` file named on the command line can be a script: definitions first,
+  if any, then statements. `System args` holds what follows `--`.
+- Statements in a doctest may take several lines.
+- `mag fmt` keeps methods in the order you wrote them and short ones on a line.
+- The column in an error message is the right one, not the next.
 - Loading a file warns, with its path and line, about a name that nothing
   defines and a message that no class implements.
 - `mag typecheck` names the file in each warning.

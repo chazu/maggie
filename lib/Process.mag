@@ -28,10 +28,9 @@ ch := Channel new: 10.
 Process subclass: Object
 
   """
-  Terminate the process. The process will stop executing and
-  its result will be nil. It stops promptly even when parked in a
-  blocking operation (channel, sleep, lock, wait); its ensure: blocks
-  run as it unwinds, and no on:do: handler can catch the termination.
+  Terminate the process, even one that is blocked on a channel, a lock or a
+  sleep. Its `ensure:` blocks run, and no `on:do:` can catch the termination.
+  Send `wait` afterwards if those blocks must have finished.
 
   ```example
   | p <Process> |
@@ -44,16 +43,31 @@ Process subclass: Object
   ]
 
   """
-  Block the caller until this process finishes, then return
-  the process's result value.
+  Wait until the process has ended, and answer its result. If an exception that
+  nobody handled ended it, signal that exception here. The result of a process
+  that was terminated is nil.
 
-  ```example
-  [42] fork wait  "=> 42"
+  ```test
+  [6 * 7] fork wait >>> 42
+  [[1 / 0] fork wait] on: ZeroDivide do: [:e | 'caught'] >>> 'caught'
+  ```
+
+  An exception that ends a process is printed on the standard error output when
+  nobody waits for the process, monitors it or is linked to it.
+  """
+  method: wait [ <primitive> ]
+
+  """
+  Like `wait`, but evaluate a block and answer its value if the process has not
+  ended after ms milliseconds. The process goes on running.
+
+  ```test
+  slow := [Process receive] fork.
+  slow wait: 1 ifTimeout: ['still busy'] >>> 'still busy'
+  slow terminate
   ```
   """
-  method: wait [
-      ^self primWait
-  ]
+  method: wait: ms <Integer> ifTimeout: aBlock <Block> [ <primitive> ]
 
   """
   Return `true` if the process is still running.

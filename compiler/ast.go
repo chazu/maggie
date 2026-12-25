@@ -392,15 +392,15 @@ func (n *ImportDecl) node()      {}
 
 // SourceFile represents a complete source file.
 type SourceFile struct {
-	SpanVal    Span
-	Namespace  *NamespaceDecl
-	Imports    []*ImportDecl
-	Classes    []*ClassDef
-	Traits     []*TraitDef
-	Protocols  []*ProtocolDef
-	Methods    []*MethodDef // extension methods
-	Statements []Stmt       // top-level statements (for scripts/REPL)
-	Comments   []Comment    // free-floating comments, sorted by position
+	SpanVal   Span
+	Namespace *NamespaceDecl
+	Imports   []*ImportDecl
+	Classes   []*ClassDef
+	Traits    []*TraitDef
+	Protocols []*ProtocolDef
+	Methods   []*MethodDef // extension methods
+	Script    *MethodDef   // the statements after the definitions, or nil
+	Comments  []Comment    // free-floating comments, sorted by position
 }
 
 // CommentStyle indicates the syntactic style of a source comment.

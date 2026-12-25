@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -37,11 +38,40 @@ func (vm *VM) vmRegisterHttpClient(c *HttpClientObject) Value {
 
 // HttpServerObject wraps Go's net/http server for use in Maggie.
 type HttpServerObject struct {
-	mux     *http.ServeMux
-	server  *http.Server
-	port    int
-	running atomic.Bool
-	mu      sync.Mutex
+	mux      *http.ServeMux
+	server   *http.Server
+	port     int          // as asked for, or as given by the system once listening on 0
+	listener net.Listener // nil unless listening
+	running  atomic.Bool
+	mu       sync.Mutex
+}
+
+func (s *HttpServerObject) listen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listener != nil {
+		return nil
+	}
+	l, err := net.Listen("tcp", s.server.Addr)
+	if err != nil {
+		return fmt.Errorf("HttpServer (port %d): %w", s.port, err)
+	}
+	s.listener = l
+	s.port = l.Addr().(*net.TCPAddr).Port
+	return nil
+}
+
+// reset makes the receiver fit to listen again after server was shut down, for
+// which it needs a new http.Server.
+func (s *HttpServerObject) reset(server *http.Server) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.server != server {
+		return
+	}
+	s.server = newHTTPServer(s.port, s.mux)
+	s.listener = nil
+	s.running.Store(false)
 }
 
 func isHttpServerValue(v Value) bool {
@@ -232,8 +262,8 @@ func (vm *VM) registerHttpPrimitives() {
 	// receiver that is not a live HttpServer are programmer errors and
 	// signal; the expected failure (start cannot listen) answers a Failure.
 	httpServerClass.AddClassMethod1(vm.Selectors, "new:", func(v *VM, recv Value, portVal Value) Value {
-		if !portVal.IsSmallInt() {
-			return v.SignalPrimitiveError("HttpServer new:", "port must be an Integer")
+		if !portVal.IsSmallInt() || portVal.SmallInt() < 0 || portVal.SmallInt() > 65535 {
+			return v.SignalPrimitiveError("HttpServer new:", "port must be an Integer from 0 to 65535")
 		}
 		port := int(portVal.SmallInt())
 		mux := http.NewServeMux()
@@ -406,27 +436,51 @@ func (vm *VM) registerHttpPrimitives() {
 	// same registration instead of a divergent forked copy.
 	httpServerClass.AddMethod3(vm.Selectors, "asyncRoute:method:handler:", registerRoute)
 
-	// start blocks serving until stop. Answers Success wrapping the receiver
-	// on clean shutdown (or at once if already running), or Failure carrying
-	// the listen/serve error (e.g. port in use).
+	// listen takes the port, so that connections are accepted from now on, and
+	// start answers them. Both are fine to send again.
+	httpServerClass.AddMethod0(vm.Selectors, "listen", func(v *VM, recv Value) Value {
+		srv := v.vmGetHttpServer(recv)
+		if srv == nil {
+			return v.signalNotHttpServer("listen")
+		}
+		if err := srv.listen(); err != nil {
+			return v.newFailureResult(err.Error())
+		}
+		return v.newSuccessResult(recv)
+	})
+
+	// start blocks serving until stop, or until the process is killed. Answers
+	// Success wrapping the receiver on clean shutdown (or at once if already
+	// running), or Failure carrying the listen/serve error (e.g. port in use).
 	httpServerClass.AddMethod0(vm.Selectors, "start", func(v *VM, recv Value) Value {
 		srv := v.vmGetHttpServer(recv)
 		if srv == nil {
 			return v.signalNotHttpServer("start")
 		}
+		if err := srv.listen(); err != nil {
+			return v.newFailureResult(err.Error())
+		}
 		srv.mu.Lock()
-		if srv.running.Load() {
+		server, listener := srv.server, srv.listener
+		if listener == nil || srv.running.Swap(true) {
 			srv.mu.Unlock()
 			return v.newSuccessResult(recv)
 		}
-		srv.running.Store(true)
-		server := srv.server
 		srv.mu.Unlock()
-		// The serving goroutine blocks here indefinitely.
-		err := server.ListenAndServe()
-		if err != nil && err != http.ErrServerClosed {
-			srv.running.Store(false)
-			return v.newFailureResult(fmt.Sprintf("HttpServer start (port %d): %v", srv.port, err))
+
+		served := make(chan error, 1)
+		go func() { served <- server.Serve(listener) }()
+		select {
+		case err := <-served:
+			if err != nil && err != http.ErrServerClosed {
+				srv.reset(server)
+				return v.newFailureResult(fmt.Sprintf("HttpServer start (port %d): %v", srv.port, err))
+			}
+		case <-v.killSignal():
+			server.Close()
+			<-served
+			srv.reset(server)
+			v.abortIfKilled()
 		}
 		return v.newSuccessResult(recv)
 	})
@@ -434,23 +488,21 @@ func (vm *VM) registerHttpPrimitives() {
 	httpServerClass.AddMethod0(vm.Selectors, "stop", func(v *VM, recv Value) Value {
 		srv := v.vmGetHttpServer(recv)
 		if srv == nil {
-			return recv
+			return v.signalNotHttpServer("stop")
 		}
 		srv.mu.Lock()
-		defer srv.mu.Unlock()
-		if !srv.running.Load() {
+		server, listener := srv.server, srv.listener
+		srv.mu.Unlock()
+		if listener == nil {
 			return recv
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		srv.server.Shutdown(ctx)
-		// An http.Server cannot be reused after Shutdown (ListenAndServe
-		// returns ErrServerClosed at once), so swap in a fresh one over the
-		// same mux — otherwise a later start would silently serve nothing
-		// while isRunning answered true.
-		srv.server = newHTTPServer(srv.port, srv.mux)
-		srv.running.Store(false)
-		v.vmUnregisterHttpServer(recv)
+		if server.Shutdown(ctx) != nil {
+			server.Close()
+		}
+		listener.Close() // Shutdown knows it only once start has been sent
+		srv.reset(server)
 		return recv
 	})
 
@@ -459,6 +511,8 @@ func (vm *VM) registerHttpPrimitives() {
 		if srv == nil {
 			return v.signalNotHttpServer("port")
 		}
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
 		return FromSmallInt(int64(srv.port))
 	})
 

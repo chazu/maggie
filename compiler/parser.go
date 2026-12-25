@@ -1152,7 +1152,42 @@ func (p *Parser) parseFalse() *FalseLiteral {
 // Source file parsing (Trashtalk-style class definitions)
 // ---------------------------------------------------------------------------
 
-// ParseSourceFile parses a complete source file containing class and trait definitions.
+// atScript reports whether the statements of a script start here: at anything
+// that can begin a statement and is not a definition.
+func (p *Parser) atScript() bool {
+	switch p.curToken.Type {
+	case TokenIdentifier:
+		switch p.peekToken.Literal {
+		case "subclass:", "trait", "protocol":
+			return false
+		}
+		return true
+	case TokenBar, TokenCaret, TokenString, TokenInteger, TokenFloat, TokenSymbol, TokenCharacter,
+		TokenLParen, TokenLBracket, TokenLBrace, TokenHashLParen, TokenHashLBrace, TokenHashLBracket,
+		TokenNil, TokenTrue, TokenFalse:
+		return true
+	}
+	return false
+}
+
+// parseScript parses optional temporaries and the statements up to the end of
+// the file.
+func (p *Parser) parseScript() *MethodDef {
+	start := p.curToken.Pos
+	m := &MethodDef{Selector: "doIt"}
+	if p.curTokenIs(TokenBar) {
+		m.Temps, m.TempTypes = p.parseTemporaries()
+	}
+	m.Statements = p.ParseStatements()
+	if !p.curTokenIs(TokenEOF) && len(p.errors) == 0 {
+		p.errorf("unexpected %s %q after a statement (is a period missing, or a definition below the statements?)", p.curToken.Type, p.curToken.Literal)
+	}
+	m.SpanVal = MakeSpan(start, p.curToken.Pos)
+	return m
+}
+
+// ParseSourceFile parses a complete source file: class, trait and protocol
+// definitions, then the statements that make it a script, if any.
 // This is the entry point for Trashtalk-style .mag files.
 //
 // File format:
@@ -1199,6 +1234,11 @@ func (p *Parser) ParseSourceFile() *SourceFile {
 		break
 	}
 	for !p.curTokenIs(TokenEOF) {
+		if p.atScript() {
+			sf.Script = p.parseScript()
+			break
+		}
+
 		// Capture docstrings for the next class/trait definition
 		if p.curTokenIs(TokenDocstring) {
 			pendingDocString = p.curToken.Literal
@@ -1409,6 +1449,8 @@ func (p *Parser) parseClassDefBody(className string, startPos Position) *ClassDe
 				classDef.ClassMethods = append(classDef.ClassMethods, method)
 			}
 			pendingDocString = ""
+		} else if p.curToken.Pos.Column == 1 && p.atScript() {
+			break // the script starts here
 		} else {
 			// Unexpected non-keyword token inside class body — surface an error.
 			p.skipUnexpected(fmt.Sprintf("class %s body", className), p.atBodyResyncPoint)
@@ -1477,6 +1519,8 @@ func (p *Parser) parseTraitDefBody(traitName string, startPos Position) *TraitDe
 				p.skipUnexpected(fmt.Sprintf("trait %s body", traitName), p.atBodyResyncPoint)
 				pendingDocString = ""
 			}
+		} else if p.curToken.Pos.Column == 1 && p.atScript() {
+			break // the script starts here
 		} else {
 			// Unexpected non-keyword token inside trait body — surface an error.
 			p.skipUnexpected(fmt.Sprintf("trait %s body", traitName), p.atBodyResyncPoint)
@@ -1705,6 +1749,10 @@ func (p *Parser) parseProtocolDefBody(protocolName string, startPos Position) *P
 			if p.peekToken.Literal == "subclass:" || p.peekToken.Literal == "trait" || p.peekToken.Literal == "protocol" {
 				break
 			}
+		}
+
+		if p.curToken.Pos.Column == 1 && p.atScript() {
+			break // the script starts here
 		}
 
 		// Skip docstrings (attach to protocol)

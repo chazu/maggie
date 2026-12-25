@@ -20,6 +20,8 @@ import "unsafe"
 // classForHeap's kindExtension case (see vm.go). Keeping one shared kind avoids
 // bloating the heapKind enum and classForHeap with ~20 near-identical cases.
 type extensionObject struct {
+	heapHeader
+
 	marker uint32
 	obj    any
 }

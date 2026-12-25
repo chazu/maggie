@@ -15,6 +15,8 @@ import (
 // Every access takes the lock, because processes may share a collection.
 // Iteration uses Snapshot, so the lock is never held while Maggie code runs.
 type ListObject struct {
+	heapHeader
+
 	mu   sync.RWMutex
 	buf  []Value // buf[head:] are the elements; the slots before head are free
 	head int

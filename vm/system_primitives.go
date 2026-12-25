@@ -10,6 +10,11 @@ import (
 // System Primitives: pid, env, args, exit
 // ---------------------------------------------------------------------------
 
+var programArgs = os.Args[1:]
+
+// SetProgramArgs sets what `System args` answers. Call it before running code.
+func SetProgramArgs(args []string) { programArgs = args }
+
 func (vm *VM) registerSystemPrimitives() {
 	sysClass := vm.createClass("System", vm.ObjectClass)
 	vm.globals["System"] = vm.classValue(sysClass)
@@ -28,16 +33,10 @@ func (vm *VM) registerSystemPrimitives() {
 		return v.registry.NewStringValue(os.Getenv(key))
 	})
 
-	// System args — returns os.Args[1:] as Array of Strings (skip binary name)
+	// System args: the program's arguments as an Array of Strings.
 	sysClass.AddClassMethod0(vm.Selectors, "args", func(v *VM, recv Value) Value {
-		args := os.Args
-		if len(args) > 1 {
-			args = args[1:]
-		} else {
-			args = nil
-		}
-		elements := make([]Value, len(args))
-		for i, a := range args {
+		elements := make([]Value, len(programArgs))
+		for i, a := range programArgs {
 			elements[i] = v.registry.NewStringValue(a)
 		}
 		return v.NewArrayWithElements(elements)

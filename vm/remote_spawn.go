@@ -426,43 +426,17 @@ func (vm *VM) ExecuteSpawnBlock(sb *SpawnBlock, restrictions []string, pullFunc 
 		}
 	}
 
-	// Create process
-	proc := vm.createProcess()
-	vm.registerProcess(proc)
+	var args []Value
+	if len(sb.Arg) > 0 {
+		args = []Value{arg}
+	}
+	body := &BlockValue{Block: block, Captures: captures, HomeSelf: Nil, HomeMethod: homeMethod}
+	proc := vm.newProcess()
 
 	// Auto-generate a name and register
 	procName := fmt.Sprintf("_remote_%x_%d", sb.MethodHash[:4], proc.id)
 	vm.RegisterProcessName(procName, proc.id)
-
-	// Run the block in a new goroutine
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				switch ex := r.(type) {
-				case SignaledException:
-					vm.FinishProcess(proc, ExitException(
-						fmt.Errorf("spawn exception: %v", r),
-						ex.Exception,
-					))
-				default:
-					vm.FinishProcess(proc, ExitError(fmt.Errorf("spawn panic: %v", r)))
-				}
-			}
-			vm.unregisterInterpreter()
-		}()
-
-		interp := vm.newForkedInterpreter(hidden)
-		interp.bindProcess(proc)
-		vm.registerInterpreter(interp)
-
-		var args []Value
-		if len(sb.Arg) > 0 {
-			args = []Value{arg}
-		}
-		body := &BlockValue{Block: block, Captures: captures, HomeSelf: Nil, HomeMethod: homeMethod}
-		result := interp.ExecuteBlockDetached(body, args)
-		vm.FinishProcess(proc, ExitNormal(result))
-	}()
+	vm.startProcess(proc, body, hidden, args, nil)
 
 	return procName, nil
 }

@@ -1,0 +1,27 @@
+"Collections and streams: the most frequent words of a file, or of the text
+ below. Run it with `mag examples/collections.mag -- some-file.txt`."
+| text words in counts |
+text := System args isEmpty ifTrue: [
+  'the quick brown fox jumps over the lazy dog. The dog sleeps; the fox, quick as ever, does not.'
+]
+  ifFalse: [(File readFileContents: System args first) value].
+
+"A stream of characters, cut into words wherever there is something else."
+words := OrderedCollection new.
+in := text readStream.
+[in atEnd] whileFalse: [
+  | word |
+  word := String streamContents: [:out |
+    [in atEnd not and: [in peek isLetter]] whileTrue: [out nextPut: in next asLowercase]
+  ].
+  word isEmpty ifTrue: [in next] ifFalse: [words add: word]
+].
+
+"A Bag counts what is added to it."
+counts := words asBag.
+((counts asSet asSortedCollection: [:a :b |
+  | m n |
+  m := counts occurrencesOf: a.
+  n := counts occurrencesOf: b.
+  m > n or: [m = n and: [a < b]]
+]) asArray first: 5) do: [:word | ((counts occurrencesOf: word) printString , ' ' , word) println]

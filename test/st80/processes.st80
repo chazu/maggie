@@ -1,0 +1,135 @@
+" Processes: how they end, and who learns of it "
+
+[6 * 7] fork wait ==> 42
+[1 / 0] fork wait ==> !ZeroDivide
+[nil foo] fork wait ==> !MessageNotUnderstood
+([:x | x * x] forkWith: 5) wait ==> 25
+[^5. 6] fork wait ==> 5
+
+" every waiter gets the exception "
+| p |
+p := [Process sleep: 5. Error signal: 'x'] fork.
+((1 to: 3) collect: [:i | [[p wait] on: Error do: [:e | e messageText]] fork]) asArray collect: [:q | q wait] ==> #('x' 'x' 'x')
+
+| p |
+p := [1 / 0] fork.
+[p wait] on: ZeroDivide do: [:e | nil].
+{p isAlive. p isTerminated. p exitReason} ==> #(false true 'error: ZeroDivide: division by zero')
+
+" a terminated process has no result, and wait waits for its ensure: blocks "
+| p log |
+log := OrderedCollection new.
+p := [[Process receive] ensure: [Process sleep: 20. log add: 1]] fork.
+Process sleep: 5.
+p terminate.
+{p wait. log asArray} ==> #(nil #(1))
+
+[Process receive] fork wait: 5 ifTimeout: [#late] ==> #late
+[7] fork wait: 1000 ifTimeout: [#late] ==> 7
+[1 / 0] fork wait: 1000 ifTimeout: [#late] ==> !ZeroDivide
+Process fork: 3 ==> !TypeError
+[3] forkWithContext: 3 ==> !TypeError
+
+" links and monitors "
+| p ref m |
+p := [#done] fork.
+ref := Process current monitor: p.
+m := Process receive: 1000.
+{m selector. m payload first = ref. (m payload at: 2) == p. m payload at: 3. m payload at: 4} ==> #(#processDown: true true #normal #done)
+
+| p |
+p := [Process current trapExit: true. Process current link: [nil foo] fork. (Process receive: 1000) selector] fork.
+p wait ==> #exit
+
+" the news of a death arrives even when the mailbox is full "
+| p quitter n m |
+p := [
+  | sel |
+  quitter := [Process receive] fork.
+  Process current monitor: quitter.
+  n := 0.
+  [Process current send: n] whileTrue: [n := n + 1].
+  quitter terminate.
+  quitter wait.
+  sel := nil.
+  [(m := Process tryReceive) notNil] whileTrue: [sel := m selector].
+  sel] fork.
+p wait ==> #processDown:
+
+" restrictions "
+[File] forkRestricted: #('File') ==> a Process
+([File] forkRestricted: #('File')) wait ==> !RestrictedGlobal
+([[File] fork wait] forkRestricted: #('File')) wait ==> !RestrictedGlobal
+[File] forkRestricted: #('Fil') ==> !Error
+[File] forkRestricted: 'File' ==> !Error
+Process forkWithout: #('File') do: 3 ==> !TypeError
+
+" supervisors: see also Guide12Supervisors "
+Supervisor new: #oneForNone children: #() ==> !Error
+ChildSpec id: 1 start: [] restart: #always ==> !Error
+Supervisor new: #oneForOne children: {ChildSpec id: 1 start: []. ChildSpec id: 1 start: []} ==> !Error
+Supervisor new: #oneForOne children: {ChildSpec id: 1 start: []} ==> a Supervisor(#oneForOne, 0 of 1 children running)
+
+| sup |
+sup := Supervisor new: #oneForOne children: {ChildSpec id: 1 start: [Process receive]}.
+sup start.
+[sup startChild: (ChildSpec id: 1 start: [])] ensure: [sup stop] ==> !Error
+
+| sup |
+sup := Supervisor new: #oneForOne children: #().
+sup start.
+[sup terminateChild: 1] ensure: [sup stop] ==> !NotFound
+
+" a child added later is supervised like the others "
+| sup first second |
+sup := Supervisor new: #oneForOne children: #().
+sup start.
+sup startChild: (ChildSpec id: 1 start: [Process receive]).
+first := sup childAt: 1.
+first terminate.
+Process sleep: 50.
+second := sup childAt: 1.
+sup stop.
+{first == second. second isNil. second isAlive} ==> #(false false false)
+
+" oneForAll stops the children in reverse order "
+| sup log mid |
+log := Channel new: 20.
+sup := Supervisor new: #oneForAll children: ((1 to: 3) collect: [:i |
+  ChildSpec id: i start: [log send: i. [Process receive] ensure: [log send: i negated]]]).
+sup start.
+Process sleep: 20.
+mid := sup childAt: 3.
+mid terminate.
+Process sleep: 50.
+sup stop.
+(((1 to: log size) collect: [:i | log receive]) asArray last: 8) select: [:n | n < 0] ==> #(-2 -1 -3 -2 -1)
+
+" stopping it with terminate stops the children too "
+| sup child |
+sup := Supervisor new: #oneForOne children: {ChildSpec id: 1 start: [Process receive]}.
+sup start.
+child := sup childAt: 1.
+sup process terminate; wait.
+{child isAlive. sup isRunning} ==> #(false false)
+
+" and it can start again "
+| sup |
+sup := Supervisor new: #oneForOne children: {ChildSpec id: 1 start: [Process receive]}.
+sup start. sup stop. sup start.
+[sup runningChildren] ensure: [sup stop] ==> #(1)
+
+" mistakes are not silent "
+| c | c := Channel new. c close. c send: 1 ==> !Error
+| c | c := Channel new. c close. c trySend: 1 ==> false
+| c | c := Channel new. c close. c receive ==> nil
+Channel new: 'x' ==> !TypeError
+Channel new: -1 ==> !TypeError
+Process sleep: 'x' ==> !TypeError
+Process receive: 'x' ==> !TypeError
+Process current monitor: 3 ==> !TypeError
+Semaphore new release ==> !Error
+CancellationContext withTimeout: 'x' ==> !TypeError
+
+" a sender blocked on a channel learns that it was closed "
+| c p | c := Channel new. p := [c send: 1] fork. Process sleep: 10. c close. p wait ==> !Error

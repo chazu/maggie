@@ -27,16 +27,6 @@ func newEvalVM(t *testing.T) (*vm.VM, func(string) vm.Value) {
 	}
 }
 
-// TestForkErrorExitResultIsNil guards the regression where a process that died
-// from an error left ExitReason.Result as the zero Value, which decodes as the
-// Float 0.0 — so `[nil foo] fork wait` answered 0.0 instead of nil.
-func TestForkErrorExitResultIsNil(t *testing.T) {
-	_, eval := newEvalVM(t)
-	if r := eval(`[nil foo] fork wait`); r != vm.Nil {
-		t.Fatalf("[nil foo] fork wait: want nil, got %v (IsFloat=%v)", r, r.IsFloat())
-	}
-}
-
 // TestMutexCriticalUnlockInsideIsCatchable guards the regression where
 // `m critical: [m unlock]` made the deferred cleanup Unlock an already-unlocked
 // sync.Mutex — a Go *fatal* error no on:do: can catch.
