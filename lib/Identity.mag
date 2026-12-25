@@ -1,5 +1,5 @@
 """
-Ed25519-based identity, with a public key used as the stable node name
+An Ed25519 key pair: a public key that says who somebody is,
 and a private seed used to sign messages. Thin wrapper around the
 `Ed25519` and `Sha256` primitives.
 

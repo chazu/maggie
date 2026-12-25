@@ -739,10 +739,6 @@ func vmConfigFromManifest(m *manifest.Manifest) vm.VMConfig {
 	if m == nil {
 		return vm.VMConfig{}
 	}
-	// Note: the manifest's runtime.gc_interval key is accepted but ignored —
-	// the registry GC it configured was deleted (heap objects are reclaimed
-	// by Go's GC; the live-process index cleans up deterministically at
-	// process exit).
 	return vm.VMConfig{
 		MaxStackDepth:   m.Runtime.MaxStackDepth,
 		MaxFrameDepth:   m.Runtime.MaxFrameDepth,

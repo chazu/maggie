@@ -868,8 +868,7 @@ func (vm *VM) registerMailboxPrimitives() {
 		}
 		msg, ok := proc.mailbox.Receive()
 		if !ok {
-			// A kill closes the mailbox, which is what woke us.
-			v.abortIfKilled()
+			v.abortIfKilled() // a kill closes the mailbox, which is what woke us
 			return Nil
 		}
 		return msg

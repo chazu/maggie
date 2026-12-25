@@ -483,6 +483,24 @@ Guide11Projects subclass: Object
   ]
 
   """
+  ## The [runtime] Section
+
+  Limits of the VM, all of them optional:
+
+  ```example
+  [runtime]
+  max-frame-depth = 16384     # calls within calls (default: 8192)
+  max-stack-depth = 262144    # values on the stack (default: 131072)
+  mailbox-capacity = 8192     # messages that wait for a process (default: 4096)
+  ```
+
+  A deep recursion that is not a mistake may need the first two.
+  `initial-frames` and `initial-stack` say how much a process gets at the
+  start.
+  """
+  method: s07b_runtimeConfig [ ^nil ]
+
+  """
   ## Dependency Namespace Mapping
 
   Every dependency is mapped to a namespace that determines how its
@@ -802,7 +820,7 @@ Guide11Projects subclass: Object
     loading, connecting the project to its runtime behavior
 
   For namespace and import syntax within source files, see the Modules
-  chapter. For content-addressed code distribution, see the Distribution
+  chapter. For programs that run on several machines, see the Distribution
   chapter.
   """
   method: s13_summary [

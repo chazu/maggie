@@ -87,7 +87,6 @@ type Interpreter struct {
 	localWrites map[string]Value // process-local global writes (nil until first write)
 	restriction *restriction     // limits the globals the process can name
 	forked      bool             // true for forked interpreters (writes go to localWrites)
-	processID   uint64           // ID of the ProcessObject this interpreter belongs to (0 = main)
 	// proc is the process this interpreter runs (nil for the main and
 	// request interpreters, which cannot be killed). killDelivered is set
 	// once the kill has been raised, so ensure: blocks run during the unwind.

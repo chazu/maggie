@@ -207,10 +207,9 @@ Guide16Tooling subclass: Object
   itself. It contains all the core library classes. When you run `mag`
   without `--image`, this embedded image is loaded automatically.
 
-  Image files use a versioned binary format. The current format (v4)
-  includes content hashes for each method, enabling the distribution
-  protocol to verify code integrity. Images are forward-compatible:
-  a v4 reader can load v3 images (methods will have zero hashes).
+  Image files have a format version. An image works with the version of
+  `mag` that made it: keep the source, and save the image again after an
+  upgrade.
 
   Typical workflow:
 

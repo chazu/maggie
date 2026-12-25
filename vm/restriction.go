@@ -11,9 +11,10 @@ import (
 // process forks: they can add to it but never lift it.
 type restriction struct {
 	names   map[string]bool
-	allowed bool         // whether names are the only visible ones, or the hidden ones
-	outer   *restriction // applies as well
-	space   *codeSpace   // where its classes are, if it runs code from another node
+	allowed bool             // whether names are the only visible ones, or the hidden ones
+	outer   *restriction     // applies as well
+	space   *codeSpace       // where its classes are, if it runs code from another node
+	globals map[string]Value // that the process has of its own when it starts
 }
 
 // sandboxGlobals are the names that `forkSandboxed` leaves visible: whatever

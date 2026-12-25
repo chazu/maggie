@@ -17,7 +17,6 @@ type RuntimeConfig struct {
 	InitialStack    int    `toml:"initial-stack"`
 	InitialFrames   int    `toml:"initial-frames"`
 	MailboxCapacity int    `toml:"mailbox-capacity"`
-	GCInterval      string `toml:"gc-interval"` // e.g. "30s", "1m"
 }
 
 // Manifest represents a maggie.toml project configuration.

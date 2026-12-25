@@ -1,53 +1,34 @@
 """
-Code-on-demand client. Defines a Calculator class with a factorial:
-method, then spawns a block on a remote node that uses Calculator.
-The remote node does not have Calculator -- it is pulled automatically.
-
-Run with:
-  mag --serve --port 9201 examples/code-on-demand/client.mag -m Client.run
-
-The server must be running on localhost:9200:
-  mag --serve --port 9200 examples/code-on-demand/server.mag -m Server.start
+Counts primes on other nodes, which have never seen this program: the class goes
+along with the blocks that use it.
 """
-Calculator subclass: Object
+Primes subclass: Object
 
-  """Simple math utility class sent to remote nodes via code-on-demand."""
-
-  classMethod: factorial: n [
-      "Compute n factorial. This method will be pulled by the remote node."
-      n <= 1 ifTrue: [^1].
-      ^n * (self factorial: n - 1)
+  classMethod: from: low to: high [
+      ^(low to: high) inject: 0 into: [:count :n | (self isPrime: n) ifTrue: [count + 1] ifFalse: [count]]
   ]
 
-
-Client subclass: Object
-
-  classMethod: run [
-      | node future result |
-
-      'Connecting to server at localhost:9200...' println.
-      node := Node connect: 'localhost:9200'.
-
-      node ping ifFalse: [
-          'Cannot reach server at localhost:9200' println.
-          ^nil
-      ].
-
-      "Spawn a block on the remote node. The block references Calculator,
-       which only exists on this node. The remote node will automatically
-       pull Calculator's class definition and factorial: method before
-       executing the block."
-      'Spawning factorial computation on remote node...' println.
-      future := [:n | Calculator factorial: n] forkOn: node with: 20.
-
-      "Wait for the result (blocks until the remote computation finishes)"
-      result := future await: 30000.  "30 second timeout"
-
-      result ifNil: [
-          'Timed out waiting for remote result' println
-      ] ifNotNil: [
-          ('Remote result: ', result printString) println
-      ].
-
-      'Done.' println
+  classMethod: isPrime: n [
+      n < 2 ifTrue: [^false].
+      2 to: n sqrt truncated do: [:i | n \\ i = 0 ifTrue: [^false]].
+      ^true
   ]
+
+  """Share the numbers up to a limit among nodes, in ranges of 10000."""
+  classMethod: upTo: limit on: nodes [
+      | counts next |
+      next := 0.
+      counts := (1 to: limit by: 10000) asArray collect: [:low |
+          next := next \\ nodes size + 1.
+          [Primes from: low to: (limit min: low + 9999)] forkOn: (nodes at: next)].
+      ^counts inject: 0 into: [:sum :each | sum + each await]
+  ]
+
+  classMethod: start: addresses [
+      | nodes |
+      nodes := addresses collect: [:each | (Node connect: each) value].
+      [((self upTo: 100000 on: nodes) printString, ' primes') println]
+          ensure: [nodes do: [:each | each close]]
+  ]
+
+Primes start: (System args isEmpty ifTrue: [#('localhost:7400')] ifFalse: [System args]).

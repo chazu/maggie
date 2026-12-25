@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -301,6 +302,9 @@ func (vm *VM) newForkedInterpreter(limits *restriction) *Interpreter {
 	// names that limits hides cannot be used.
 	interp.forked = true
 	interp.restriction = limits
+	if limits != nil {
+		interp.localWrites = maps.Clone(limits.globals)
+	}
 	return interp
 }
 
@@ -657,10 +661,7 @@ func (vm *VM) currentProcess() *ProcessObject {
 	if interp == vm.interpreter {
 		return vm.mainProcess
 	}
-	if interp.processID == 0 {
-		return nil
-	}
-	return vm.GetProcessByID(interp.processID)
+	return interp.proc
 }
 
 // currentProcessValue returns the Value for the current process.

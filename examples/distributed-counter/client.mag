@@ -1,33 +1,21 @@
 """
-Distributed counter client. Connects to a server and sends
-increment messages to the 'counter' process.
-
-Run with:
-  mag examples/distributed-counter/client.mag -m Client.run
-
-Make sure the server is running on the same port (default 9200):
-  mag --serve --port 9200 examples/distributed-counter/server.mag -m Counter.start
+Uses the counter of another node.
 """
 Client subclass: Object
-  classMethod: run [
-      | node counter |
-      node := Node connect: 'localhost:9200'.
 
-      node ping ifFalse: [
-          'Cannot reach server at localhost:9200' println.
-          ^nil
-      ].
-      'Connected to server' println.
-
+  classMethod: useCounterOf: node [
+      | counter |
       counter := node processNamed: 'counter'.
-
-      "Send 5 increment messages"
-      1 to: 5 do: [:i |
-          counter cast: #increment: with: i * 10.
-          ('Sent increment: ', (i * 10) printString) println
-      ].
-
-      "Wait for messages to be delivered"
-      Process sleep: 500.
-      'All messages sent and delivered' println
+      1 to: 5 do: [:i | counter send: #increment: with: i * 10].
+      "Messages arrive in order, so this one comes after all the increments."
+      ('The total is ', (counter asyncSend: #total with: nil) await printString) println.
+      node close
   ]
+
+  classMethod: start: address [
+      (Node connect: address)
+          onSuccess: [:node | self useCounterOf: node]
+          onFailure: [:reason | ('Cannot connect: ', reason) println]
+  ]
+
+Client start: (System args at: 1 ifAbsent: ['localhost:7400']).

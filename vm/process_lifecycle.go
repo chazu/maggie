@@ -22,7 +22,6 @@ type processKilled struct{}
 // bindProcess ties a forked interpreter to the process it runs, so that
 // finishing the process from outside stops it.
 func (i *Interpreter) bindProcess(proc *ProcessObject) {
-	i.processID = proc.id
 	i.proc = proc
 }
 

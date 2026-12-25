@@ -584,6 +584,10 @@ func TestNodeCode(t *testing.T) {
 		fact := nil.
 		fact := [:k | k = 0 ifTrue: [1] ifFalse: [k * (fact value: k - 1)]].
 		([:f | f value: 20] forkOn: node with: [:k | (1 to: k) inject: 1 into: [:x :y | x * y]]) await ==> 2432902008176640000
+		([n := n + 1. n] forkOn: node) await ==> 11
+		n ==> 10
+		([[n := n + 1] value. [n := n + 1] value. n] forkOn: node) await ==> 12
+		([brandNew := 1. brandNew] forkOn: node) await ==> 1
 		([| x y | x := 1. y := [:z | x := x + z]. y value: 5. y value: 6. x] forkOn: node) await ==> 12
 		([| t | t := 0. #(1 2 3) do: [:e | e odd ifTrue: [t := t + (n * e)]]. t] forkOn: node) await ==> 40
 		(([[:x | x + n] value: 1] forkOn: node) await) ==> 11
@@ -750,4 +754,39 @@ Process sleep: 50.
 		w isAlive ==> true
 		Process sleep: 50.
 	`)
+}
+
+// TestNodeExamples runs the examples as their READMEs say.
+func TestNodeExamples(t *testing.T) {
+	folder := func(name, may string) *testNode {
+		n := newTestNode(t)
+		n.trust(n, may)
+		files, _ := filepath.Glob("../../examples/" + name + "/*.mag")
+		for _, file := range files {
+			text, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n.write(filepath.Base(file), string(text))
+		}
+		return n
+	}
+	run := func(n *testNode, want string, args ...string) {
+		t.Helper()
+		p := n.start(args...)
+		if got := p.rest(); got != want {
+			t.Errorf("%v printed %q, but want %q\n%s", args, got, want, p.errors)
+		}
+	}
+
+	counter := folder("distributed-counter", `"message"`)
+	server := counter.start("server.mag", "--", "localhost:0")
+	address := strings.TrimPrefix(server.line(), "Counting at ")
+	run(counter, "The total is 150\n", "client.mag", "--", address)
+	run(counter, "The total is 300\n", "client.mag", "--", address)
+
+	primes := folder("code-on-demand", `"spawn"`)
+	_, first := primes.serve()
+	_, second := primes.serve()
+	run(primes, "9592 primes\n", "client.mag", "--", first, second)
 }

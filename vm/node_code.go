@@ -327,16 +327,6 @@ func (e *encoder) block(bv *BlockValue) {
 			}
 		})
 	}
-	for _, b := range blocks {
-		_ = eachInstruction(b.Bytecode, func(op Opcode, at int) {
-			if op == OpStoreGlobal {
-				if e.assigned == nil {
-					e.assigned = map[string]bool{}
-				}
-				e.assigned[e.vm.getStringLike(b.Literals[operand(b.Bytecode, at)])] = true
-			}
-		})
-	}
 	name := ""
 	if home != nil {
 		name = home.name
@@ -632,6 +622,36 @@ const (
 )
 
 // spawnOn sends a block to another node, to run there.
+// assignedGlobals answers the global variables that a block assigns to, one after
+// the other with its value. The process on the other node starts with these.
+func (e *encoder) assignedGlobals(bv *BlockValue) (names []Value) {
+	e.assigned = map[string]bool{}
+	seen := map[*BlockMethod]bool{}
+	var look func(b *BlockMethod)
+	look = func(b *BlockMethod) {
+		if seen[b] {
+			return
+		}
+		seen[b] = true
+		_ = eachInstruction(b.Bytecode, func(op Opcode, at int) {
+			switch op {
+			case OpStoreGlobal:
+				name := e.vm.getStringLike(b.Literals[operand(b.Bytecode, at)])
+				if v, ok := e.vm.currentInterpreter().LookupGlobal(name); ok && !e.assigned[name] && !sandboxGlobals[name] {
+					names = append(names, e.vm.registry.NewStringValue(name), v)
+				}
+				e.assigned[name] = true
+			case OpCreateBlock:
+				if n := operand(b.Bytecode, at); bv.HomeMethod != nil && n < len(bv.HomeMethod.Blocks) {
+					look(bv.HomeMethod.Blocks[n])
+				}
+			}
+		})
+	}
+	look(bv.Block)
+	return names
+}
+
 func (n *Node) spawnOn(block Value, args []Value, flags byte, done func(byte, Value, error)) (uint64, error) {
 	if len(args) > 0 {
 		flags |= spawnWithArgument
@@ -639,7 +659,8 @@ func (n *Node) spawnOn(block Value, args []Value, flags byte, done func(byte, Va
 	return n.call(n.vm.codeSpace(), done, func(call uint64) error {
 		e := newEncoder(n, append(binary.AppendUvarint(nil, call), flags))
 		e.withCode = true
-		return e.send(frameSpawn, append([]Value{block}, args...)...)
+		globals := e.vm.NewArrayWithElements(e.assignedGlobals(block.blockPtr()))
+		return e.send(frameSpawn, append([]Value{block, globals}, args...)...)
 	})
 }
 
@@ -648,23 +669,28 @@ func (n *Node) receiveSpawn(d *decoder, call uint64) {
 		d.fail("the node does not let this one, whose id is %s, run code there", n.id)
 	}
 	flags := d.byte()
-	count := 1
+	count := 2
 	if flags&spawnWithArgument != 0 {
-		count = 2
+		count = 3
 	}
 	vs := d.valuesIn(n.space, count)
-	bv := vs[0].blockPtr()
-	if bv == nil {
+	bv, globals, args := vs[0].blockPtr(), n.vm.getArrayValue(vs[1]), vs[2:]
+	if bv == nil || len(globals)%2 != 0 || bv.Block.Arity != len(args) {
 		panic(errTruncated)
+	}
+	limits := *n.space.limits
+	limits.globals = map[string]Value{}
+	for i := 0; i < len(globals); i += 2 {
+		limits.globals[n.vm.getStringLike(globals[i])] = globals[i+1]
 	}
 	proc := n.vm.newProcess()
 	if flags&spawnForProcess != 0 {
-		n.vm.startProcess(proc, bv, n.space.limits, vs[1:], nil)
+		n.vm.startProcess(proc, bv, &limits, args, nil)
 		n.reply(call, replyValue, processToValue(proc), false, true)
 		return
 	}
 	proc.waiters.Add(1)
-	n.vm.startProcess(proc, bv, n.space.limits, vs[1:], func() {
+	n.vm.startProcess(proc, bv, &limits, args, func() {
 		reason := proc.ExitReason()
 		switch {
 		case isExceptionValue(reason.ExceptionValue):
