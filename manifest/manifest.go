@@ -12,11 +12,11 @@ import (
 
 // RuntimeConfig configures VM runtime parameters.
 type RuntimeConfig struct {
-	MaxStackDepth   int    `toml:"max-stack-depth"`
-	MaxFrameDepth   int    `toml:"max-frame-depth"`
-	InitialStack    int    `toml:"initial-stack"`
-	InitialFrames   int    `toml:"initial-frames"`
-	MailboxCapacity int    `toml:"mailbox-capacity"`
+	MaxStackDepth   int `toml:"max-stack-depth"`
+	MaxFrameDepth   int `toml:"max-frame-depth"`
+	InitialStack    int `toml:"initial-stack"`
+	InitialFrames   int `toml:"initial-frames"`
+	MailboxCapacity int `toml:"mailbox-capacity"`
 }
 
 // Manifest represents a maggie.toml project configuration.
