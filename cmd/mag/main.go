@@ -266,6 +266,7 @@ func run() (exitCode int) {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
 	}
+	defer vmInst.Shutdown()
 	wireVM(vmInst, *verbose)
 
 	pipe := newPipeline(vmInst, *verbose)
@@ -367,11 +368,6 @@ func run() (exitCode int) {
 		if *verbose {
 			fmt.Printf("Image saved to %s\n", *saveImagePath)
 		}
-	}
-
-	// Wire sync restriction list into the VM for sandboxed execution
-	if loadedManifest != nil && len(loadedManifest.Sync.Capabilities) > 0 {
-		vmInst.SetSyncRestrictions(loadedManifest.Sync.Capabilities)
 	}
 
 	// Start sync server if configured via manifest

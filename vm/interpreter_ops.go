@@ -52,7 +52,7 @@ func (i *Interpreter) execPushGlobal(frame *CallFrame, bc []byte, literals []Val
 		i.push(i.vm.registry.GetClassVar(owner, name))
 		return
 	}
-	if i.hidden != nil && i.hidden[name] {
+	if i.restriction != nil && i.IsGlobalHidden(name) {
 		i.signalRestrictedGlobal(name, "read")
 		i.push(Nil)
 		return
@@ -91,7 +91,7 @@ func (i *Interpreter) execStoreGlobal(frame *CallFrame, bc []byte, literals []Va
 				i.vm.registry.SetClassVar(owner, globalName, i.top())
 				return
 			}
-			if i.hidden != nil && i.hidden[globalName] {
+			if i.restriction != nil && i.IsGlobalHidden(globalName) {
 				// Signal instead of silently dropping the write (see
 				// signalRestrictedGlobal).
 				i.signalRestrictedGlobal(globalName, "write")

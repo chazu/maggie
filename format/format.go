@@ -762,7 +762,8 @@ func (f *formatter) formatBlock(block *compiler.Block) {
 	singleLine := blockToSingleLine(block)
 	isMultiLine := len(block.Statements) > 1 ||
 		(len(block.Statements) == 1 && isComplexExpr(block.Statements[0])) ||
-		(f.indent*2+len(singleLine) > maxLineWidth)
+		(f.indent*2+len(singleLine) > maxLineWidth) ||
+		strings.Contains(singleLine, "\n")
 
 	if !isMultiLine {
 		f.write(singleLine)

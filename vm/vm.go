@@ -149,6 +149,7 @@ type VM struct {
 	// Goroutine-local interpreter tracking (for forked processes)
 	// Maps goroutine ID to the interpreter running in that goroutine
 	interpreters     sync.Map // int64 -> *Interpreter
+	unreported       sync.Map // *ProcessObject -> string: how it died, until somebody asks or it is printed
 	interpreterCount int32    // number of registered forked interpreters (atomic)
 
 	// Debugger for IDE integration
@@ -225,11 +226,6 @@ type VM struct {
 
 	// RehydratedClasses, samplingProfiler now live in lateBoundFields
 	// (atomic CoW for the map; atomic.Pointer for the profiler).
-
-	// syncRestrictions is the default list of global names to hide when
-	// running received code in a sandbox. Populated from the manifest's
-	// [sync].capabilities at startup.
-	syncRestrictions []string
 
 	// pendingSpawns tracks Futures for forkOn: calls awaiting results from
 	// remote nodes. Keyed by futureID embedded in the SpawnBlock.
@@ -347,13 +343,13 @@ func (vm *VM) newRequestInterpreter() *Interpreter {
 	return interp
 }
 
-func (vm *VM) newForkedInterpreter(hidden map[string]bool) *Interpreter {
+func (vm *VM) newForkedInterpreter(limits *restriction) *Interpreter {
 	interp := vm.newRequestInterpreter()
 	// Forked processes get copy-on-write global isolation: writes land in a
 	// process-local overlay (localWrites) rather than the shared map, and
-	// `hidden` names are invisible. This is the fork/forkRestricted: semantics.
+	// names that limits hides cannot be used.
 	interp.forked = true
-	interp.hidden = hidden
+	interp.restriction = limits
 	return interp
 }
 
@@ -389,36 +385,6 @@ func (vm *VM) RunIsolated(fn func()) {
 	vm.registerInterpreter(interp)
 	defer vm.unregisterInterpreter()
 	fn()
-}
-
-// inheritedHidden returns the restriction set a fork must run under: a copy of
-// the CALLER's hidden globals merged with any extra restrictions requested for
-// this fork. Restrictions are inherited so a child process can never widen its
-// parent's global view (e.g. a restricted process must not be able to reach
-// Compiler via `[ Compiler evaluate: … ] fork`). Returns nil when there is
-// nothing to hide.
-//
-// MUST be called on the forking (caller's) goroutine, BEFORE the fork goroutine
-// starts — currentInterpreter() has to resolve to the parent process, not the
-// not-yet-registered child.
-func (vm *VM) inheritedHidden(extra map[string]bool) map[string]bool {
-	var callerHidden map[string]bool
-	if caller := vm.currentInterpreter(); caller != nil {
-		callerHidden = caller.hidden
-	}
-	if len(callerHidden) == 0 && len(extra) == 0 {
-		return nil
-	}
-	merged := make(map[string]bool, len(callerHidden)+len(extra))
-	for k := range callerHidden {
-		merged[k] = true
-	}
-	for k, v := range extra {
-		if v {
-			merged[k] = true
-		}
-	}
-	return merged
 }
 
 // ---------------------------------------------------------------------------
@@ -538,7 +504,7 @@ func (vm *VM) bootstrap() {
 	vm.registerClassReflectionPrimitives()
 	vm.registerDocstringPrimitives()
 	vm.registerCompilerPrimitives()
-	vm.registerSandboxPrimitives()
+	vm.registerRestrictionPrimitives()
 	vm.registerFilePrimitives()
 	vm.registerDebuggerPrimitives()
 	vm.registerHttpPrimitives()
@@ -1348,17 +1314,6 @@ func (vm *VM) SetContentStore(cs *ContentStore) {
 	vm.contentStore = cs
 }
 
-// SetSyncRestrictions sets the default restriction list for sandboxed execution
-// of received code. Typically called at startup from the manifest config.
-func (vm *VM) SetSyncRestrictions(names []string) {
-	vm.syncRestrictions = names
-}
-
-// SyncRestrictions returns the default restriction list for sandboxed execution.
-func (vm *VM) SyncRestrictions() []string {
-	return vm.syncRestrictions
-}
-
 // MarkRehydrated records a class name as having been installed via the
 // sync/rehydration pipeline (received from the network).
 func (vm *VM) MarkRehydrated(className string) {
@@ -1450,6 +1405,10 @@ func (vm *VM) currentInterpreter() *Interpreter {
 // Shutdown stops background goroutines and releases resources. Call this
 // when the VM is no longer needed.
 func (vm *VM) Shutdown() {
+	vm.unreported.Range(func(proc, _ any) bool {
+		vm.reportDeath(proc.(*ProcessObject))
+		return true
+	})
 	if sp := vm.SamplingProfiler(); sp != nil {
 		sp.Stop()
 	}

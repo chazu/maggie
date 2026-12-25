@@ -84,7 +84,7 @@ type Interpreter struct {
 
 	// Process-level restriction fields (Phase 4: process isolation)
 	localWrites map[string]Value // process-local global writes (nil until first write)
-	hidden      map[string]bool  // restricted global names (nil if unrestricted)
+	restriction *restriction     // limits the globals the process can name
 	forked      bool             // true for forked interpreters (writes go to localWrites)
 	processID   uint64           // ID of the ProcessObject this interpreter belongs to (0 = main)
 	// proc is the process this interpreter runs (nil for the main and
@@ -207,7 +207,7 @@ func (interp *Interpreter) internWellKnownSelectors() {
 
 // LookupGlobal returns the value of a global, respecting process restrictions.
 func (i *Interpreter) LookupGlobal(name string) (Value, bool) {
-	if i.hidden != nil && i.hidden[name] {
+	if i.restriction != nil && i.IsGlobalHidden(name) {
 		return Nil, false
 	}
 	if i.localWrites != nil {
@@ -227,8 +227,8 @@ func (i *Interpreter) LookupGlobal(name string) (Value, bool) {
 
 // SetGlobal sets a global, respecting process restrictions and fork isolation.
 func (i *Interpreter) SetGlobal(name string, val Value) {
-	if i.hidden != nil && i.hidden[name] {
-		return // silently deny
+	if i.restriction != nil && i.IsGlobalHidden(name) {
+		return // the callers signal
 	}
 	if i.forked {
 		if i.localWrites == nil {
@@ -244,11 +244,6 @@ func (i *Interpreter) SetGlobal(name string, val Value) {
 			i.globals[name] = val
 		}
 	}
-}
-
-// IsGlobalHidden reports whether a global name is hidden in this process.
-func (i *Interpreter) IsGlobalHidden(name string) bool {
-	return i.hidden != nil && i.hidden[name]
 }
 
 // StackTrace returns a formatted stack trace of the current call stack.

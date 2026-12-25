@@ -18,8 +18,10 @@ count := 0.
 ].
 
 "^ in a block leaves the method it was written in, here the whole script."
-#(3 1 4 1 5) do: [:each | each > 3 ifTrue: [
-  ('found ' , each printString) println.
-  ^0
-]].
+#(3 1 4 1 5) do: [:each |
+  each > 3 ifTrue: [
+    ('found ' , each printString) println.
+    ^0
+  ]
+].
 'never reached' println

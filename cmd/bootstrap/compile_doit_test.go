@@ -69,9 +69,8 @@ func TestCompileDoIt_MutableCaptureInBlock(t *testing.T) {
 // (docs/CONVENTIONS.md §2).
 func TestRestrictedGlobal_Catchable(t *testing.T) {
 	vmInst := newDoItVM(t)
-	vmInst.SetSyncRestrictions([]string{"File"})
 	result := evalDoIt(t, vmInst,
-		"(Sandbox run: [ [File] on: RestrictedGlobal do: [:e | 42] ]) wait")
+		"([ [File] on: RestrictedGlobal do: [:e | 42] ] forkRestricted: #('File')) wait")
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Fatalf("catching RestrictedGlobal: got %v, want 42", result)
 	}

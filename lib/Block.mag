@@ -276,7 +276,45 @@ Block subclass: Object
   """Fork the block with a cancellation context."""
   method: forkWithContext: ctx <CancellationContext> ^<Process> ! <Process> [ <primitive> ]
 
-  """Fork the block with restricted global access."""
+  """
+  Evaluate the receiver in a new process that sees only the core of the
+  language: classes that compute, but none that reaches files, the network, other
+  programs or other processes. Use it for code that you do not trust.
+
+  ```test
+  [(1 to: 10) inject: 0 into: [:a :b | a + b]] forkSandboxed wait >>> 55
+  [[File] forkSandboxed wait] on: RestrictedGlobal do: [:e | 'no'] >>> 'no'
+  ```
+
+  Touching anything else signals `RestrictedGlobal`, also in the processes that
+  this one forks. A sandboxed process may define globals for itself, and
+  evaluate source code, but cannot change classes. It can print. It can also
+  take all the time and memory that there are: `wait:ifTimeout:` and `terminate`
+  help against the first, nothing here against the second.
+  """
+  method: forkSandboxed ^<Process> ! <Process> [ <primitive> ]
+
+  """
+  Like `forkSandboxed`, with more globals to see, given by their names.
+
+  ```test
+  ([Supervisor name] forkSandboxedWith: #('Supervisor')) wait >>> #Supervisor
+  ```
+  """
+  method: forkSandboxedWith: names <Array> ^<Process> ! <Process> [ <primitive> ]
+
+  """
+  Evaluate the receiver in a new process that cannot use some globals, given by
+  their names. For code that you do not trust use `forkSandboxed`, which has to
+  be told what is safe rather than what is dangerous.
+
+  ```test
+  ([[File] on: RestrictedGlobal do: [:e | 'no']] forkRestricted: #('File')) wait >>> 'no'
+  ```
+
+  A restricted process, like the processes it forks, cannot change classes or
+  use the `Compiler` on files either.
+  """
   method: forkRestricted: restrictions <Array> ^<Process> ! <Process> [ <primitive> ]
 
   method: isBlock ^<Boolean> [ ^true ]

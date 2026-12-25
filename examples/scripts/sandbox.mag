@@ -1,13 +1,15 @@
-"Running code you do not trust. `forkRestricted:` hides globals from a process and
- from every process that it starts, and a deadline handles code that never ends."
+"Running code you do not trust. `forkSandboxed` starts a process that can compute
+ and nothing else, and a deadline handles code that never ends."
 | evaluate |
 evaluate := [:source |
   | process |
-  process := [Compiler evaluate: source] forkRestricted: #('File' 'ExternalProcess' 'HttpClient' 'HttpServer' 'System').
-  [process wait: 500 ifTimeout: [
-  process terminate.
-  'took too long'
-]] on: Error
+  process := [Compiler evaluate: source] forkSandboxed.
+  [
+    process wait: 500 ifTimeout: [
+      process terminate.
+      'took too long'
+    ]
+  ] on: Error
     do: [:e | e class name , ': ' , e messageText]
 ].
 #('(1 to: 10) inject: 0 into: [:a :b | a + b]' 'File readFileContents: ''my-secrets.txt''' '[File] fork wait' '[true] whileTrue: []' '3 zork') do: [:source | (source , ' --> ' , (evaluate value: source) displayString) println]

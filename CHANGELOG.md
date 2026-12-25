@@ -50,6 +50,10 @@ membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
   Strings are sequences of characters, not bytes.
 
 **Processes**
+- `forkSandboxed` and `forkSandboxedWith:` evaluate a block in a process that
+  sees only the core of the language. They replace `Sandbox`, which hid nothing
+  by default. No restricted process can change classes, or use `Compiler` to
+  read and write files, any more.
 - `wait` signals the exception that ended the process, and returns only after
   its `ensure:` blocks have run. `wait:ifTimeout:` is new. A process that dies
   of an error nobody asks about prints it on the standard error output.
@@ -60,6 +64,10 @@ membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
   misspelled name in `forkRestricted:` and arguments of the wrong type signal.
 - Processes that race on a variable each see some value that was stored, where
   they could crash the VM before.
+- `HttpClient` answers a Success with an `HttpResponse`, not only its body, so
+  that a program can tell a 404 from a 200. `timeout:` and
+  `request:url:body:headers:` are new; the latter replaces
+  `post:body:contentType:headers:`.
 - `HttpServer listen` takes the port before `start` serves it, and port 0 lets
   the system choose one.
 

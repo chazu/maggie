@@ -29,8 +29,10 @@ Account subclass: Object
   ]
 
   method: withdraw: amount [
-      amount > balance ifTrue: [^InsufficientFunds new missing: amount - balance;
-   signal].
+      amount > balance ifTrue: [
+        ^InsufficientFunds new missing: amount - balance;
+           signal
+      ].
       balance := balance - amount
   ]
 

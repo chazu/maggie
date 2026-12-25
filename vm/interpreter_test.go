@@ -1548,7 +1548,8 @@ func TestHiddenGlobals(t *testing.T) {
 	interp.globals = vm.globals
 	interp.vm = vm
 	interp.forked = true
-	interp.hidden = map[string]bool{"File": true, "HTTP": true}
+	interp.restriction = &restriction{names: map[string]bool{"File": true}}
+	vm.globals["File"] = FromSmallInt(1)
 	interp.internWellKnownSelectors()
 
 	// Hidden globals should return Nil, false
@@ -1599,8 +1600,8 @@ func TestUnrestrictedFastPath(t *testing.T) {
 	}
 
 	// Verify fast path fields are nil
-	if interp.hidden != nil {
-		t.Error("unrestricted interp.hidden should be nil")
+	if interp.restriction != nil {
+		t.Error("unrestricted interp.restriction should be nil")
 	}
 	if interp.localWrites != nil {
 		t.Error("unrestricted interp.localWrites should be nil")

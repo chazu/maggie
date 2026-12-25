@@ -398,15 +398,8 @@ Guide16Tooling subclass: Object
 
   ### Process-Level Isolation
 
-  For sandboxing untrusted code, Maggie supports process-level
-  restriction. A forked process can be denied access to specific
-  globals (classes or modules), which simply resolve to `nil` in that
-  process. This is useful for safely evaluating user-provided code.
-
-  Restricted processes also get a copy-on-write overlay for globals,
-  so any assignments they make do not affect the parent process.
-  See the Concurrency chapter for full details on `forkRestricted:`
-  and `Process forkWithout:do:`.
+  `forkSandboxed` evaluates a block in a process that sees only the core of the
+  language, for code that you do not trust. See the Concurrency chapter.
 
   ### Compiler Evaluate for Ad-Hoc Inspection
 

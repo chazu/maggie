@@ -1,0 +1,13 @@
+namespace: 'JobQueue'
+
+Main subclass: Object
+
+  "Serve on the port given on the command line, or 8080."
+  classMethod: start [
+      | port service |
+      port := System args isEmpty ifTrue: [8080] ifFalse: [System args first asInteger].
+      service := Service port: port workers: 8 capacity: 1000 timeLimit: 1000.
+      ^service start
+          onSuccess: [:ignored | ('Serving on ', service url) println. Process receive]
+          onFailure: [:reason | reason println. 1]
+  ]

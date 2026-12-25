@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -189,7 +190,8 @@ func (vm *VM) extractHTTPResult(result Value) httpResult {
 	if IsStringValue(result) {
 		return httpResult{status: http.StatusOK, body: []byte(vm.registry.GetStringContent(result)), hasBody: true}
 	}
-	return httpResult{status: http.StatusOK, hasBody: false}
+	vm.SignalPrimitiveError("HttpServer", "a handler must answer an HttpResponse or a String, not "+vm.valueToString(vm.Send(result, "printString", nil)))
+	return httpResult{}
 }
 
 // ---------------------------------------------------------------------------
@@ -400,7 +402,9 @@ func (vm *VM) registerHttpPrimitives() {
 			}
 			defer func() {
 				if rec := recover(); rec != nil {
-					http.Error(w, fmt.Sprintf("Internal server error: %v", rec), http.StatusInternalServerError)
+					text, _ := FormatUnhandledPanic(v, rec)
+					fmt.Fprintf(os.Stderr, "%s %s: %s\n", r.Method, r.URL.Path, text)
+					http.Error(w, "Internal server error", http.StatusInternalServerError)
 				}
 			}()
 
@@ -611,7 +615,7 @@ func (vm *VM) registerHttpPrimitives() {
 		}
 		name := v.valueToString(nameVal)
 		val := v.valueToString(valueVal)
-		resp.headers[name] = val
+		resp.headers[http.CanonicalHeaderKey(name)] = val
 		return recv
 	})
 
@@ -623,6 +627,14 @@ func (vm *VM) registerHttpPrimitives() {
 		mime := v.valueToString(mimeVal)
 		resp.headers["Content-Type"] = mime
 		return recv
+	})
+
+	// header: name — nil if there is none
+	httpResponseClass.AddMethod1(vm.Selectors, "header:", func(v *VM, recv Value, nameVal Value) Value {
+		if text, ok := v.vmGetHttpResponse(recv).headers[http.CanonicalHeaderKey(v.valueToString(nameVal))]; ok {
+			return v.registry.NewStringValue(text)
+		}
+		return Nil
 	})
 
 	httpResponseClass.AddMethod0(vm.Selectors, "status", func(v *VM, recv Value) Value {
@@ -659,147 +671,57 @@ func (vm *VM) registerHttpPrimitives() {
 		return v.vmRegisterHttpClient(c)
 	})
 
-	// All request methods follow the failure doctrine: they return a Result —
-	// Success wrapping the response body string, or Failure carrying the
-	// reason. nil is never a failure signal.
-
-	// get: url — HTTP GET
-	httpClientClass.AddMethod1(vm.Selectors, "get:", func(v *VM, recv Value, urlVal Value) Value {
-		c := v.vmGetHttpClient(recv)
-		if c == nil {
-			return v.newFailureResult("get: receiver is not an HttpClient")
+	// timeout: ms — for a whole request, the reading of the answer included
+	httpClientClass.AddMethod1(vm.Selectors, "timeout:", func(v *VM, recv Value, ms Value) Value {
+		if !ms.IsSmallInt() || ms.SmallInt() <= 0 {
+			return v.SignalTypeError("timeout:", 1, "a positive Integer (milliseconds)", ms)
 		}
-		url := v.valueToString(urlVal)
-		if url == "" {
-			return v.newFailureResult("get: requires a URL string")
-		}
-		resp, err := c.client.Get(url)
-		if err != nil {
-			return v.newFailureResult("GET " + url + ": " + err.Error())
-		}
-		return v.httpBodyResult(url, resp)
+		v.vmGetHttpClient(recv).client.Timeout = time.Duration(ms.SmallInt()) * time.Millisecond
+		return recv
 	})
 
-	// post:body: — HTTP POST with string body
-	httpClientClass.AddMethod2(vm.Selectors, "post:body:", func(v *VM, recv Value, urlVal, bodyVal Value) Value {
-		c := v.vmGetHttpClient(recv)
-		if c == nil {
-			return v.newFailureResult("post:body: receiver is not an HttpClient")
-		}
-		url := v.valueToString(urlVal)
-		bodyStr := v.valueToString(bodyVal)
-		if url == "" {
-			return v.newFailureResult("post:body: requires a URL string")
-		}
-		resp, err := c.client.Post(url, "application/octet-stream", strings.NewReader(bodyStr))
-		if err != nil {
-			return v.newFailureResult("POST " + url + ": " + err.Error())
-		}
-		return v.httpBodyResult(url, resp)
-	})
-
-	// post:body:contentType: — HTTP POST with explicit content type
-	httpClientClass.AddMethod3(vm.Selectors, "post:body:contentType:", func(v *VM, recv Value, urlVal, bodyVal, ctVal Value) Value {
-		c := v.vmGetHttpClient(recv)
-		if c == nil {
-			return v.newFailureResult("post:body:contentType: receiver is not an HttpClient")
-		}
-		url := v.valueToString(urlVal)
-		bodyStr := v.valueToString(bodyVal)
-		ct := v.valueToString(ctVal)
-		if url == "" {
-			return v.newFailureResult("post:body:contentType: requires a URL string")
-		}
-		if ct == "" {
-			ct = "application/octet-stream"
-		}
-		resp, err := c.client.Post(url, ct, strings.NewReader(bodyStr))
-		if err != nil {
-			return v.newFailureResult("POST " + url + ": " + err.Error())
-		}
-		return v.httpBodyResult(url, resp)
-	})
-
-	// post:body:contentType:headers: — POST with explicit content type and a
-	// Dictionary of extra headers (string keys -> string values).
-	httpClientClass.AddMethod4(vm.Selectors, "post:body:contentType:headers:", func(v *VM, recv Value, urlVal, bodyVal, ctVal, headersVal Value) Value {
-		c := v.vmGetHttpClient(recv)
-		if c == nil {
-			return v.newFailureResult("post:body:contentType:headers: receiver is not an HttpClient")
-		}
-		url := v.valueToString(urlVal)
-		bodyStr := v.valueToString(bodyVal)
-		ct := v.valueToString(ctVal)
-		if url == "" {
-			return v.newFailureResult("post:body:contentType:headers: requires a URL string")
-		}
-		if ct == "" {
-			ct = "application/octet-stream"
-		}
-		req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(bodyStr))
-		if err != nil {
-			return v.newFailureResult("POST " + url + ": " + err.Error())
-		}
-		req.Header.Set("Content-Type", ct)
-		if dict := v.registry.GetDictionaryObject(headersVal); dict != nil {
-			for _, e := range dict.Entries() {
-				keyStr := v.valueToString(e.Key)
-				valStr := v.valueToString(e.Value)
-				if keyStr == "" {
-					continue
-				}
-				req.Header.Set(keyStr, valStr)
+	// request:url:body:headers: answers a Success with an HttpResponse whatever
+	// its status, or a Failure when there was no answer to be had.
+	httpClientClass.AddMethod4(vm.Selectors, "request:url:body:headers:", func(v *VM, recv Value, methodVal, urlVal, bodyVal, headersVal Value) Value {
+		const selector = "request:url:body:headers:"
+		for i, arg := range []Value{methodVal, urlVal, bodyVal} {
+			if !IsStringValue(arg) {
+				return v.SignalTypeError(selector, i+1, "a String", arg)
 			}
 		}
-		resp, err := c.client.Do(req)
-		if err != nil {
-			return v.newFailureResult("POST " + url + ": " + err.Error())
+		headers := v.registry.GetDictionaryObject(headersVal)
+		if headers == nil {
+			return v.SignalTypeError(selector, 4, "a Dictionary", headersVal)
 		}
-		return v.httpBodyResult(url, resp)
-	})
+		method, url := v.valueToString(methodVal), v.valueToString(urlVal)
+		failure := func(err error) Value { return v.newFailureResult(method + " " + url + ": " + err.Error()) }
 
-	// put:body: — HTTP PUT with string body
-	httpClientClass.AddMethod2(vm.Selectors, "put:body:", func(v *VM, recv Value, urlVal, bodyVal Value) Value {
-		c := v.vmGetHttpClient(recv)
-		if c == nil {
-			return v.newFailureResult("put:body: receiver is not an HttpClient")
-		}
-		url := v.valueToString(urlVal)
-		bodyStr := v.valueToString(bodyVal)
-		if url == "" {
-			return v.newFailureResult("put:body: requires a URL string")
-		}
-		req, err := http.NewRequest(http.MethodPut, url, strings.NewReader(bodyStr))
+		req, err := http.NewRequest(method, url, strings.NewReader(v.valueToString(bodyVal)))
 		if err != nil {
-			return v.newFailureResult("PUT " + url + ": " + err.Error())
+			return failure(err)
 		}
-		req.Header.Set("Content-Type", "application/octet-stream")
-		resp, err := c.client.Do(req)
+		for _, e := range headers.Entries() {
+			req.Header.Set(v.valueToString(e.Key), v.valueToString(e.Value))
+		}
+		if ctx := v.killCtx(); ctx != nil {
+			req = req.WithContext(ctx)
+		}
+		resp, err := v.vmGetHttpClient(recv).client.Do(req)
 		if err != nil {
-			return v.newFailureResult("PUT " + url + ": " + err.Error())
+			v.abortIfKilled()
+			return failure(err)
 		}
-		return v.httpBodyResult(url, resp)
-	})
-
-	// delete: url — HTTP DELETE
-	httpClientClass.AddMethod1(vm.Selectors, "delete:", func(v *VM, recv Value, urlVal Value) Value {
-		c := v.vmGetHttpClient(recv)
-		if c == nil {
-			return v.newFailureResult("delete: receiver is not an HttpClient")
-		}
-		url := v.valueToString(urlVal)
-		if url == "" {
-			return v.newFailureResult("delete: requires a URL string")
-		}
-		req, err := http.NewRequest(http.MethodDelete, url, nil)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
 		if err != nil {
-			return v.newFailureResult("DELETE " + url + ": " + err.Error())
+			v.abortIfKilled()
+			return failure(err)
 		}
-		resp, err := c.client.Do(req)
-		if err != nil {
-			return v.newFailureResult("DELETE " + url + ": " + err.Error())
+		answer := &HttpResponseObject{status: resp.StatusCode, body: string(body), headers: map[string]string{}}
+		for name, values := range resp.Header {
+			answer.headers[name] = strings.Join(values, ", ")
 		}
-		return v.httpBodyResult(url, resp)
+		return v.newSuccessResult(v.vmRegisterHttpResponse(answer))
 	})
 
 	// -------------------------------------------------------------------
@@ -857,15 +779,4 @@ func (vm *VM) registerHttpPrimitives() {
 // without a port).
 func (vm *VM) signalNotHttpServer(selector string) Value {
 	return vm.SignalPrimitiveError("HttpServer "+selector, "receiver is not a live HttpServer (create one with HttpServer new: port)")
-}
-
-// httpBodyResult drains an HTTP response into a Result: Success wrapping the
-// body string, or Failure if the body cannot be read.
-func (vm *VM) httpBodyResult(url string, resp *http.Response) Value {
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return vm.newFailureResult("reading response from " + url + ": " + err.Error())
-	}
-	return vm.newSuccessResult(vm.registry.NewStringValue(string(body)))
 }

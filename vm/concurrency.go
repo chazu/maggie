@@ -2,7 +2,6 @@ package vm
 
 import (
 	"context"
-	"fmt"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -227,11 +226,11 @@ func isChannelValue(v Value) bool {
 // ---------------------------------------------------------------------------
 
 // fork runs bv as a new process and answers the Process. Every way to start a
-// process ends up here. hidden must have been computed on the caller's
-// goroutine (see inheritedHidden). onExit, if not nil, runs last.
-func (v *VM) fork(bv *BlockValue, hidden map[string]bool, args []Value, onExit func()) Value {
+// process ends up here. limits must have been computed on the caller's
+// goroutine (see inheritedRestriction). onExit, if not nil, runs last.
+func (v *VM) fork(bv *BlockValue, limits *restriction, args []Value, onExit func()) Value {
 	proc := v.newProcess()
-	v.startProcess(proc, bv, hidden, args, onExit)
+	v.startProcess(proc, bv, limits, args, onExit)
 	return processToValue(proc)
 }
 
@@ -242,7 +241,7 @@ func (v *VM) newProcess() *ProcessObject {
 	return proc
 }
 
-func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, hidden map[string]bool, args []Value, onExit func()) {
+func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restriction, args []Value, onExit func()) {
 	go func() {
 		defer func() {
 			v.HandleForkedPanic(proc, recover())
@@ -252,7 +251,7 @@ func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, hidden map[string
 			}
 			close(proc.exited)
 		}()
-		interp := v.newForkedInterpreter(hidden)
+		interp := v.newForkedInterpreter(limits)
 		interp.bindProcess(proc)
 		v.registerInterpreter(interp)
 		result := interp.ExecuteBlockDetached(bv, args)
@@ -539,10 +538,10 @@ func (vm *VM) registerProcessPrimitives() {
 	// All of these run the block detached: its home method may be gone by the
 	// time it returns, so ^ only ends the process.
 	vm.BlockClass.AddMethod0(vm.Selectors, "fork", func(v *VM, recv Value) Value {
-		return v.fork(recv.blockPtr(), v.inheritedHidden(nil), nil, nil)
+		return v.fork(recv.blockPtr(), v.inheritedRestriction(), nil, nil)
 	})
 	vm.BlockClass.AddMethod1(vm.Selectors, "forkWith:", func(v *VM, recv Value, arg Value) Value {
-		return v.fork(recv.blockPtr(), v.inheritedHidden(nil), []Value{arg}, nil)
+		return v.fork(recv.blockPtr(), v.inheritedRestriction(), []Value{arg}, nil)
 	})
 	// Block>>forkWithContext: passes the context to the block, which should
 	// check isCancelled.
@@ -550,7 +549,7 @@ func (vm *VM) registerProcessPrimitives() {
 		if v.getCancellationContext(ctx) == nil {
 			return v.SignalTypeError("forkWithContext:", 1, "a CancellationContext", ctx)
 		}
-		return v.fork(recv.blockPtr(), v.inheritedHidden(nil), []Value{ctx}, nil)
+		return v.fork(recv.blockPtr(), v.inheritedRestriction(), []Value{ctx}, nil)
 	})
 
 	c := vm.ProcessClass
@@ -560,7 +559,7 @@ func (vm *VM) registerProcessPrimitives() {
 		if !ok {
 			return Nil
 		}
-		return v.fork(bv, v.inheritedHidden(nil), nil, nil)
+		return v.fork(bv, v.inheritedRestriction(), nil, nil)
 	})
 
 	c.AddMethod0(vm.Selectors, "wait", func(v *VM, recv Value) Value {
@@ -657,16 +656,6 @@ func (vm *VM) registerProcessPrimitives() {
 		return recv
 	})
 
-	// Block>>forkRestricted: restrictions - fork with restricted globals
-	// restrictions is an Array of class name strings/symbols to hide
-	vm.BlockClass.AddMethod1(vm.Selectors, "forkRestricted:", func(v *VM, recv Value, restrictionsVal Value) Value {
-		extra, ok := v.restrictionNames("forkRestricted:", restrictionsVal)
-		if !ok {
-			return Nil
-		}
-		return v.fork(recv.blockPtr(), v.inheritedHidden(extra), nil, nil)
-	})
-
 	// Process class>>forkWithout:do: - fork a block with restrictions (class method)
 	// restrictions is an Array of class name strings/symbols to hide
 	c.AddClassMethod2(vm.Selectors, "forkWithout:do:", func(v *VM, recv Value, restrictionsVal, blockVal Value) Value {
@@ -674,35 +663,8 @@ func (vm *VM) registerProcessPrimitives() {
 		if !ok {
 			return Nil
 		}
-		extra, ok := v.restrictionNames("forkWithout:do:", restrictionsVal)
-		if !ok {
-			return Nil
-		}
-		return v.fork(bv, v.inheritedHidden(extra), nil, nil)
+		return v.fork(bv, v.restrict(v.restrictionNames("forkWithout:do:", restrictionsVal), false), nil, nil)
 	})
-}
-
-// restrictionNames answers the set of global names in a collection of Strings
-// or Symbols. It signals an error for a name that is not a global: a sandbox
-// with a misspelled restriction would not restrict anything.
-func (vm *VM) restrictionNames(selector string, names Value) (map[string]bool, bool) {
-	elements := vm.collectionElements(selector, names)
-	hidden := make(map[string]bool, len(elements))
-	for _, elem := range elements {
-		var name string
-		switch {
-		case IsStringValue(elem):
-			name = vm.registry.GetStringContent(elem)
-		case elem.IsSymbol():
-			name = vm.Symbols.Name(elem.SymbolID())
-		}
-		if _, ok := vm.LookupGlobal(name); !ok {
-			vm.SignalPrimitiveError(selector, fmt.Sprintf("there is no global named %q", name))
-			return nil, false
-		}
-		hidden[name] = true
-	}
-	return hidden, true
 }
 
 // ---------------------------------------------------------------------------
@@ -934,6 +896,7 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process>>primRegisterAs: name — register this process with a name
 	c.AddMethod1(vm.Selectors, "primRegisterAs:", func(v *VM, recv Value, nameVal Value) Value {
+		v.refuseRestricted("the registry of processes")
 		proc := v.getProcess(recv)
 		if proc == nil {
 			return False
@@ -955,6 +918,7 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process class>>primNamed: name — look up process by registered name
 	c.AddClassMethod1(vm.Selectors, "primNamed:", func(v *VM, recv Value, nameVal Value) Value {
+		v.refuseRestricted("the registry of processes")
 		name := ""
 		if IsStringValue(nameVal) {
 			name = v.registry.GetStringContent(nameVal)

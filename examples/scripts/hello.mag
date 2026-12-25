@@ -1,4 +1,4 @@
-"A script: run it with `mag examples/hello.mag`. The statements at the end of a
+"A script: run it with `mag examples/scripts/hello.mag`. The statements at the end of a
  file run in order. Classes, if the script needs any, come before them."
 'Hello, World!' println.
 

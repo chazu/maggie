@@ -1,141 +1,75 @@
 """
-An HTTP client for making requests to web servers.
+Sends HTTP requests. Every request answers a Result: a Success with the
+HttpResponse, whatever its status, or a Failure with the reason why there was no
+response, such as a host that cannot be reached.
 
-HttpClient wraps Go's net/http.Client with a default 30-second timeout.
-All request methods return a Result: Success wrapping the response body
-string, or Failure carrying the reason (bad URL, connection refused, DNS
-failure, ...). Pattern-match with `ifSuccess:`/`ifFailure:` or unwrap
-with `value`.
-
-```example
-"Simple GET request"
-| client <HttpClient> result <Result> |
-client := HttpClient new.
-result := client get: 'http://example.com/api/status'.
-result
-    onSuccess: [:body | body print]
-    onFailure: [:reason | ('request failed: ', reason) print]
+```test
+server := HttpServer new: 0.
+server route: '/greet' method: 'POST' handler: [:request | 'Hello, ', request body].
+server listen.
+[server start] fork.
+url := 'http://localhost:', server port printString.
+response := (HttpClient new post: url, '/greet' body: 'Ann') value.
+response status >>> 200
+response body >>> 'Hello, Ann'
+(HttpClient new get: url, '/nowhere') value status >>> 404
+server stop.
+(HttpClient new get: url, '/greet') isFailure >>> true
 ```
 
 ```example
-"POST with JSON body"
-| client <HttpClient> result <Result> |
-client := HttpClient new.
-result := client post: 'http://example.com/api/data'
-                 body: '{"name": "Alice"}'
-                 contentType: 'application/json'.
-result isSuccess ifTrue: [result value print]
-```
-
-```example
-"PUT and DELETE"
-| client <HttpClient> |
-client := HttpClient new.
-client put: 'http://example.com/api/items/1' body: '{"updated": true}'.
-client delete: 'http://example.com/api/items/1'
+"JSON, with a header of your own"
+HttpClient new
+    request: 'PATCH'
+    url: 'https://example.com/items/1'
+    body: (Json encode: #{'name' -> 'Alice'})
+    headers: #{'Content-Type' -> 'application/json'. 'Authorization' -> 'Bearer token'}
 ```
 """
 HttpClient subclass: Object
 
-  """
-  Create a new HttpClient with a default 30-second timeout.
+  """A client that gives up on a request after 30 seconds; see `timeout:`."""
+  classMethod: new ^<HttpClient> ! <Network> [ <primitive> ]
 
-  ```example
-  | client <HttpClient> |
-  client := HttpClient new
+  """
+  Give up on a request after this many milliseconds.
+
+  ```test
+  server := HttpServer new: 0.
+  server listen.
+  url := 'http://localhost:', server port printString.
+  (HttpClient new timeout: 20; get: url) isFailure >>> true
+  server stop
   ```
   """
-  classMethod: new ^<HttpClient> ! <Network> [
+  method: timeout: ms <Integer> ^<Self> [ <primitive> ]
+
+  """
+  Send a request with any method, and a Dictionary of headers. Signals an Error
+  if an argument is of the wrong type.
+  """
+  method: request: aMethod <String> url: url <String> body: body <String> headers: headers <Dictionary> ^<Result> ! <Network> [
       <primitive>
   ]
 
-  """
-  Perform an HTTP GET request. Returns Success wrapping the response
-  body string, or Failure with the reason.
-
-  ```example
-  | result <Result> |
-  result := HttpClient new get: 'http://example.com/'.
-  result ifSuccess: [:body | body print]
-  ```
-  """
   method: get: url <String> ^<Result> ! <Network> [
-      <primitive>
+      ^self request: 'GET' url: url body: '' headers: Dictionary new
   ]
 
-  """
-  Perform an HTTP POST request with the given body string.
-  Uses 'application/octet-stream' as the default content type.
-  Returns Success wrapping the response body, or Failure with the reason.
-
-  ```example
-  | result <Result> |
-  result := HttpClient new post: 'http://example.com/api' body: 'hello'
-  ```
-  """
-  method: post: url <String> body: body <String> ^<Result> ! <Network> [
-      <primitive>
-  ]
-
-  """
-  Perform an HTTP POST request with the given body and content type.
-  Returns Success wrapping the response body, or Failure with the reason.
-
-  ```example
-  | result <Result> |
-  result := HttpClient new
-      post: 'http://example.com/api'
-      body: '{"key": "value"}'
-      contentType: 'application/json'
-  ```
-  """
-  method: post: url <String> body: body <String> contentType: contentType <String> ^<Result> ! <Network> [
-      <primitive>
-  ]
-
-  """
-  Perform an HTTP POST request with body, content type, and a Dictionary
-  of extra headers (string keys and values). Returns Success wrapping the
-  response body, or Failure with the reason.
-
-  ```example
-  | headers <Dictionary> result <Result> |
-  headers := Dictionary new.
-  headers at: 'Authorization' put: 'Bearer token123'.
-  result := HttpClient new
-      post: 'http://example.com/api'
-      body: '{}'
-      contentType: 'application/json'
-      headers: headers
-  ```
-  """
-  method: post: url <String> body: body <String> contentType: contentType <String> headers: headers <Dictionary> ^<Result> ! <Network> [
-      <primitive>
-  ]
-
-  """
-  Perform an HTTP PUT request with the given body string.
-  Uses 'application/octet-stream' as the content type.
-  Returns Success wrapping the response body, or Failure with the reason.
-
-  ```example
-  | result <Result> |
-  result := HttpClient new put: 'http://example.com/api/item' body: 'data'
-  ```
-  """
-  method: put: url <String> body: body <String> ^<Result> ! <Network> [
-      <primitive>
-  ]
-
-  """
-  Perform an HTTP DELETE request. Returns Success wrapping the response
-  body, or Failure with the reason.
-
-  ```example
-  | result <Result> |
-  result := HttpClient new delete: 'http://example.com/api/item/1'
-  ```
-  """
   method: delete: url <String> ^<Result> ! <Network> [
-      <primitive>
+      ^self request: 'DELETE' url: url body: '' headers: Dictionary new
+  ]
+
+  """Send a body of type application/octet-stream."""
+  method: put: url <String> body: body <String> ^<Result> ! <Network> [
+      ^self request: 'PUT' url: url body: body headers: #{'Content-Type' -> 'application/octet-stream'}
+  ]
+
+  """Send a body of type application/octet-stream."""
+  method: post: url <String> body: body <String> ^<Result> ! <Network> [
+      ^self post: url body: body contentType: 'application/octet-stream'
+  ]
+
+  method: post: url <String> body: body <String> contentType: aType <String> ^<Result> ! <Network> [
+      ^self request: 'POST' url: url body: body headers: #{'Content-Type' -> aType}
   ]

@@ -1,0 +1,87 @@
+namespace: 'JobQueue'
+
+"""
+The jobs that wait for a worker, and a record of the latest ones. It holds only
+so many: a full queue turns new jobs away rather than let clients wait or memory
+run out.
+
+```test
+queue := Queue new: 1 keep: 10.
+queue submit: '3 + 4'; submit: '5'.
+queue size >>> 1
+queue next source >>> '3 + 4'
+```
+"""
+Queue subclass: Object
+  instanceVars: waiting jobs lastId keep counts lock
+
+  classMethod: new: capacity keep: anInteger [
+      ^self basicNew setWaiting: (Channel new: capacity) keep: anInteger
+  ]
+
+  method: setWaiting: aChannel keep: anInteger [
+      waiting := aChannel.
+      keep := anInteger.
+      jobs := Dictionary new.
+      lastId := 0.
+      counts := #{#accepted -> 0. #rejected -> 0. #done -> 0. #failed -> 0. #retried -> 0}.
+      lock := Mutex new
+  ]
+
+  method: size [ ^waiting size ]
+
+  "Answer a Success with the new Job, or a Failure if the queue is full or closed."
+  method: submit: source [
+      ^lock critical: [
+          | job |
+          job := Job new setId: lastId + 1 source: source.
+          (waiting trySend: job)
+              ifTrue: [
+                  lastId := job id.
+                  jobs at: job id put: job.
+                  jobs size > keep ifTrue: [self forgetOne].
+                  self count: #accepted.
+                  Success with: job
+              ]
+              ifFalse: [
+                  self count: #rejected.
+                  Failure with: 'the queue is full'
+              ]
+      ]
+  ]
+
+  "Forget the oldest job that is finished."
+  method: forgetOne [
+      | old |
+      old := jobs keys detect: [:id | (jobs at: id) isFinished] ifNone: [nil].
+      old notNil ifTrue: [jobs removeKey: old]
+  ]
+
+  "Wait for a job. Answer nil once the queue is closed and empty."
+  method: next [ ^waiting receive ]
+
+  "Put back a job whose worker died, in a process of its own as the queue may be full."
+  method: retry: aJob [
+      lock critical: [self count: #retried].
+      aJob requeue.
+      [[waiting send: aJob] on: Error do: [:e | self finish: aJob as: #failed with: 'the service stopped']] fork
+  ]
+
+  method: finish: aJob as: aState with: aString [
+      lock critical: [self count: aState].
+      aJob finish: aState with: aString
+  ]
+
+  method: at: anId ifAbsent: aBlock [
+      | job |
+      job := lock critical: [jobs at: anId ifAbsent: [nil]].
+      ^job isNil ifTrue: aBlock ifFalse: [job]
+  ]
+
+  method: stats [ ^lock critical: [counts copy at: #waiting put: waiting size; at: #kept put: jobs size; yourself] ]
+
+  "Take no more jobs. Workers still get those that are waiting."
+  method: close [ waiting close ]
+
+  "The caller has the lock."
+  method: count: aSymbol [ counts at: aSymbol put: (counts at: aSymbol) + 1 ]

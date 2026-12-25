@@ -76,7 +76,6 @@ var reservedNamespaces = map[string]bool{
 	"WriteStream":            true,
 	"Point":                  true,
 	"Transcript":             true,
-	"Sandbox":                true,
 	"Supervisor":             true,
 	"Json":                   true,
 	"Random":                 true,

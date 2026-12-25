@@ -417,13 +417,13 @@ func (vm *VM) ExecuteSpawnBlock(sb *SpawnBlock, restrictions []string, pullFunc 
 		return "", err
 	}
 
-	// Build hidden map from spawn restrictions
-	var hidden map[string]bool
+	var limits *restriction
 	if len(restrictions) > 0 {
-		hidden = make(map[string]bool, len(restrictions))
+		hidden := make(map[string]bool, len(restrictions))
 		for _, name := range restrictions {
 			hidden[name] = true
 		}
+		limits = &restriction{names: hidden}
 	}
 
 	var args []Value
@@ -436,7 +436,7 @@ func (vm *VM) ExecuteSpawnBlock(sb *SpawnBlock, restrictions []string, pullFunc 
 	// Auto-generate a name and register
 	procName := fmt.Sprintf("_remote_%x_%d", sb.MethodHash[:4], proc.id)
 	vm.RegisterProcessName(procName, proc.id)
-	vm.startProcess(proc, body, hidden, args, nil)
+	vm.startProcess(proc, body, limits, args, nil)
 
 	return procName, nil
 }

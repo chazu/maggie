@@ -186,7 +186,7 @@ Guide08ErrorHandling subclass: Object
 
   ```example
   (HttpClient new get: 'http://example.com/api')
-      onSuccess: [:body | body print]
+      onSuccess: [:response | response body print]
       onFailure: [:reason | ('request failed: ', reason) print]
   ```
 

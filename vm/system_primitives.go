@@ -45,8 +45,9 @@ func (vm *VM) registerSystemPrimitives() {
 	// System exit: code — calls os.Exit(code)
 	sysClass.AddClassMethod1(vm.Selectors, "exit:", func(v *VM, recv Value, codeVal Value) Value {
 		if !codeVal.IsSmallInt() {
-			os.Exit(1)
+			return v.SignalTypeError("exit:", 1, "an Integer", codeVal)
 		}
+		v.Shutdown()
 		os.Exit(int(codeVal.SmallInt()))
 		return Nil // unreachable
 	})

@@ -358,6 +358,7 @@ func (vm *VM) registerClassReflectionPrimitives() {
 	//   'method: greet [ ^''hello'' ]'  (new-style, method: prefix stripped automatically)
 	//   'greet\n    ^''hello'''         (old-style, selector on first line)
 	c.AddClassMethod1(vm.Selectors, "compileAndInstall:", func(v *VM, recv Value, sourceVal Value) Value {
+		v.refuseRestricted("compileAndInstall:")
 		cls := v.classFromValue(recv)
 		if cls == nil {
 			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstall: receiver is not a class"))
@@ -389,6 +390,7 @@ func (vm *VM) registerClassReflectionPrimitives() {
 
 	// compileAndInstallClassMethod: - compile and install a class-side method.
 	c.AddClassMethod1(vm.Selectors, "compileAndInstallClassMethod:", func(v *VM, recv Value, sourceVal Value) Value {
+		v.refuseRestricted("compileAndInstallClassMethod:")
 		cls := v.classFromValue(recv)
 		if cls == nil {
 			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstallClassMethod: receiver is not a class"))

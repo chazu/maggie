@@ -155,10 +155,21 @@ func (vm *VM) lockKillable(mu *sync.Mutex) {
 	}
 }
 
+const reportDelay = time.Second
+
+// reportDeath prints how proc died, unless that was done or somebody waited
+// for it in the meantime.
+func (vm *VM) reportDeath(proc *ProcessObject) {
+	if text, ok := vm.unreported.LoadAndDelete(proc); ok {
+		fmt.Fprintf(os.Stderr, "Process terminated: %s\n", text)
+	}
+}
+
 // HandleForkedPanic finishes a process whose goroutine panicked with r; nil
 // means that it did not. An exception nobody handled ends the process: whoever
 // waits for it gets the exception, links and monitors get the reason, and with
-// none of these it is reported on stderr rather than lost.
+// none of these it is reported on stderr rather than lost, though not at once,
+// as somebody may be about to wait.
 func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	if r == nil {
 		return
@@ -172,7 +183,8 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	if sig, ok := r.(SignaledException); ok {
 		text, _ := FormatUnhandledPanic(vm, r)
 		if !watched {
-			fmt.Fprintf(os.Stderr, "Process terminated: %s\n", text)
+			vm.unreported.Store(proc, text)
+			time.AfterFunc(reportDelay, func() { vm.reportDeath(proc) })
 		}
 		summary, _, _ := strings.Cut(text, "\n")
 		vm.FinishProcess(proc, ExitException(errors.New(summary), sig.Exception))
@@ -190,6 +202,7 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 // processOutcome answers the result of a process that has ended, and signals
 // what ended it if that was an error. A terminated process has no result: nil.
 func (vm *VM) processOutcome(proc *ProcessObject) Value {
+	vm.unreported.Delete(proc)
 	reason := proc.ExitReason()
 	if ex := vm.registry.GetExceptionFromValue(reason.ExceptionValue); ex != nil {
 		// Each waiter gets its own copy, since handling one changes it. The

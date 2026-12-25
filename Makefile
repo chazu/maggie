@@ -15,7 +15,7 @@ mag: bootstrap
 
 # Install the mag binary into GOBIN (or GOPATH/bin)
 install: mag
-	cp mag $(shell go env GOBIN 2>/dev/null || echo "$(shell go env GOPATH)/bin")/mag
+	install mag $(or $(shell go env GOBIN),$(shell go env GOPATH)/bin)/mag
 
 # Generate Go code from protobuf definitions
 proto:

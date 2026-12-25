@@ -1,5 +1,6 @@
 """
-An HTTP response returned from an HttpServer route handler.
+An HTTP response: what a route handler of an HttpServer answers, and what an
+HttpClient gets.
 
 HttpResponse wraps a status code, body string, and headers map.
 Create responses with `new:body:` and optionally set headers
@@ -60,6 +61,20 @@ HttpResponse subclass: Object
   ```
   """
   method: contentType: mime <String> ^<Self> [
+      <primitive>
+  ]
+
+  """
+  The value of a header, or nil if there is none. Case does not matter.
+
+  ```test
+  response := HttpResponse new: 200 body: '{}'.
+  response contentType: 'application/json'.
+  response header: 'content-type' >>> 'application/json'
+  response header: 'Location' >>> nil
+  ```
+  """
+  method: header: name <String> [
       <primitive>
   ]
 

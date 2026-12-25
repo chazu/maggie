@@ -1,0 +1,46 @@
+namespace: 'JobQueue'
+
+"""
+Takes jobs from a queue and evaluates each in a sandbox: a process that can
+compute and nothing else, with limited time. Whatever goes wrong in
+there is the result of the job. If the worker itself dies, its job goes back to
+the queue, and is given up after three attempts.
+"""
+Worker subclass: Object
+  instanceVars: queue timeLimit
+
+  classMethod: on: aQueue timeLimit: ms [ ^self new setQueue: aQueue timeLimit: ms ]
+
+  method: setQueue: aQueue timeLimit: ms [
+      queue := aQueue.
+      timeLimit := ms
+  ]
+
+  "Work until the queue is closed."
+  method: run [
+      | job |
+      [(job := queue next) notNil] whileTrue: [self perform: job]
+  ]
+
+  method: perform: aJob [
+      aJob begin.
+      [self evaluate: aJob] ensure: [aJob isFinished ifFalse: [self giveBack: aJob]]
+  ]
+
+  method: evaluate: aJob [
+      | process |
+      "Stands for a bug in the worker, or in a primitive that it uses."
+      aJob source = 'crash' ifTrue: [Error signal: 'the worker crashed'].
+      process := [(Compiler evaluate: aJob source) printString] forkSandboxed.
+      [
+          [queue finish: aJob as: #done with: (process wait: timeLimit ifTimeout: [Error signal: 'took too long'])]
+              on: Error
+              do: [:e | queue finish: aJob as: #failed with: e class name, ': ', e messageText]
+      ] ensure: [process terminate]
+  ]
+
+  method: giveBack: aJob [
+      aJob attempts < 3
+          ifTrue: [queue retry: aJob]
+          ifFalse: [queue finish: aJob as: #failed with: 'killed ', aJob attempts printString, ' workers']
+  ]

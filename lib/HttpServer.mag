@@ -63,7 +63,8 @@ HttpServer subclass: Object
 
   """
   Register a route handler. The handler block receives an HttpRequest
-  and should return an HttpResponse or a string. If method is empty,
+  and answers an HttpResponse or a String. An error in it is reported on the
+  standard error output, and the client gets status 500. If method is empty,
   all HTTP methods are accepted. Returns self for chaining. An empty path
   or a non-Block handler signals an Error.
 
@@ -105,7 +106,7 @@ HttpServer subclass: Object
   server route: '/hello' method: 'GET' handler: [:request | 'Hello!'].
   server listen.
   serving := [server start] fork.
-  (HttpClient new get: 'http://localhost:', server port printString, '/hello') value >>> 'Hello!'
+  (HttpClient new get: 'http://localhost:', server port printString, '/hello') value body >>> 'Hello!'
   server stop.
   serving wait isSuccess >>> true
   ```

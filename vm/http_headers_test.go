@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestHttpClientPostWithHeaders verifies post:body:contentType:headers: forwards
+// TestHttpClientHeaders verifies request:url:body:headers: forwards
 // custom headers to the server.
-func TestHttpClientPostWithHeaders(t *testing.T) {
+func TestHttpClientHeaders(t *testing.T) {
 	var gotAuth, gotX, gotCT string
 	var gotBody []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,17 +32,18 @@ func TestHttpClientPostWithHeaders(t *testing.T) {
 	xVal := vm.registry.NewStringValue("maggie")
 	dict.SetKey(vm, authKey, authVal)
 	dict.SetKey(vm, xKey, xVal)
+	dict.SetKey(vm, vm.registry.NewStringValue("Content-Type"), vm.registry.NewStringValue("text/plain"))
 
-	result := vm.Send(client, "post:body:contentType:headers:", []Value{
+	result := vm.Send(client, "request:url:body:headers:", []Value{
+		vm.registry.NewStringValue("POST"),
 		vm.registry.NewStringValue(srv.URL),
 		vm.registry.NewStringValue("hello"),
-		vm.registry.NewStringValue("text/plain"),
 		headers,
 	})
 	if vm.Send(result, "isSuccess", nil) != True {
 		t.Fatalf("expected Success result, got %v", vm.Send(result, "printString", nil))
 	}
-	body := vm.Send(result, "value", nil)
+	body := vm.Send(vm.Send(result, "value", nil), "body", nil)
 	if vm.registry.GetStringContent(body) != "ok" {
 		t.Fatalf("unexpected body: %q", vm.registry.GetStringContent(body))
 	}

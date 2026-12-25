@@ -2704,7 +2704,7 @@ func TestFork_InheritsCallerRestrictions(t *testing.T) {
 
 	// Simulate being inside a restricted process: the caller interpreter (the
 	// one current on this goroutine) hides "File".
-	vm.interpreter.hidden = map[string]bool{"File": true}
+	vm.interpreter.restriction = &restriction{names: map[string]bool{"File": true}}
 
 	fileSym := vm.Symbols.SymbolValue("File")
 	block := &BlockMethod{
@@ -2727,33 +2727,6 @@ func TestFork_InheritsCallerRestrictions(t *testing.T) {
 	if reason.Error == nil || !strings.Contains(reason.Error.Error(), "RestrictedGlobal") {
 		t.Errorf("plain fork from a restricted caller: touching File should die with "+
 			"RestrictedGlobal (the parent's restriction must be inherited), got %+v", reason)
-	}
-}
-
-func TestInheritedHidden_MergesCallerAndExtra(t *testing.T) {
-	vm := NewVM()
-	vm.interpreter.hidden = map[string]bool{"File": true, "Socket": true}
-
-	// nil extra → exactly the caller's set (a copy, not the same map).
-	got := vm.inheritedHidden(nil)
-	if !got["File"] || !got["Socket"] || len(got) != 2 {
-		t.Errorf("inheritedHidden(nil) = %v, want {File, Socket}", got)
-	}
-	got["File"] = false // mutate the copy...
-	if !vm.interpreter.hidden["File"] {
-		t.Error("inheritedHidden returned an alias of the caller's map, not a copy")
-	}
-
-	// extra restrictions are merged on top of the inherited set.
-	merged := vm.inheritedHidden(map[string]bool{"Exec": true})
-	if !merged["File"] || !merged["Socket"] || !merged["Exec"] {
-		t.Errorf("inheritedHidden(extra) = %v, want {File, Socket, Exec}", merged)
-	}
-
-	// No restrictions anywhere → nil.
-	vm.interpreter.hidden = nil
-	if vm.inheritedHidden(nil) != nil {
-		t.Error("inheritedHidden(nil) with no caller restrictions should be nil")
 	}
 }
 

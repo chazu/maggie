@@ -134,7 +134,7 @@ func (vm *VM) registerWaitGroupPrimitives() {
 			return v.SignalPrimitiveError("wrap:", "WaitGroup counter overflow")
 		}
 		// tryDone, because the block may have sent done itself.
-		return v.fork(bv, v.inheritedHidden(nil), nil, func() { w.tryDone() })
+		return v.fork(bv, v.inheritedRestriction(), nil, func() { w.tryDone() })
 	}
 	wg.AddMethod1(vm.Selectors, "wrap:", wrapFn)
 }
