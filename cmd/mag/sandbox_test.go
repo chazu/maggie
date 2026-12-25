@@ -13,7 +13,7 @@ import (
 // the network or other processes, and adds it to sandboxGlobals.
 func TestSandboxedClasses(t *testing.T) {
 	const want = "ChildSpec CliError Command Debugger DocServer Ed25519 EnvBinding ExternalProcess File Flag " +
-		"HttpClient HttpRequest HttpResponse HttpServer Identity Node Output RemoteChannel RemoteProcess " +
+		"HttpClient HttpRequest HttpResponse HttpServer Identity Node Output " +
 		"SSEConnection SocketConnection Supervisor System UnixSocketClient UnixSocketServer"
 	vmInst := newTestVM(t)
 	method, err := vmInst.Compile(`doIt | inside |

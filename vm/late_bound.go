@@ -19,25 +19,17 @@ import (
 // nil-vs-zero is distinguishable and function values can be stored.
 
 type samplingProfilerHolder struct{ p *SamplingProfiler }
-type localListenAddrHolder struct{ addr string }
-type nodeRefFactoryHolder struct{ fn NodeRefFactory }
-type remoteChannelFactoryHolder struct{ fn func(*RemoteChannelRef) }
 type fileInFuncHolder struct{ fn FileInFunc }
 type fileInBatchFuncHolder struct{ fn FileInBatchFunc }
-type rehydratedClassesHolder struct{ classes map[string]bool }
 
 // lateBoundFields groups all post-bootstrap-but-pre-freeze atomics on
 // the VM. Embedded into VM by composition.
 type lateBoundFields struct {
 	frozen atomic.Bool
 
-	samplingProfiler     atomic.Pointer[samplingProfilerHolder]
-	localListenAddr      atomic.Pointer[localListenAddrHolder]
-	nodeRefFactory       atomic.Pointer[nodeRefFactoryHolder]
-	remoteChannelFactory atomic.Pointer[remoteChannelFactoryHolder]
-	fileInFunc           atomic.Pointer[fileInFuncHolder]
-	fileInBatchFunc      atomic.Pointer[fileInBatchFuncHolder]
-	rehydratedClasses    atomic.Pointer[rehydratedClassesHolder]
+	samplingProfiler atomic.Pointer[samplingProfilerHolder]
+	fileInFunc       atomic.Pointer[fileInFuncHolder]
+	fileInBatchFunc  atomic.Pointer[fileInBatchFuncHolder]
 }
 
 // Freeze marks the VM as initialised. Subsequent calls to mutators
@@ -91,63 +83,6 @@ func (vm *VM) setSamplingProfiler(p *SamplingProfiler) {
 }
 
 // ---------------------------------------------------------------------------
-// LocalListenAddr
-// ---------------------------------------------------------------------------
-
-// GetLocalListenAddr returns this node's listen address (e.g. ":8081").
-func (vm *VM) GetLocalListenAddr() string {
-	if h := vm.localListenAddr.Load(); h != nil {
-		return h.addr
-	}
-	return ""
-}
-
-// SetLocalListenAddr publishes this node's listen address. Must be
-// called before Freeze().
-func (vm *VM) SetLocalListenAddr(addr string) {
-	vm.checkNotFrozen("SetLocalListenAddr")
-	vm.localListenAddr.Store(&localListenAddrHolder{addr: addr})
-}
-
-// ---------------------------------------------------------------------------
-// NodeRefFactory
-// ---------------------------------------------------------------------------
-
-// GetNodeRefFactory returns the registered factory, or nil.
-func (vm *VM) GetNodeRefFactory() NodeRefFactory {
-	if h := vm.nodeRefFactory.Load(); h != nil {
-		return h.fn
-	}
-	return nil
-}
-
-// SetNodeRefFactory publishes the node-ref factory. Must be called
-// before Freeze().
-func (vm *VM) SetNodeRefFactory(fn NodeRefFactory) {
-	vm.checkNotFrozen("SetNodeRefFactory")
-	vm.nodeRefFactory.Store(&nodeRefFactoryHolder{fn: fn})
-}
-
-// ---------------------------------------------------------------------------
-// RemoteChannelFactory
-// ---------------------------------------------------------------------------
-
-// GetRemoteChannelFactory returns the registered factory, or nil.
-func (vm *VM) GetRemoteChannelFactory() func(*RemoteChannelRef) {
-	if h := vm.remoteChannelFactory.Load(); h != nil {
-		return h.fn
-	}
-	return nil
-}
-
-// SetRemoteChannelFactory publishes the channel factory. Must be
-// called before Freeze().
-func (vm *VM) SetRemoteChannelFactory(fn func(*RemoteChannelRef)) {
-	vm.checkNotFrozen("SetRemoteChannelFactory")
-	vm.remoteChannelFactory.Store(&remoteChannelFactoryHolder{fn: fn})
-}
-
-// ---------------------------------------------------------------------------
 // FileInFunc / FileInBatchFunc — guarded by freeze. The original
 // SetFileInFunc / SetFileInBatchFunc accessors in file_in.go forward
 // here so existing callers keep working.
@@ -177,41 +112,4 @@ func (vm *VM) getFileInBatchFunc() FileInBatchFunc {
 func (vm *VM) setFileInBatchFunc(fn FileInBatchFunc) {
 	vm.checkNotFrozen("SetFileInBatchFunc")
 	vm.fileInBatchFunc.Store(&fileInBatchFuncHolder{fn: fn})
-}
-
-// ---------------------------------------------------------------------------
-// RehydratedClasses — runtime-mutable map; copy-on-write so dispatch
-// readers (IsRehydrated) are lock-free.
-// ---------------------------------------------------------------------------
-
-// markRehydrated records a class as having been installed via the
-// sync/rehydration pipeline. CoW: reads do not block writes.
-func (vm *VM) markRehydrated(name string) {
-	for {
-		old := vm.rehydratedClasses.Load()
-		var oldMap map[string]bool
-		if old != nil {
-			oldMap = old.classes
-		}
-		if oldMap[name] {
-			return
-		}
-		next := make(map[string]bool, len(oldMap)+1)
-		for k, v := range oldMap {
-			next[k] = v
-		}
-		next[name] = true
-		if vm.rehydratedClasses.CompareAndSwap(old, &rehydratedClassesHolder{classes: next}) {
-			return
-		}
-	}
-}
-
-// isRehydrated reports whether a class was installed via rehydration.
-func (vm *VM) isRehydrated(name string) bool {
-	h := vm.rehydratedClasses.Load()
-	if h == nil {
-		return false
-	}
-	return h.classes[name]
 }

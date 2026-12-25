@@ -221,6 +221,15 @@ func (vt *VTable) AddMethod(selector int, method Method) {
 	bumpMethodEpoch()
 }
 
+// replaceMethods sets all the local methods at once.
+func (vt *VTable) replaceMethods(methods map[int]Method) {
+	vt.mu.Lock()
+	vt.methods = methods
+	vt.mu.Unlock()
+	vt.markDirty()
+	bumpMethodEpoch()
+}
+
 // RemoveMethod removes a method at the given selector ID.
 func (vt *VTable) RemoveMethod(selector int) {
 	vt.mu.Lock()

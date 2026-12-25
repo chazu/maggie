@@ -149,8 +149,8 @@ func TestEncodeImageValue(t *testing.T) {
 		if err := cbor.Unmarshal(raw, &tag); err != nil {
 			t.Fatal(err)
 		}
-		if tag.Number != cborTagCharacter {
-			t.Fatalf("expected tag %d, got %d", cborTagCharacter, tag.Number)
+		if tag.Number != imgTagCharacter {
+			t.Fatalf("expected tag %d, got %d", imgTagCharacter, tag.Number)
 		}
 	})
 

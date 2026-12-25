@@ -242,6 +242,8 @@ func (v *VM) newProcess() *ProcessObject {
 }
 
 func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restriction, args []Value, onExit func()) {
+	space := limits.codeSpace()
+	space.started(v, proc)
 	go func() {
 		defer func() {
 			v.HandleForkedPanic(proc, recover())
@@ -250,6 +252,7 @@ func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restricti
 				onExit()
 			}
 			close(proc.exited)
+			space.ended(proc)
 		}()
 		interp := v.newForkedInterpreter(limits)
 		interp.bindProcess(proc)
@@ -294,12 +297,13 @@ type ProcessObject struct {
 	mailbox  *Mailbox // per-process message mailbox
 
 	// Links and monitors
-	links          map[uint64]bool              // bidirectional link partners (nil until first use)
-	trapExit       bool                         // if true, exit signals become mailbox messages
-	monitors       map[uint64]*MonitorRef       // monitors where THIS process is being watched
-	myMonitors     map[uint64]*MonitorRef       // monitors where THIS process is the watcher
-	exitReason     ExitReason                   // set by FinishProcess
-	remoteMonitors map[uint64]*RemoteMonitorRef // monitors from remote nodes watching THIS process
+	links      map[uint64]bool        // bidirectional link partners (nil until first use)
+	trapExit   bool                   // if true, exit signals become mailbox messages
+	monitors   map[uint64]*MonitorRef // monitors where THIS process is being watched
+	myMonitors map[uint64]*MonitorRef // monitors where THIS process is the watcher
+	exitReason ExitReason             // set by FinishProcess
+	requests   map[*FutureObject]bool // that THIS process has not replied to
+	selected   map[*refState]bool     // channels of other nodes that THIS process used in a select
 }
 
 // Mailbox returns the process's mailbox.
@@ -483,7 +487,7 @@ func (vm *VM) registerChannelPrimitives() {
 		if ch == nil {
 			return recv
 		}
-		v.CloseChannel(ch)
+		ch.Close()
 		return recv
 	})
 
@@ -703,6 +707,9 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 		if watcher == nil {
 			return Nil
 		}
+		if remote := remoteRefOf(other); remote != nil && other.hi == kindRemoteProcess {
+			return FromSmallInt(int64(v.monitorRemote(watcher, other, remote).ID))
+		}
 		if watched == nil {
 			return v.SignalTypeError("monitor:", 1, "a Process", other)
 		}
@@ -780,9 +787,7 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 func (vm *VM) registerMailboxPrimitives() {
 	c := vm.ProcessClass
 
-	// Bootstrap MailboxMessage class. Slots 3-4 (reply node + correlation) back
-	// the request-response reply path; they have no instance-variable names or
-	// accessors, so they stay invisible to ordinary Maggie code.
+	// The last slot of a MailboxMessage has no name: see mailboxSlotRequest.
 	vm.MailboxMessageClass = NewClassWithInstVars("MailboxMessage", vm.ObjectClass, []string{"sender", "selector", "payload"})
 	vm.MailboxMessageClass.NumSlots = mailboxNumSlots
 	vm.Classes.Register(vm.MailboxMessageClass)
@@ -846,6 +851,13 @@ func (vm *VM) registerMailboxPrimitives() {
 			return False
 		}
 		return True
+	})
+
+	// Process>>primAsyncSend:with: selector payload — a message that asks for a reply
+	c.AddMethod2(vm.Selectors, "primAsyncSend:with:", func(v *VM, recv Value, selector, payload Value) Value {
+		f := NewFuture(v)
+		v.request(v.getProcess(recv), v.currentProcessValue(), v.getStringLike(selector), payload, f)
+		return futureToValue(f)
 	})
 
 	// Process class>>primReceive — blocking receive from current process's mailbox

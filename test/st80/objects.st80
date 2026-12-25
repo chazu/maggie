@@ -5,3 +5,9 @@
 (3 -> 4) instVarAt: 3 ==> !SubscriptOutOfBounds
 3 instVarAt: 1 ==> !SubscriptOutOfBounds
 WeakReference on: 3 ==> !TypeError
+"DateTime"
+(DateTime fromEpoch: 5) = (DateTime fromEpoch: 5) ==> true
+(Set with: (DateTime fromEpoch: 5) with: (DateTime fromEpoch: 5)) size ==> 1
+(DateTime fromEpoch: 5) between: (DateTime fromEpoch: 1) and: (DateTime fromEpoch: 9) ==> true
+(DateTime fromEpoch: 5) < 6 ==> !TypeError
+DateTime new ==> !Error

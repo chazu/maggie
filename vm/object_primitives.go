@@ -394,7 +394,8 @@ func (vm *VM) instantiate(cls *Class, selector string) Value {
 	}
 	switch {
 	case !kindOf(vm.CollectionClass, vm.ExceptionClass, vm.MagnitudeClass, vm.BooleanClass,
-		vm.UndefinedObjectClass, vm.ClassClass, vm.BlockClass, vm.CompiledMethodClass, vm.ContextClass):
+		vm.UndefinedObjectClass, vm.ClassClass, vm.BlockClass, vm.CompiledMethodClass, vm.ContextClass,
+		vm.NodeClass, vm.RemoteProcessClass, vm.RemoteChannelClass, vm.FutureClass):
 	case kindOf(vm.OrderedCollectionClass):
 		return vm.newListValue(cls, nil)
 	case kindOf(vm.DictionaryClass):
@@ -407,7 +408,8 @@ func (vm *VM) instantiate(cls *Class, selector string) Value {
 	case cls == vm.StringClass:
 		return vm.registry.NewStringValue("")
 	case kindOf(vm.StringClass, vm.SmallIntegerClass, vm.BigIntegerClass, vm.FloatClass, vm.CharacterClass,
-		vm.BooleanClass, vm.UndefinedObjectClass, vm.ClassClass, vm.BlockClass, vm.CompiledMethodClass, vm.ContextClass):
+		vm.BooleanClass, vm.UndefinedObjectClass, vm.ClassClass, vm.BlockClass, vm.CompiledMethodClass, vm.ContextClass,
+		vm.NodeClass, vm.RemoteProcessClass, vm.RemoteChannelClass, vm.FutureClass, vm.dateTimeClass):
 		return vm.SignalPrimitiveError(selector, "a "+cls.Name+" cannot be created this way")
 	}
 	return cls.NewInstance().ToValue()
@@ -421,7 +423,7 @@ func (vm *VM) shallowCopy(v Value) Value {
 	case v.IsObject():
 		obj := ObjectFromValue(v)
 		o := NewObjectWithSlots(obj.VTablePtr(), obj.AllSlots())
-		o.SetSize(obj.NumSlots())
+		o.SetSize(obj.size)
 		return o.ToValue()
 	case isListValue(v):
 		cp = vm.newListValue(vm.ClassFor(v), (*ListObject)(v.ptr).Snapshot())

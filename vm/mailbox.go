@@ -124,7 +124,7 @@ func (m *Mailbox) Snapshot() ([]Value, uint64) {
 	defer m.mu.Unlock()
 	snap := make([]Value, m.count)
 	for i := 0; i < m.count; i++ {
-		snap[i] = m.buf[(m.head+i)%m.capacity]
+		snap[i] = m.buf[(m.head+i)%len(m.buf)]
 	}
 	return snap, m.version
 }

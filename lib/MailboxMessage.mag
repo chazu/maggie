@@ -28,8 +28,8 @@ MailboxMessage subclass: Object
   instanceVars: sender <Process> selector <Symbol> payload
 
   """
-  The process that sent this message, or `nil` for remote
-  or system messages.
+  The process that sent this message, a `RemoteProcess` if it is on another
+  node, or `nil` for a system message.
   """
   method: sender ^<Process> [
       ^sender
@@ -51,8 +51,7 @@ MailboxMessage subclass: Object
   ]
 
   """
-  Answer true when the sender used `RemoteProcess>>asyncSend:with:` and is
-  awaiting a reply; false for fire-and-forget `cast:with:`/`send:`.
+  Answer true if the sender used `asyncSend:with:` and waits for a `reply:`.
 
   ```example
   | p <Process> |
@@ -73,9 +72,8 @@ MailboxMessage subclass: Object
   method: isRequest ^<Boolean> [ <primitive> ]
 
   """
-  Answer a request-response message with value, routing it back to the
-  requester's Future. Signals if the message was not a request or the
-  requester is unreachable. Returns value.
+  Reply to a request: this is the value of the Future that the sender has.
+  Signals if the message was not a request, or has been replied to.
 
   ```example
   | p <Process> |

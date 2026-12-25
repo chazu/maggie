@@ -25,7 +25,7 @@ func TestChannelCloseVsSelectSameChannelNoDeadlock(t *testing.T) {
 		selDone := make(chan struct{})
 		go func() {
 			defer close(selDone)
-			v.primitiveSelectLocal(cases, Nil)
+			v.primitiveSelect(cases, Nil)
 		}()
 		closeDone := make(chan struct{})
 		go func() {

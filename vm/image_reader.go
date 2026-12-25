@@ -166,14 +166,14 @@ func decodeImageTag(vm *VM, decoder *ImageDecoder, tag cbor.Tag) (Value, error) 
 		}
 		return vm.registry.RegisterClassValue(cls), nil
 
-	case cborTagCharacter:
+	case imgTagCharacter:
 		cp, err := tagContentUint32(tag.Content)
 		if err != nil {
 			return Nil, fmt.Errorf("decodeImageValue: Character: %w", err)
 		}
 		return FromCharacter(rune(cp)), nil
 
-	case cborTagBigIntPositive:
+	case imgTagBigIntPositive:
 		b, ok := tag.Content.([]byte)
 		if !ok {
 			return Nil, fmt.Errorf("decodeImageValue: BigIntPositive content not bytes, got %T", tag.Content)
@@ -181,7 +181,7 @@ func decodeImageTag(vm *VM, decoder *ImageDecoder, tag cbor.Tag) (Value, error) 
 		n := new(big.Int).SetBytes(b)
 		return vm.registry.NewBigIntValue(n), nil
 
-	case cborTagBigIntNegative:
+	case imgTagBigIntNegative:
 		b, ok := tag.Content.([]byte)
 		if !ok {
 			return Nil, fmt.Errorf("decodeImageValue: BigIntNegative content not bytes, got %T", tag.Content)
@@ -240,7 +240,7 @@ func NewImageReader(data []byte) (*ImageReader, error) {
 	// Re-marshal the content and unmarshal into the envelope struct.
 	// The cbor library decodes tag content as a generic map, so we need
 	// to round-trip through CBOR bytes to get proper struct decoding.
-	contentBytes, err := cborSerialEncMode.Marshal(tag.Content)
+	contentBytes, err := imageEncMode.Marshal(tag.Content)
 	if err != nil {
 		return nil, fmt.Errorf("ImageReader: failed to re-encode envelope: %w", err)
 	}
@@ -358,6 +358,7 @@ func (cr *ImageReader) readClasses(vm *VM) error {
 		}
 		c.Namespace = namespace
 		c.NumSlots = int(def.NumSlots)
+		c.Library = def.Library
 
 		// DocString
 		if def.HasDocString {
@@ -495,18 +496,6 @@ func (cr *ImageReader) readMethod(vm *VM, def *methodDef) (*CompiledMethod, erro
 		}
 	}
 
-	// Content hash
-	var contentHash [32]byte
-	if len(def.ContentHash) == 32 {
-		copy(contentHash[:], def.ContentHash)
-	}
-
-	// Typed hash
-	var typedHash [32]byte
-	if len(def.TypedHash) == 32 {
-		copy(typedHash[:], def.TypedHash)
-	}
-
 	// Source and docstring
 	source := ""
 	if def.HasSource {
@@ -529,8 +518,6 @@ func (cr *ImageReader) readMethod(vm *VM, def *methodDef) (*CompiledMethod, erro
 		Literals:      literals,
 		Bytecode:      bytecode,
 		Blocks:        blocks,
-		ContentHash:   contentHash,
-		TypedHash:     typedHash,
 		Source:        source,
 		docString:     docString,
 		SourceMap:     sourceMap,

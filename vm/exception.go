@@ -200,6 +200,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	// nil, so sandboxed code fails at the access site rather than as a
 	// mysterious nil-DNU far from the cause.
 	vm.RestrictedGlobalClass = vm.createClass("RestrictedGlobal", vm.ErrorClass)
+	vm.RemoteErrorClass = vm.createClass("RemoteError", vm.ErrorClass)
 
 	// NotFound - removing (or demanding) an element that is not present,
 	// e.g. Set>>remove: of an absent element. A programmer error per the
@@ -246,6 +247,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	vm.globals["TypeError"] = vm.classValue(vm.TypeErrorClass)
 	vm.globals["StackOverflow"] = vm.classValue(vm.StackOverflowClass)
 	vm.globals["RestrictedGlobal"] = vm.classValue(vm.RestrictedGlobalClass)
+	vm.globals["RemoteError"] = vm.classValue(vm.RemoteErrorClass)
 	vm.globals["NotFound"] = vm.classValue(vm.NotFoundClass)
 	vm.globals["KeyNotFound"] = vm.classValue(vm.KeyNotFoundClass)
 	vm.globals["WrongArgumentCount"] = vm.classValue(vm.WrongArgumentCountClass)
@@ -873,3 +875,5 @@ func (vm *VM) classFromValue(v Value) *Class {
 	// Otherwise, get the class of the value
 	return vm.ClassFor(v)
 }
+
+func isExceptionValue(v Value) bool { return v.ptr != nil && v.hi == kindException }

@@ -210,31 +210,31 @@ func (vm *VM) CollectAllObjects() []*Object {
 func encodeImageValue(enc *ImageEncoder, v Value) (cbor.RawMessage, error) {
 	switch {
 	case v == Nil:
-		return cborSerialEncMode.Marshal(nil)
+		return imageEncMode.Marshal(nil)
 
 	case v == True:
-		return cborSerialEncMode.Marshal(true)
+		return imageEncMode.Marshal(true)
 
 	case v == False:
-		return cborSerialEncMode.Marshal(false)
+		return imageEncMode.Marshal(false)
 
 	case v.IsSmallInt():
-		return cborSerialEncMode.Marshal(v.SmallInt())
+		return imageEncMode.Marshal(v.SmallInt())
 
 	case v.IsFloat():
-		return cborSerialEncMode.Marshal(v.Float64())
+		return imageEncMode.Marshal(v.Float64())
 
 	case IsStringValue(v):
 		// String values must be checked BEFORE IsSymbol since both use the symbol tag.
 		// Encode as inline CBOR text string.
 		content := enc.registry.GetStringContent(v)
-		return cborSerialEncMode.Marshal(content)
+		return imageEncMode.Marshal(content)
 
 	case IsCharacterValue(v):
 		// Character values must be checked BEFORE IsSymbol.
 		cp := GetCharacterCodePoint(v)
-		return cborSerialEncMode.Marshal(cbor.Tag{
-			Number:  cborTagCharacter,
+		return imageEncMode.Marshal(cbor.Tag{
+			Number:  imgTagCharacter,
 			Content: uint32(cp),
 		})
 
@@ -245,12 +245,12 @@ func encodeImageValue(enc *ImageEncoder, v Value) (cbor.RawMessage, error) {
 			return nil, fmt.Errorf("encodeImageValue: BigInt value has nil object")
 		}
 		bi := obj.Value
-		tag := uint64(cborTagBigIntPositive)
+		tag := imgTagBigIntPositive
 		b := bi.Bytes() // absolute value as big-endian bytes
 		if bi.Sign() < 0 {
-			tag = cborTagBigIntNegative
+			tag = imgTagBigIntNegative
 		}
-		return cborSerialEncMode.Marshal(cbor.Tag{
+		return imageEncMode.Marshal(cbor.Tag{
 			Number:  tag,
 			Content: b,
 		})
@@ -264,7 +264,7 @@ func encodeImageValue(enc *ImageEncoder, v Value) (cbor.RawMessage, error) {
 		if !ok {
 			return nil, fmt.Errorf("encodeImageValue: class %q not registered", cls.Name)
 		}
-		return cborSerialEncMode.Marshal(cbor.Tag{
+		return imageEncMode.Marshal(cbor.Tag{
 			Number:  imgTagClassRef,
 			Content: idx,
 		})
@@ -277,7 +277,7 @@ func encodeImageValue(enc *ImageEncoder, v Value) (cbor.RawMessage, error) {
 		if !ok {
 			return nil, fmt.Errorf("encodeImageValue: symbol ID %d not registered", symID)
 		}
-		return cborSerialEncMode.Marshal(cbor.Tag{
+		return imageEncMode.Marshal(cbor.Tag{
 			Number:  imgTagSymbolRef,
 			Content: idx,
 		})
@@ -288,7 +288,7 @@ func encodeImageValue(enc *ImageEncoder, v Value) (cbor.RawMessage, error) {
 		if !ok {
 			return nil, fmt.Errorf("encodeImageValue: object pointer not registered")
 		}
-		return cborSerialEncMode.Marshal(cbor.Tag{
+		return imageEncMode.Marshal(cbor.Tag{
 			Number:  imgTagValueRef,
 			Content: idx,
 		})
@@ -742,7 +742,7 @@ func (w *ImageWriter) WriteImage() ([]byte, error) {
 		Traits:     w.buildTraitDefs(),
 	}
 
-	return cborSerialEncMode.Marshal(cbor.Tag{
+	return imageEncMode.Marshal(cbor.Tag{
 		Number:  imgTagHeader,
 		Content: envelope,
 	})
@@ -797,6 +797,7 @@ func (w *ImageWriter) buildClassDef(c *Class) (classDef, error) {
 		InstVars:        instVars,
 		InstanceMethods: instanceMethods,
 		ClassMethods:    classMethods,
+		Library:         c.Library,
 	}
 
 	if c.DocString != "" {
@@ -870,15 +871,6 @@ func (w *ImageWriter) buildMethodDef(m *CompiledMethod) (methodDef, error) {
 		docIdx, _ := w.encoder.LookupString(m.docString)
 		md.DocString = docIdx
 		md.HasDocString = true
-	}
-
-	// Content hash (omit if all zeros)
-	var zeroHash [32]byte
-	if m.ContentHash != zeroHash {
-		md.ContentHash = m.ContentHash[:]
-	}
-	if m.TypedHash != zeroHash {
-		md.TypedHash = m.TypedHash[:]
 	}
 
 	return md, nil

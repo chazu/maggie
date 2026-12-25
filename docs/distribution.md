@@ -1,0 +1,76 @@
+# Distribution: design and milestones
+
+What it is for: a program on several machines, written with the same processes,
+messages, channels and supervisors as a program on one.
+
+## What was wrong
+
+The first version had each side dial the other. A reply, the result of a
+remote block, the news that a process died and a request for missing code each
+travelled on a connection of their own, back to an address the other side had
+to know. So a client had to be a server too, and any of these could fail
+without anyone finding out. Messages could overtake each other. Code that
+arrived was installed among the receiver's own classes, by name. A block that
+used `self` got nil.
+
+## The design
+
+**One connection, both ways.** `Node connect:` opens one TLS connection, and
+everything between the two nodes uses it, in either direction. Only one of
+them has to listen. What a node sends arrives in the order it was sent. When
+the connection is lost, everything that was waiting on it fails at once, with
+an error that says so.
+
+**Keys are identities.** A node has an Ed25519 key, and its public half is its
+id. Both ends of the TLS connection prove theirs in the handshake, so no
+message needs a signature of its own. `[trust]` in `maggie.toml` says which
+ids may do what: `message` (send to processes registered by name) and `spawn`
+(run code). Nobody else may connect.
+
+**References are capabilities.** A channel or process sent to another node
+arrives there as a reference to the original. It carries a random number that
+cannot be guessed, and having it is what allows its use.
+
+**Code travels with a block, and stays apart.** `[...] forkOn: node` sends the
+compiled block, what it captured, `self` if it uses it, and the program's
+classes it names that the other node has not seen, each known by the hash of
+its contents. There the block runs in the sandbox, and finds exactly the
+classes it was sent. They are never installed among the node's own, so two
+clients with different versions of a class do not disturb each other.
+
+**Messages carry data, not code.** An object sent to one of a node's own
+processes must be of a class that the node's program has, with the same
+instance variables. Otherwise sending a message would be a way around `spawn`.
+
+**Failures are loud.** `Node connect:` and `Node listen:` answer a Result.
+`Future>>await` and `spawnOn:` signal: a `RemoteError` if the node could not be
+reached or refused, or the exception that ended the block over there.
+`cast:with:` promises nothing, as `send:` to a process that has died.
+
+What this leaves out, on purpose: discovery and membership, replication,
+global names, delivery that survives a lost connection, and moving code except
+with a block. `mag sync` goes. Deploy programs as you would any other.
+
+## Milestones
+
+Each ends with its tests passing between separate `mag` processes, not only
+inside one.
+
+1. **Connections.** Identity, mutual TLS, trust, listening, frames, calls,
+   keep-alive. *Done when* two processes connect, strangers are refused, and a
+   killed peer is noticed at once, a silent one within 15 seconds.
+2. **Values.** A new serializer for every kind of data, with references to
+   channels, processes and classes. *Done when* every sendable kind survives a
+   round trip, shared and cyclic structure included, and fuzzing finds no
+   crash.
+3. **Messages.** Names, casts, requests and replies, monitors. *Done when*
+   order holds under load, every request ends in a reply or an error, and a
+   monitor reports a death, a lost node and a name nobody has.
+4. **Code.** `forkOn:` and `spawnOn:`. *Done when* a node with no program runs
+   a client's classes, two versions of one class run side by side, the sandbox
+   holds, and errors come back as themselves.
+5. **Channels.** Send, receive, close, iterate and select across nodes. *Done
+   when* a pipeline over two nodes loses nothing, and a lost node wakes
+   everyone who was waiting.
+6. **Proof.** Examples that run in the test suite, a guide, a benchmark, and a
+   soak in which nodes are killed at random.

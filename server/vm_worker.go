@@ -5,7 +5,6 @@ import (
 	"sync"
 
 	"github.com/chazu/maggie/vm"
-	"github.com/chazu/maggie/vm/dist"
 )
 
 // VMWorker is the server's gate to the VM. Historically it serialized ALL VM
@@ -29,17 +28,8 @@ import (
 // Both paths recover panics (unhandled Maggie exceptions) into an error string
 // via VM.DescribePanic, exactly as the old single-goroutine path did.
 //
-// GATE BOUNDARY (declared, SD-8): the gate governs the IDE request surface —
-// modify_service (all writers use Do), browse/inspect/eval services (readers
-// use DoConcurrent, evals DoForSource). The following run OUTSIDE the gate by
-// design and are NOT serialized against Do:
-//
-//   - the sync/distribution surface (SyncService handlers: message delivery,
-//     remote spawns, channel RPCs) — long-blocking channel operations must
-//     not pin a read lock and starve writers, and spawned blocks run on
-//     their own goroutines regardless. These handlers carry their own panic
-//     recovery.
-//   - locally forked Maggie processes and HTTP/SSE handler blocks.
+// The gate governs the requests of the developer services only. Processes that
+// Maggie code forks run outside it.
 //
 // Consequently Do's exclusivity is a consistency device for the IDE surface
 // (a class-defining eval will not interleave with a browse), NOT a
@@ -54,19 +44,6 @@ type VMWorker struct {
 	// heap + audit patches do; the gate serializes structural mutation
 	// (class/method/global definition) against readers.
 	gate sync.RWMutex
-
-	// pullFunc pulls code from a remote node by content hash.
-	// Injected by the server wiring layer for code-on-demand.
-	pullFunc func(peerID dist.NodeID, hash [32]byte) error
-
-	// spawnResultFunc delivers the result of a forkOn: spawn back
-	// to the spawning node. Injected by the server wiring layer.
-	spawnResultFunc func(spawnerID dist.NodeID, futureID uint64, resultBytes []byte, errMsg error, exceptionBytes []byte)
-
-	// peerAddrs maps NodeID -> address for peers that have sent us
-	// requests. Used by code-on-demand to call back to the spawning
-	// node's Serve RPC. May be nil.
-	peerAddrs *sync.Map
 }
 
 // NewVMWorker creates a VMWorker gating access to v.
@@ -142,10 +119,7 @@ func (w *VMWorker) run(fn func(*vm.VM) interface{}) (result interface{}, err err
 // goroutine, so there is nothing to shut down.
 func (w *VMWorker) Stop() {}
 
-// VM returns the underlying VM. Callers bypass the gate entirely: the sync
-// surface uses this for deserialization, mailbox delivery, and spawn
-// execution (see GATE BOUNDARY above). Callers must not assume they are
-// serialized against Do writers — per-structure locks are what protect them.
+// VM returns the underlying VM. Callers bypass the gate entirely.
 func (w *VMWorker) VM() *vm.VM {
 	return w.vm
 }

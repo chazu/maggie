@@ -7,12 +7,14 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// CBOR tag constants for image format serialization (27100-27115 range).
-// These are separate from the serial.go tags (27001-27015) used for
-// wire-protocol value serialization.
+// CBOR tag constants for the image format
 // ---------------------------------------------------------------------------
 
 const (
+	imgTagCharacter      uint64 = 27006
+	imgTagBigIntPositive uint64 = 27011
+	imgTagBigIntNegative uint64 = 27012
+
 	imgTagHeader        uint64 = 27100
 	imgTagClassDef      uint64 = 27104
 	imgTagMethodDef     uint64 = 27105
@@ -25,6 +27,15 @@ const (
 	imgTagMethodRef     uint64 = 27113 // method reference by index
 	imgTagSymbolRef     uint64 = 27114 // symbol reference by index
 )
+
+// imageEncMode writes the same bytes for the same contents.
+var imageEncMode = func() cbor.EncMode {
+	mode, err := cbor.CanonicalEncOptions().EncMode()
+	if err != nil {
+		panic(err)
+	}
+	return mode
+}()
 
 // ---------------------------------------------------------------------------
 // CBOR struct types for image format
@@ -77,6 +88,7 @@ type classDef struct {
 	ClassMethods    []uint32 `cbor:"7,keyasint,omitempty"` // method indices
 	DocString       uint32   `cbor:"8,keyasint,omitempty"` // string index
 	HasDocString    bool     `cbor:"9,keyasint,omitempty"` // disambiguates 0 vs absent
+	Library         bool     `cbor:"10,keyasint,omitempty"`
 }
 
 type methodDef struct {
@@ -94,8 +106,6 @@ type methodDef struct {
 	DocString     uint32            `cbor:"12,keyasint,omitempty"` // string index
 	HasDocString  bool              `cbor:"13,keyasint,omitempty"`
 	SourceMap     [][3]uint32       `cbor:"14,keyasint,omitempty"` // [offset, line, column]
-	ContentHash   []byte            `cbor:"15,keyasint,omitempty"` // 32 bytes or empty
-	TypedHash     []byte            `cbor:"16,keyasint,omitempty"` // 32 bytes or empty
 }
 
 type blockDef struct {

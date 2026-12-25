@@ -69,7 +69,36 @@ later := dt addDays: 365.
 later year  "=> 1971"
 ```
 """
-DateTime subclass: Object
+DateTime subclass: Magnitude
+
+  """
+  Answer whether both are the same moment, whatever their time zones.
+
+  ```test
+  (DateTime fromEpoch: 5) = (DateTime fromEpoch: 5) >>> true
+  (DateTime fromEpoch: 5) = 5 >>> false
+  ```
+  """
+  method: = other ^<Boolean> [ <primitive> ]
+
+  """
+  Answer a number that is the same for equal moments.
+
+  ```test
+  (DateTime fromEpoch: 5) hash = (DateTime fromEpoch: 5) hash >>> true
+  ```
+  """
+  method: hash ^<Integer> [ <primitive> ]
+
+  """
+  Answer whether the receiver is earlier.
+
+  ```test
+  (DateTime fromEpoch: 5) < (DateTime fromEpoch: 6) >>> true
+  ((DateTime fromEpoch: 5) max: (DateTime fromEpoch: 6)) epochSeconds >>> 6
+  ```
+  """
+  method: < other <DateTime> ^<Boolean> [ <primitive> ]
 
   """Return the year component."""
   method: year ^<Integer> [ <primitive> ]

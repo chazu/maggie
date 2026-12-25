@@ -195,64 +195,65 @@ Block subclass: Object
   ]
 
   """
-  Fork the block on a remote node. Returns a Future that resolves
-  when the block completes on the remote node. The block's captured
-  variables must be serializable (no Channels, Processes, Mutexes, etc.).
+  Evaluate the receiver on another node, and answer a Future of its value. That
+  node has to let this one do so: see `Node`.
 
   ```example
-  | node <Node> future <Future> |
-  node := Node connect: 'localhost:9200'.
-  future := [42 factorial] forkOn: node.
-  future await
+  | node <Node> total <Future> |
+  node := (Node connect: 'build2:7400') value.
+  total := [(1 to: 1000) inject: 0 into: [:a :b | a + b]] forkOn: node.
+  total await
   ```
+
+  The block takes along what it uses: copies of objects, references to Channels
+  and Processes, and the classes of this program, with their class variables as
+  they are when a class is first sent. It runs like `forkSandboxed`, and ends
+  when the connection does. The Future signals what ended the block, if that was
+  an error.
   """
   method: forkOn: node <Node> ^<Future> ! <Process, Network> [
-      ^self primForkOn: node
+      ^self primForkOn: node with: #()
   ]
 
   """
-  Fork the block on a remote node with an argument. Returns a Future.
+  Like `forkOn:`, for a block with an argument.
 
-  ```example
-  | node <Node> future <Future> |
-  node := Node connect: 'localhost:9200'.
-  future := [:n | n factorial] forkOn: node with: 20.
-  future await
+  ```test
+  ([:n | n factorial] forkOn: Node loopback with: 5) await >>> 120
   ```
   """
   method: forkOn: node <Node> with: arg ^<Future> ! <Process, Network> [
-      ^self primForkOn: node with: arg
+      ^self primForkOn: node with: {arg}
   ]
 
   """
-  Spawn a long-lived process on a remote node. Returns a RemoteProcess
-  that can receive messages via `cast:with:` and `asyncSend:with:`.
+  Start a process on another node, as `forkOn:` does, and answer it. Signal
+  `RemoteError` if that is not possible.
 
   ```example
   | node <Node> worker <RemoteProcess> |
-  node := Node connect: 'localhost:9200'.
-  worker := [Process receive payload println. self repeat] spawnOn: node.
-  worker cast: #hello: with: 'world'
+  node := (Node connect: 'build2:7400') value.
+  worker := [[| job | job := Process receive. job reply: job payload * 2] repeat] spawnOn: node.
+  (worker asyncSend: #double: with: 21) await    "=> 42"
   ```
   """
   method: spawnOn: node <Node> ^<RemoteProcess> ! <Process, Network> [
-      ^self primSpawnOn: node
+      ^self primSpawnOn: node with: #()
   ]
 
   """
-  Spawn a long-lived process on a remote node with an initial argument.
-  Returns a RemoteProcess.
+  Like `spawnOn:`, for a block with an argument.
 
-  ```example
-  | node <Node> worker <RemoteProcess> |
-  node := Node connect: 'localhost:9200'.
-  worker := [:config | self runWith: config] spawnOn: node with: myConfig.
-  worker cast: #status: with: nil
+  ```test
+  ([:n | n factorial] spawnOn: Node loopback with: 5) wait >>> 120
   ```
   """
   method: spawnOn: node <Node> with: arg ^<RemoteProcess> ! <Process, Network> [
-      ^self primSpawnOn: node with: arg
+      ^self primSpawnOn: node with: {arg}
   ]
+
+  method: primForkOn: node with: arguments [ <primitive> ]
+  method: primSpawnOn: node with: arguments [ <primitive> ]
 
   # --- Loop primitives ---
 

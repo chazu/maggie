@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/chazu/maggie/compiler"
-	"github.com/chazu/maggie/compiler/hash"
 	"github.com/chazu/maggie/pipeline"
 	"github.com/chazu/maggie/vm"
 )
@@ -121,6 +120,7 @@ func main() {
 	}
 
 	// Save the image (CBOR format)
+	vmInst.MarkLibrary()
 	if err := vmInst.SaveImage(*output); err != nil {
 		fmt.Fprintf(os.Stderr, "Error saving image: %v\n", err)
 		os.Exit(1)
@@ -180,12 +180,6 @@ func compileAllFiles(files []string, vmInst *vm.VM, verbose bool) (int, error) {
 				if methodDef.DocString != "" {
 					method.SetDocString(methodDef.DocString)
 				}
-
-				// Compute content hash and typed hash
-				h := hash.HashMethod(methodDef, nil, nil)
-				method.SetContentHash(h)
-				th := hash.HashTypedMethod(methodDef, nil, nil)
-				method.SetTypedHash(th)
 
 				selectorID := vmInst.Selectors.Intern(method.Name())
 				trait.AddMethod(selectorID, method)
@@ -316,16 +310,6 @@ func compileAllFiles(files []string, vmInst *vm.VM, verbose bool) (int, error) {
 					method.SetDocString(methodDef.DocString)
 				}
 
-				// Compute content hash with instance variable context
-				instVarMap := make(map[string]int, len(allIvars))
-				for idx, name := range allIvars {
-					instVarMap[name] = idx
-				}
-				h := hash.HashMethod(methodDef, instVarMap, nil)
-				method.SetContentHash(h)
-				th := hash.HashTypedMethod(methodDef, instVarMap, nil)
-				method.SetTypedHash(th)
-
 				method.SetClass(class)
 				class.VTable.AddMethod(vmInst.Selectors.Intern(method.Name()), method)
 				compiled++
@@ -359,12 +343,6 @@ func compileAllFiles(files []string, vmInst *vm.VM, verbose bool) (int, error) {
 					method.SetDocString(methodDef.DocString)
 				}
 
-				// Compute content hash and typed hash
-				ch := hash.HashMethod(methodDef, nil, nil)
-				method.SetContentHash(ch)
-				tch := hash.HashTypedMethod(methodDef, nil, nil)
-				method.SetTypedHash(tch)
-
 				method.SetClass(class)
 				method.IsClassMethod = true
 				class.ClassVTable.AddMethod(vmInst.Selectors.Intern(method.Name()), method)
@@ -388,25 +366,6 @@ func compileAllFiles(files []string, vmInst *vm.VM, verbose bool) (int, error) {
 			if verbose {
 				fmt.Printf("  %s: %d methods\n", classDef.Name, len(classDef.Methods)+len(classDef.ClassMethods))
 			}
-
-			// Index methods and class digest in ContentStore
-			store := vmInst.ContentStore()
-			if class.VTable != nil {
-				for _, m := range class.VTable.LocalMethods() {
-					if cm, ok := m.(*vm.CompiledMethod); ok {
-						store.IndexMethod(cm)
-					}
-				}
-			}
-			if class.ClassVTable != nil {
-				for _, m := range class.ClassVTable.LocalMethods() {
-					if cm, ok := m.(*vm.CompiledMethod); ok {
-						store.IndexMethod(cm)
-					}
-				}
-			}
-			digest := vm.DigestClass(class)
-			store.IndexClass(digest)
 		}
 	}
 

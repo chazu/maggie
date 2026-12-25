@@ -115,7 +115,7 @@ func (i *Inspector) InspectDepth(v Value, depth int) *InspectionResult {
 	case isSemaphoreValue(v):
 		result.Type = "Semaphore"
 		result.Value = "a Semaphore"
-	case isFutureValue(v):
+	case futureOf(v) != nil:
 		result.Type = "Future"
 		result.Value = "a Future"
 

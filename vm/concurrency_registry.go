@@ -184,19 +184,6 @@ func (cr *ConcurrencyRegistry) GetCancellationContext(v Value) *CancellationCont
 	return (*CancellationContextObject)(v.ptr)
 }
 
-// RegisterFuture returns a future as a pointer-carrying heap Value.
-func (cr *ConcurrencyRegistry) RegisterFuture(f *FutureObject) Value {
-	return futureToValue(f)
-}
-
-// GetFuture retrieves a future from its Value.
-func (cr *ConcurrencyRegistry) GetFuture(v Value) *FutureObject {
-	if !isFutureValue(v) {
-		return nil
-	}
-	return (*FutureObject)(v.ptr)
-}
-
 // ---------------------------------------------------------------------------
 // Blocks
 // ---------------------------------------------------------------------------

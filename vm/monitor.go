@@ -6,9 +6,7 @@ type MonitorRef struct {
 	ID      uint64 // unique within the VM
 	Watcher uint64 // process ID of the monitoring process
 	Watched uint64 // process ID of the monitored process
-	// Cross-node extension points (empty = local):
-	// WatcherNode string
-	// WatchedNode string
+	cancel  func() // ends the monitoring of a process on another node; nil for one here
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +130,9 @@ func (vm *VM) MonitorProcess(watcher, watched *ProcessObject) (*MonitorRef, erro
 
 // DemonitorProcess removes a monitor relationship.
 func (vm *VM) DemonitorProcess(ref *MonitorRef) {
+	if ref.cancel != nil {
+		ref.cancel()
+	}
 	watched := vm.GetProcessByID(ref.Watched)
 	watcher := vm.GetProcessByID(ref.Watcher)
 

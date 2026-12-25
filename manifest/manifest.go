@@ -28,8 +28,7 @@ type Manifest struct {
 	DevDependencies map[string]Dependency `toml:"dev-dependencies"`
 	Image           ImageConfig           `toml:"image"`
 	GoWrap          GoWrapConfig          `toml:"go-wrap"`
-	Sync            SyncConfig            `toml:"sync"`
-	Trust           TrustConfig           `toml:"trust"`
+	Trust           []TrustedNode         `toml:"trust"`
 	Test            TestConfig            `toml:"test"`
 	Scripts         ScriptsConfig         `toml:"scripts"`
 	Targets         []TargetConfig        `toml:"target"`
@@ -94,26 +93,11 @@ type GoWrapPackage struct {
 	Include []string `toml:"include"`
 }
 
-// SyncConfig configures the content distribution protocol.
-type SyncConfig struct {
-	Capabilities []string `toml:"capabilities"` // e.g., ["File", "HTTP"]
-	Listen       string   `toml:"listen"`       // e.g., ":8081"
-	Peers        []string `toml:"peers"`        // e.g., ["localhost:8082"]
-}
-
-// TrustConfig configures the node trust model.
-type TrustConfig struct {
-	Default           string      `toml:"default"`            // default perms for unknown peers
-	BanThreshold      int         `toml:"ban-threshold"`      // hash mismatches before auto-ban
-	SpawnRestrictions []string    `toml:"spawn-restrictions"` // globals hidden from remote spawns
-	Peers             []TrustPeer `toml:"peer"`               // explicitly configured peers
-}
-
-// TrustPeer is an explicitly configured peer with permissions.
-type TrustPeer struct {
-	ID    string `toml:"id"`    // Ed25519 public key, hex-encoded
-	Name  string `toml:"name"`  // human-readable label
-	Perms string `toml:"perms"` // comma-separated: sync, message, spawn, all
+// TrustedNode is another node that may connect, and what it may do here.
+type TrustedNode struct {
+	Name string   `toml:"name"` // for the reader of the file
+	ID   string   `toml:"id"`   // what `mag node` prints over there
+	May  []string `toml:"may"`  // any of "message" and "spawn"
 }
 
 // TestConfig configures test execution.

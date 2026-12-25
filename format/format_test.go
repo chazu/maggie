@@ -1,12 +1,14 @@
 package format
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/chazu/maggie/compiler"
-	"github.com/chazu/maggie/compiler/hash"
 )
 
 // Formatting must not change what the code means, lose a comment, or answer
@@ -47,15 +49,44 @@ func TestFormatLibrary(t *testing.T) {
 		}
 		for i, m := range methods(before) {
 			got := methods(after)[i]
-			if m.Selector != got.Selector || m.DocString != got.DocString || hashOf(m) != hashOf(got) {
+			if shapeOf(m) != shapeOf(got) {
 				t.Errorf("%s: %s changed", file, m.Selector)
 			}
 		}
 	}
 }
 
-func hashOf(m *compiler.MethodDef) [32]byte {
-	return hash.HashTypedMethod(m, nil, func(name string) string { return name })
+// shape writes a syntax tree without the positions of its nodes.
+func shape(b *strings.Builder, v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if !v.IsNil() {
+			shape(b, v.Elem())
+		}
+	case reflect.Slice:
+		b.WriteByte('[')
+		for i := range v.Len() {
+			shape(b, v.Index(i))
+		}
+		b.WriteByte(']')
+	case reflect.Struct:
+		fmt.Fprintf(b, "(%s", v.Type())
+		for i := range v.NumField() {
+			if name := v.Type().Field(i).Name; name != "SpanVal" && name != "SourceText" && v.Field(i).Type() != reflect.TypeFor[compiler.Position]() {
+				b.WriteByte(' ')
+				shape(b, v.Field(i))
+			}
+		}
+		b.WriteByte(')')
+	default:
+		fmt.Fprintf(b, "%#v", v)
+	}
+}
+
+func shapeOf(m *compiler.MethodDef) string {
+	var b strings.Builder
+	shape(&b, reflect.ValueOf(m))
+	return b.String()
 }
 
 func parse(t *testing.T, source string) *compiler.SourceFile {

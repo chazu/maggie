@@ -181,7 +181,8 @@ Channel subclass: Object
   ```
   """
   method: nextPut: value ! <Process> [
-      ^self send: value
+      self send: value.
+      ^value
   ]
 
   """

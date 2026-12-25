@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/chazu/maggie/compiler"
-	"github.com/chazu/maggie/compiler/hash"
 	"github.com/chazu/maggie/manifest"
 	"github.com/chazu/maggie/vm"
 )
@@ -403,8 +402,6 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 					method.SetDocString(methodDef.DocString)
 				}
 
-				hashAndSetMethod(methodDef, method, nil, pf, vmInst)
-
 				selectorID := vmInst.Selectors.Intern(method.Name())
 				trait.AddMethod(selectorID, method)
 				compiled++
@@ -460,7 +457,6 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 			for idx, name := range allIvars {
 				instVarMap[name] = idx
 			}
-			hashAndSetMethod(methodDef, method, instVarMap, pf, vmInst)
 
 			method.SetClass(class)
 			selectorID := vmInst.Selectors.Intern(method.Name())
@@ -496,8 +492,6 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 			if methodDef.DocString != "" {
 				method.SetDocString(methodDef.DocString)
 			}
-
-			hashAndSetMethod(methodDef, method, nil, pf, vmInst)
 
 			method.SetClass(class)
 			method.IsClassMethod = true
@@ -547,29 +541,6 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 				fmt.Fprintf(p.Warn, "%s:%d:%d: warning: %s\n", files[i].Path, w.Pos.Line, w.Pos.Column, w.Message)
 			}
 		}
-	}
-
-	// ---------------------------------------------------------------
-	// Populate ContentStore — index all compiled methods & class digests
-	// ---------------------------------------------------------------
-	store := vmInst.ContentStore()
-	for _, ce := range classEntries {
-		if ce.class.VTable != nil {
-			for _, m := range ce.class.VTable.LocalMethods() {
-				if cm, ok := m.(*vm.CompiledMethod); ok {
-					store.IndexMethod(cm)
-				}
-			}
-		}
-		if ce.class.ClassVTable != nil {
-			for _, m := range ce.class.ClassVTable.LocalMethods() {
-				if cm, ok := m.(*vm.CompiledMethod); ok {
-					store.IndexMethod(cm)
-				}
-			}
-		}
-		digest := vm.DigestClass(ce.class)
-		store.IndexClass(digest)
 	}
 
 	return compiled, nil
@@ -805,30 +776,6 @@ func applyAutoImports(files []ParsedFile) {
 			}
 		}
 	}
-}
-
-// resolveGlobalForHash resolves a bare name to its FQN for content hashing.
-func resolveGlobalForHash(name, namespace string, imports []string, classes *vm.ClassTable) string {
-	if classes == nil {
-		return name
-	}
-	cls := classes.LookupWithImports(name, namespace, imports)
-	if cls != nil && cls.Namespace != "" {
-		return cls.Namespace + "::" + cls.Name
-	}
-	return name
-}
-
-// hashAndSetMethod computes and sets the content hash and typed hash on a compiled method.
-func hashAndSetMethod(methodDef *compiler.MethodDef, method *vm.CompiledMethod, instVars map[string]int, pf *ParsedFile, vmInst *vm.VM) {
-	resolveGlobal := func(name string) string {
-		return resolveGlobalForHash(name, pf.Namespace, pf.Imports, vmInst.Classes)
-	}
-	h := hash.HashMethod(methodDef, instVars, resolveGlobal)
-	method.SetContentHash(h)
-
-	th := hash.HashTypedMethod(methodDef, instVars, resolveGlobal)
-	method.SetTypedHash(th)
 }
 
 // qualifiedName returns "ns::name" if ns is non-empty, otherwise just "name".

@@ -13,6 +13,7 @@ type restriction struct {
 	names   map[string]bool
 	allowed bool         // whether names are the only visible ones, or the hidden ones
 	outer   *restriction // applies as well
+	space   *codeSpace   // where its classes are, if it runs code from another node
 }
 
 // sandboxGlobals are the names that `forkSandboxed` leaves visible: whatever
@@ -23,7 +24,7 @@ var sandboxGlobals = nameSet(`
 	Failure False Float Fraction Future Halt IdentityDictionary IllegalResumeAttempt Integer Interval Json
 	JsonParseError JsonReader JsonWriter KeyNotFound Magnitude MailboxMessage Message MessageNotUnderstood
 	Metaclass Mutex NotFound Notification Number Object OrderedCollection Point PrimitiveError Process Proquint
-	Random ReadStream ReadWriteStream Regex RestrictedGlobal Result Semaphore SequenceableCollection Set Sha256
+	Random ReadStream ReadWriteStream Regex RemoteChannel RemoteError RemoteProcess RestrictedGlobal Result Semaphore SequenceableCollection Set Sha256
 	Signal SmallInteger SortedCollection StackOverflow Stream String SubclassResponsibility SubscriptOutOfBounds
 	Success Symbol Toml TomlParseError Transcript True TypeError UndefinedObject UndefinedVariable WaitGroup Warning
 	WeakReference WriteStream WrongArgumentCount ZeroDivide`)
@@ -39,7 +40,8 @@ func nameSet(names string) map[string]bool {
 // restrict answers the restriction for a process that the current one forks,
 // with more of its own. It must be called by the forking process.
 func (vm *VM) restrict(names map[string]bool, allowed bool) *restriction {
-	return &restriction{names: names, allowed: allowed, outer: vm.inheritedRestriction()}
+	outer := vm.inheritedRestriction()
+	return &restriction{names: names, allowed: allowed, outer: outer, space: outer.codeSpace()}
 }
 
 func (vm *VM) inheritedRestriction() *restriction {

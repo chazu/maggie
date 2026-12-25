@@ -322,3 +322,26 @@ func TestMailbox_ReceiveTimeoutNoLostWakeup(t *testing.T) {
 		t.Fatal("ReceiveTimeout hung: timeout wakeup was lost")
 	}
 }
+
+// Snapshot finds the messages of a mailbox whose ring has wrapped around.
+func TestMailbox_SnapshotWrapped(t *testing.T) {
+	mb := NewMailbox(100)
+	for i := range 8 {
+		mb.TrySend(FromSmallInt(int64(i)))
+	}
+	for range 5 {
+		mb.TryReceive()
+	}
+	for i := range 4 {
+		mb.TrySend(FromSmallInt(int64(8 + i)))
+	}
+	snap, _ := mb.Snapshot()
+	for i, v := range snap {
+		if v != FromSmallInt(int64(5+i)) {
+			t.Fatalf("got %v", snap)
+		}
+	}
+	if len(snap) != 7 {
+		t.Fatalf("got %d messages", len(snap))
+	}
+}

@@ -91,9 +91,9 @@ const (
 	kindSemaphore
 	kindCancellationContext
 	kindFuture
-	kindRemoteRef
+	kindNode
+	kindRemoteProcess
 	kindRemoteChannel
-	kindPromise
 	// Contrib and extension kinds (http/grpc/cue/json/unix/sse/…) share a
 	// single kindExtension; the concrete Go type is recovered from the
 	// extension wrapper the pointer references. See markers.go.

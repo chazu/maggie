@@ -14,23 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"context"
-	"crypto/ed25519"
-	"net/http"
-
-	"connectrpc.com/connect"
-
 	"github.com/chazu/maggie/compiler"
-	maggiev1 "github.com/chazu/maggie/gen/maggie/v1"
-	"github.com/chazu/maggie/gen/maggie/v1/maggiev1connect"
 	"github.com/chazu/maggie/manifest"
 	"github.com/chazu/maggie/pipeline"
 	"github.com/chazu/maggie/server"
 	"github.com/chazu/maggie/vm"
-	"github.com/chazu/maggie/vm/dist"
 )
 
 //go:embed maggie.image
@@ -61,7 +51,7 @@ func reorderArgs(args []string) []string {
 	// Subcommands that handle their own flags
 	subcommands := map[string]bool{
 		"build": true, "deps": true, "fmt": true, "new": true,
-		"wrap": true, "sync": true, "doc": true, "doctest": true,
+		"wrap": true, "node": true, "doc": true, "doctest": true,
 		"help": true, "lsp": true, "test": true, "run": true,
 		"typecheck": true, "api": true,
 	}
@@ -147,7 +137,7 @@ func run() (exitCode int) {
 		fmt.Fprintf(os.Stderr, "       %s wrap [packages...]                 (generate Go bindings)\n", p)
 		fmt.Fprintf(os.Stderr, "       %s build [--full] [-o output]           (compile custom binary)\n", p)
 		fmt.Fprintf(os.Stderr, "       %s help [ClassName|Class>>method]       (show help for classes/methods)\n", p)
-		fmt.Fprintf(os.Stderr, "       %s sync [push|pull|status]             (content distribution)\n", p)
+		fmt.Fprintf(os.Stderr, "       %s node [address]                       (run other nodes' code, or show the id)\n", p)
 		fmt.Fprintf(os.Stderr, "       %s doc [--output dir] [--title title]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s doctest [--verbose] [--class name]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s run [-t target]                      (run the project entry point)\n", p)
@@ -209,8 +199,8 @@ func run() (exitCode int) {
 	args = flag.Args()
 	var docMode string // "doc" or "doctest"
 	var docArgs []string
-	var syncArgs []string
 	var helpArgs []string
+	var nodeArgs []string
 	var apiArgs []string
 	var apiRequested bool
 	var typecheckArgs []string
@@ -246,8 +236,8 @@ func run() (exitCode int) {
 		case "api":
 			apiArgs = args[1:]
 			apiRequested = true
-		case "sync":
-			syncArgs = args[1:]
+		case "node":
+			nodeArgs = args[1:len(args):len(args)]
 		case "doc":
 			docMode = "doc"
 			docArgs = args[1:]
@@ -268,7 +258,7 @@ func run() (exitCode int) {
 		}
 	}
 
-	vmInst, diskCache, err := loadVM(*customImagePath, *verbose)
+	vmInst, err := loadVM(*customImagePath, *verbose)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		return 1
@@ -307,8 +297,8 @@ func run() (exitCode int) {
 	if docMode != "" && len(paths) > 0 && (paths[0] == "doc" || paths[0] == "doctest") {
 		paths = nil // doc/doctest at start: no source paths
 	}
-	if syncArgs != nil && len(paths) > 0 && paths[0] == "sync" {
-		paths = nil // sync at start: no source paths
+	if nodeArgs != nil && len(paths) > 0 && paths[0] == "node" {
+		paths = nil // node at start: no source paths
 	}
 	if helpArgs != nil && len(paths) > 0 && paths[0] == "help" {
 		paths = nil // help at start: no source paths
@@ -334,7 +324,7 @@ func run() (exitCode int) {
 		if *verbose && totalMethods > 0 {
 			fmt.Printf("Compiled %d methods\n", totalMethods)
 		}
-	} else if docMode != "" || syncArgs != nil || helpArgs != nil || apiRequested || *mainEntry != "" || *saveImagePath != "" {
+	} else if docMode != "" || nodeArgs != nil || helpArgs != nil || apiRequested || *mainEntry != "" || *saveImagePath != "" {
 		// No paths but doc/doctest/main/save-image requested: try loading from maggie.toml
 		if m, _ := manifest.FindAndLoad("."); m != nil {
 			loadedManifest = m
@@ -377,34 +367,6 @@ func run() (exitCode int) {
 		}
 	}
 
-	// Start sync server if configured via manifest
-	if loadedManifest != nil && loadedManifest.Sync.Listen != "" {
-		syncAddr := loadedManifest.Sync.Listen
-		peerAddrs := &sync.Map{}
-		var syncOpts []server.ServerOption
-		syncOpts = append(syncOpts, server.WithCompileFunc(buildCompileFunc(vmInst)))
-		if diskCache != nil {
-			syncOpts = append(syncOpts, server.WithDiskCache(diskCache))
-		}
-		trustStore := loadTrustStore(loadedManifest)
-		syncOpts = append(syncOpts, server.WithSyncService())
-		syncOpts = append(syncOpts, server.WithTrustStore(trustStore))
-		syncOpts = append(syncOpts, server.WithSpawnResultFunc(buildSpawnResultFunc(vmInst)))
-		syncOpts = append(syncOpts, server.WithPullFunc(buildPullFunc(vmInst, peerAddrs)))
-		syncOpts = append(syncOpts, server.WithPeerAddrRegistry(peerAddrs))
-
-		srv := server.New(vmInst, syncOpts...)
-		go func() {
-			if err := srv.ListenAndServe(syncAddr); err != nil {
-				fmt.Fprintf(os.Stderr, "Sync server error: %v\n", err)
-			}
-		}()
-		vmInst.SetLocalListenAddr(syncAddr)
-		if *verbose {
-			fmt.Printf("Sync server listening on %s\n", syncAddr)
-		}
-	}
-
 	// Handle doc/doctest subcommands (after sources are compiled)
 	if docMode == "doc" {
 		handleDocCommand(vmInst, docArgs)
@@ -421,16 +383,14 @@ func run() (exitCode int) {
 		return 0
 	}
 
-	// Handle sync subcommand (after sources are compiled)
-	if syncArgs != nil {
-		handleSyncCommand(syncArgs, vmInst, loadedManifest, *verbose, diskCache)
-		return 0
-	}
-
 	// Handle help subcommand (after sources are compiled)
 	if helpArgs != nil {
 		handleHelpCommand(vmInst, helpArgs)
 		return 0
+	}
+
+	if nodeArgs != nil {
+		return handleNodeCommand(vmInst, nodeArgs)
 	}
 
 	// Handle api subcommand (compact machine-readable API index)
@@ -520,47 +480,30 @@ func run() (exitCode int) {
 }
 
 // loadRC loads ~/.maggierc if it exists
-func loadVM(customImagePath string, verbose bool) (*vm.VM, *dist.DiskCache, error) {
+func loadVM(customImagePath string, verbose bool) (*vm.VM, error) {
 	vmInst := vm.NewVM()
 	if customImagePath != "" {
 		if err := vmInst.LoadImage(customImagePath); err != nil {
-			return nil, nil, fmt.Errorf("loading image %s: %w", customImagePath, err)
+			return nil, fmt.Errorf("loading image %s: %w", customImagePath, err)
 		}
 	} else {
 		if err := vmInst.LoadImageFromBytes(embeddedImage); err != nil {
-			return nil, nil, fmt.Errorf("loading embedded image: %w", err)
+			return nil, fmt.Errorf("loading embedded image: %w", err)
 		}
 	}
 	vmInst.ReRegisterNilPrimitives()
 	applyPrimitiveDocstrings(vmInst)
 	vmInst.ReRegisterBooleanPrimitives()
 
-	var diskCache *dist.DiskCache
-	if dc, err := dist.NewDiskCache(filepath.Join(projectStateDir(), "cache")); err == nil {
-		diskCache = dc
-		loaded, loadErr := dc.LoadInto(vmInst.ContentStore())
-		if loadErr != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to load disk cache: %v\n", loadErr)
-		} else if verbose && loaded > 0 {
-			fmt.Printf("Loaded %d chunks from disk cache\n", loaded)
-		}
-	}
-
 	if verbose {
 		fmt.Printf("Loaded default image (%d bytes)\n", len(embeddedImage))
 	}
-	return vmInst, diskCache, nil
+	return vmInst, nil
 }
 
 func wireVM(vmInst *vm.VM, verbose bool) {
 	vmInst.UseGoCompiler(compiler.Compile)
-	// Sign envelopes (Node connect:, forkOn:, remote channels) with the
-	// persistent .maggie/node.key identity — the same key the request-auth
-	// layer uses — so peers can whitelist this node. Without this the VM would
-	// mint a fresh ephemeral key per process and no trust store could match it.
-	applyLocalIdentity(vmInst)
-	vmInst.SetNodeRefFactory(buildNodeRefFactory(vmInst))
-	vmInst.SetRemoteChannelFactory(buildRemoteChannelFactory(vmInst))
+	vmInst.ConfigureNodes(nodeConfig)
 	for _, register := range projectWrapperRegistrars {
 		register(vmInst)
 	}
@@ -658,19 +601,7 @@ func isLoopbackHost(host string) bool {
 }
 
 func newLanguageServer(vmInst *vm.VM, addr string) *server.MaggieServer {
-	peerAddrs := &sync.Map{}
-	// The local listen address is the return address peers use to reach
-	// this node, and only a [sync] listener serves the peer surface. When one
-	// is running it has already set the address; overwriting it with this
-	// developer server's (which mounts no Sync service) broke forkOn: replies.
-	if vmInst.GetLocalListenAddr() == "" {
-		vmInst.SetLocalListenAddr(addr)
-	}
-	return server.New(vmInst,
-		server.WithCompileFunc(buildCompileFunc(vmInst)),
-		server.WithPullFunc(buildPullFunc(vmInst, peerAddrs)),
-		server.WithPeerAddrRegistry(peerAddrs),
-	)
+	return server.New(vmInst)
 }
 
 func startServerBackground(srv *server.MaggieServer, addr string) {
@@ -800,273 +731,6 @@ func runMain(vmInst *vm.VM, entry string, verbose bool) (vm.Value, error) {
 
 	// Execute instance method on nil
 	return runMainEntry(vmInst, vm.Nil, methodName)
-}
-
-// buildCompileFunc creates a compile function suitable for the sync service's
-// method chunk verification. It hashes chunk source through the same path the
-// pipeline uses when compiling (ParseMethodDef + class ivar context + FQN
-// resolution), so verifier hashes match pipeline-produced chunk hashes.
-func buildCompileFunc(vmInst *vm.VM) dist.CompileFunc {
-	return pipeline.VerifyCompileFunc(vmInst)
-}
-
-// buildNodeRefFactory creates a factory function that produces fully-wired
-// NodeRefData instances with gRPC SendFunc and PingFunc.
-func buildNodeRefFactory(vmInst *vm.VM) vm.NodeRefFactory {
-	return func(addr string, pub ed25519.PublicKey, priv ed25519.PrivateKey) *vm.NodeRefData {
-		ref := vm.NewNodeRefData(addr, pub, priv)
-
-		baseURL := "http://" + addr
-		client := maggiev1connect.NewSyncServiceClient(http.DefaultClient, baseURL, nodeRefClientOptions(ref)...)
-
-		ref.SendFunc = func(envelope []byte) ([]byte, string, string, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			resp, err := client.DeliverMessage(ctx, connect.NewRequest(
-				&maggiev1.DeliverMessageRequest{Envelope: envelope}))
-			if err != nil {
-				return nil, "", "", err
-			}
-			if !resp.Msg.Success {
-				return nil, resp.Msg.ErrorKind, resp.Msg.ErrorMessage, nil
-			}
-			return resp.Msg.ResponsePayload, "", "", nil
-		}
-
-		ref.PingFunc = func() bool {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			resp, err := client.Ping(ctx, connect.NewRequest(&maggiev1.PingRequest{}))
-			if err != nil {
-				return false
-			}
-			// Learn the peer's node identity from the handshake so this ref
-			// keys health-monitoring and node-death cleanup on the PEER's id
-			// rather than our own.
-			if len(resp.Msg.NodeId) == 32 {
-				var pid [32]byte
-				copy(pid[:], resp.Msg.NodeId)
-				ref.SetPeerID(pid)
-			}
-			return true
-		}
-
-		ref.SpawnFunc = func(spawnBlockBytes []byte) (string, error) {
-			// Build a signed envelope containing the SpawnBlock
-			envBytes, err := vm.BuildSignedEnvelope(ref, "", "", spawnBlockBytes, false)
-			if err != nil {
-				return "", fmt.Errorf("spawn: envelope: %w", err)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			spawnReq := connect.NewRequest(
-				&maggiev1.SpawnProcessRequest{Envelope: envBytes})
-			// Send our listen address so the remote node can pull code back.
-			if vmInst.GetLocalListenAddr() != "" {
-				spawnReq.Header().Set("X-Maggie-Return-Addr", vmInst.GetLocalListenAddr())
-			}
-			resp, err := client.SpawnProcess(ctx, spawnReq)
-			if err != nil {
-				return "", err
-			}
-			if !resp.Msg.Accepted {
-				return "", fmt.Errorf("spawn rejected: %s", resp.Msg.Error)
-			}
-			return resp.Msg.ProcessName, nil
-		}
-
-		return ref
-	}
-}
-
-// buildRemoteChannelFactory creates a factory that wires RPC callbacks on
-// RemoteChannelRef instances when channels are deserialized from the network.
-func buildRemoteChannelFactory(vmInst *vm.VM) func(ref *vm.RemoteChannelRef) {
-	// Cache gRPC clients per node address to avoid creating duplicate connections
-	clientCache := make(map[string]maggiev1connect.SyncServiceClient)
-	var cacheMu sync.Mutex
-
-	getClient := func(ownerNode [32]byte) maggiev1connect.SyncServiceClient {
-		nodeRef := vmInst.FindNodeRefByPublicKey(ownerNode)
-		if nodeRef == nil {
-			return nil
-		}
-		addr := nodeRef.Addr
-		cacheMu.Lock()
-		defer cacheMu.Unlock()
-		if c, ok := clientCache[addr]; ok {
-			return c
-		}
-		c := maggiev1connect.NewSyncServiceClient(http.DefaultClient, "http://"+addr, nodeRefClientOptions(nodeRef)...)
-		clientCache[addr] = c
-		return c
-	}
-
-	return func(ref *vm.RemoteChannelRef) {
-		ref.SendFunc = func(channelID uint64, data []byte) error {
-			client := getClient(ref.OwnerNode)
-			if client == nil {
-				return fmt.Errorf("channel: owner node not connected")
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			resp, err := client.ChannelSend(ctx, connect.NewRequest(
-				&maggiev1.ChannelSendRequest{ChannelId: channelID, Value: data}))
-			if err != nil {
-				return err
-			}
-			if !resp.Msg.Success {
-				if resp.Msg.Error == vm.RemoteChannelClosedMsg {
-					// send: on a closed channel answers nil, as locally.
-					return vm.ErrRemoteChannelClosed
-				}
-				return fmt.Errorf("%s", resp.Msg.Error)
-			}
-			return nil
-		}
-
-		ref.ReceiveFunc = func(channelID uint64) ([]byte, bool, error) {
-			client := getClient(ref.OwnerNode)
-			if client == nil {
-				return nil, false, fmt.Errorf("channel: owner node not connected")
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			resp, err := client.ChannelReceive(ctx, connect.NewRequest(
-				&maggiev1.ChannelReceiveRequest{ChannelId: channelID}))
-			if err != nil {
-				return nil, false, err
-			}
-			if !resp.Msg.Success {
-				return nil, false, fmt.Errorf("%s", resp.Msg.Error)
-			}
-			return resp.Msg.Value, resp.Msg.ChannelOpen, nil
-		}
-
-		ref.TrySendFunc = func(channelID uint64, data []byte) (bool, error) {
-			client := getClient(ref.OwnerNode)
-			if client == nil {
-				return false, fmt.Errorf("channel: owner node not connected")
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			resp, err := client.ChannelTrySend(ctx, connect.NewRequest(
-				&maggiev1.ChannelSendRequest{ChannelId: channelID, Value: data}))
-			if err != nil {
-				return false, err
-			}
-			return resp.Msg.Sent, nil
-		}
-
-		ref.TryReceiveFunc = func(channelID uint64) ([]byte, bool, bool, error) {
-			client := getClient(ref.OwnerNode)
-			if client == nil {
-				return nil, false, false, fmt.Errorf("channel: owner node not connected")
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			resp, err := client.ChannelTryReceive(ctx, connect.NewRequest(
-				&maggiev1.ChannelReceiveRequest{ChannelId: channelID}))
-			if err != nil {
-				return nil, false, false, err
-			}
-			return resp.Msg.Value, resp.Msg.GotValue, resp.Msg.ChannelOpen, nil
-		}
-
-		ref.CloseFunc = func(channelID uint64) error {
-			client := getClient(ref.OwnerNode)
-			if client == nil {
-				return fmt.Errorf("channel: owner node not connected")
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_, err := client.ChannelClose(ctx, connect.NewRequest(
-				&maggiev1.ChannelCloseRequest{ChannelId: channelID}))
-			return err
-		}
-
-		ref.StatusFunc = func(channelID uint64) (int, int, bool, error) {
-			client := getClient(ref.OwnerNode)
-			if client == nil {
-				return 0, 0, true, fmt.Errorf("channel: owner node not connected")
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			resp, err := client.ChannelStatus(ctx, connect.NewRequest(
-				&maggiev1.ChannelStatusRequest{ChannelId: channelID}))
-			if err != nil {
-				return 0, 0, true, err
-			}
-			return int(resp.Msg.Size), int(resp.Msg.Capacity), resp.Msg.Closed, nil
-		}
-	}
-}
-
-// buildSpawnResultFunc creates a callback that delivers forkOn: results
-// back to the spawning node via DeliverMessage with __spawn_result__ selector.
-func buildSpawnResultFunc(vmInst *vm.VM) func(spawnerID dist.NodeID, futureID uint64, resultBytes []byte, errMsg error, exceptionBytes []byte) {
-	return func(spawnerID dist.NodeID, futureID uint64, resultBytes []byte, errMsg error, exceptionBytes []byte) {
-		// Find the node ref for the spawner
-		ref := vmInst.FindNodeRefByPublicKey(spawnerID)
-		if ref == nil || ref.SendFunc == nil {
-			return
-		}
-
-		// Build the spawn result payload
-		type spawnResultPayload struct {
-			FutureID       uint64 `cbor:"1,keyasint"`
-			ResultBytes    []byte `cbor:"2,keyasint"`
-			ErrorMsg       string `cbor:"3,keyasint,omitempty"`
-			ExceptionBytes []byte `cbor:"4,keyasint,omitempty"`
-		}
-		payload := spawnResultPayload{FutureID: futureID, ResultBytes: resultBytes}
-		if errMsg != nil {
-			payload.ErrorMsg = errMsg.Error()
-		}
-		if len(exceptionBytes) > 0 {
-			payload.ExceptionBytes = exceptionBytes
-		}
-		payloadBytes, err := vm.CborSerialEncode(payload)
-		if err != nil {
-			return
-		}
-
-		envBytes, err := vm.BuildSignedEnvelope(ref, "", vm.SelectorSpawnResult, payloadBytes, false)
-		if err != nil {
-			return
-		}
-
-		go ref.SendFunc(envBytes)
-	}
-}
-
-// loadTrustStore creates a TrustStore from the manifest's [trust] section.
-func loadTrustStore(m *manifest.Manifest) *dist.TrustStore {
-	policy := dist.TrustPolicy{
-		DefaultPerms: dist.PermSync, // safe default: sync only
-		BanThreshold: 3,
-	}
-	if m != nil && m.Trust.Default != "" {
-		policy.DefaultPerms = dist.ParsePerm(m.Trust.Default)
-	}
-	if m != nil && m.Trust.BanThreshold > 0 {
-		policy.BanThreshold = m.Trust.BanThreshold
-	}
-	if m != nil && len(m.Trust.SpawnRestrictions) > 0 {
-		policy.SpawnRestrictions = m.Trust.SpawnRestrictions
-	}
-	ts := dist.NewTrustStore(policy)
-	if m != nil {
-		for _, p := range m.Trust.Peers {
-			id, err := dist.ParseNodeID(p.ID)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "trust: ignoring invalid peer ID %q: %v\n", p.ID, err)
-				continue
-			}
-			ts.AddConfiguredPeer(id, p.Name, dist.ParsePerm(p.Perms))
-		}
-	}
-	return ts
 }
 
 // vmConfigFromManifest converts a manifest's [runtime] section into a vm.VMConfig.

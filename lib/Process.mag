@@ -153,6 +153,21 @@ Process subclass: Object
   ]
 
   """
+  Send a message that asks for a reply, and answer a Future of that. The process
+  receives a `MailboxMessage` that takes `reply:`. The Future fails if the
+  process ends without doing so, or cannot get the message.
+
+  ```test
+  adder := [[| m | m := Process receive. m reply: m payload + 1] repeat] fork.
+  (adder asyncSend: #addOne: with: 41) await >>> 42
+  adder terminate
+  ```
+  """
+  method: asyncSend: selector <Symbol> with: payload ^<Future> [
+      ^self primAsyncSend: selector with: payload
+  ]
+
+  """
   Register this process under a name for lookup by other
   processes. Returns `true` if successful, `false` if the
   name is already taken by a live process.
@@ -205,9 +220,9 @@ Process subclass: Object
   is delivered to this process's mailbox with payload
   `#(refID processValue reasonSymbol resultValue)`.
 
-  Works with both local and remote processes. For remote
-  processes, a `MonitorProcess` RPC is sent to the remote node,
-  and a `NodeHealthMonitor` heartbeat loop detects node failures.
+  This also takes a `RemoteProcess`. The reason is `#noconnection` then if the
+  connection to its node is lost, and `#noprocess` if the name that it was
+  looked up by is not registered there.
 
   ```example
   | worker <Process> ref <Integer> msg <MailboxMessage> |

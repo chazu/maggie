@@ -2,7 +2,6 @@ package vm
 
 import (
 	"reflect"
-	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -11,49 +10,37 @@ import (
 
 // SelectCase represents a channel operation for select.
 type SelectCase struct {
-	Channel *ChannelObject    // local channel (nil if remote)
-	Remote  *RemoteChannelRef // remote channel (nil if local)
+	Channel *ChannelObject    // nil for a channel of another node
+	Remote  *remoteRef        // which this is then; it can only be received from
 	Dir     reflect.SelectDir // SelectRecv or SelectSend
 	Value   Value             // For send operations
 	Handler Value             // Block to execute on match
 }
 
-// primitiveSelect implements Go's select statement for multiple channels.
-// It takes an array of SelectCase structs and an optional default handler.
-// Returns the result of executing the matched handler block.
-func (vm *VM) primitiveSelect(cases []SelectCase, defaultHandler Value) Value {
-	// Separate local and remote cases
-	hasRemote := false
-	for _, c := range cases {
-		if c.Remote != nil {
-			hasRemote = true
-			break
-		}
-	}
-
-	// Fast path: all local channels — use reflect.Select directly
-	if !hasRemote {
-		return vm.primitiveSelectLocal(cases, defaultHandler)
-	}
-
-	// Mixed local + remote: use polling strategy
-	return vm.primitiveSelectMixed(cases, defaultHandler)
-}
-
-// primitiveSelectLocal handles the pure-local case using reflect.Select.
+// primitiveSelect waits until one of the cases can proceed, and answers the
+// value of its handler. With a default handler it does not wait.
 //
-// Send cases participate in the ChannelObject close protocol: each select
-// sender registers in the channel's senders WaitGroup and watches the
-// channel's done channel as an extra recv case, so Close() never closes
-// co.ch under a parked select-send (that is a data race / panic). A send
-// case whose channel closes is disabled and the select retries with the
-// remaining cases; when no case can ever proceed the select answers nil.
-func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Value {
+// Send cases take part in the close protocol of ChannelObject: each registers in
+// the channel's senders and watches its done channel, so that Close never closes
+// co.ch under a parked send, which would be a data race. A send case whose
+// channel closes is dropped; if no case is left, the select answers nil.
+//
+// A case for a channel of another node waits for a value that is requested
+// from there. If another case wins, the value is kept for the next select, or
+// goes back when this process ends: see inbox.
+func (vm *VM) primitiveSelect(cases []SelectCase, defaultHandler Value) Value {
 	hasDefault := defaultHandler != Nil
 	disabled := make([]bool, len(cases))
-
-	runDefault := func() Value {
-		return vm.valueOf(defaultHandler, nil)
+	requested := make([]chan answer, len(cases))
+	if !hasDefault {
+		for i, c := range cases {
+			if c.Remote != nil {
+				c.Remote.stay(vm.currentProcess())
+				w := c.Remote.startReceive()
+				requested[i] = w
+				defer c.Remote.stopReceive(w)
+			}
+		}
 	}
 
 	for {
@@ -61,12 +48,18 @@ func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Val
 		slotCase := make([]int, 0, 2*len(cases))    // reflect idx -> case idx
 		slotIsDone := make([]bool, 0, 2*len(cases)) // true for done-watch slots
 		var registered []*ChannelObject
+		add := func(i int, done bool, c reflect.SelectCase) {
+			reflectCases, slotCase, slotIsDone = append(reflectCases, c), append(slotCase, i), append(slotIsDone, done)
+		}
 
 		for i, c := range cases {
-			if disabled[i] || c.Channel == nil {
-				continue
-			}
-			if c.Dir == reflect.SelectSend {
+			switch {
+			case disabled[i]:
+			case c.Remote != nil:
+				if w := requested[i]; w != nil {
+					add(i, false, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(w)})
+				}
+			case c.Dir == reflect.SelectSend:
 				co := c.Channel
 				co.mu.Lock()
 				if co.closed.Load() {
@@ -77,54 +70,24 @@ func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Val
 				co.senders.Add(1) // registered under mu, like sendCtx
 				co.mu.Unlock()
 				registered = append(registered, co)
-				reflectCases = append(reflectCases, reflect.SelectCase{
-					Dir:  reflect.SelectSend,
-					Chan: reflect.ValueOf(co.ch),
-					Send: reflect.ValueOf(c.Value),
-				})
-				slotCase = append(slotCase, i)
-				slotIsDone = append(slotIsDone, false)
-				// Close() fires done before waiting on senders — this case
+				add(i, false, reflect.SelectCase{Dir: reflect.SelectSend, Chan: reflect.ValueOf(co.ch), Send: reflect.ValueOf(c.Value)})
+				// Close() fires done before waiting on senders: this case
 				// wakes the parked select so it can vacate.
-				reflectCases = append(reflectCases, reflect.SelectCase{
-					Dir:  reflect.SelectRecv,
-					Chan: reflect.ValueOf(co.done),
-				})
-				slotCase = append(slotCase, i)
-				slotIsDone = append(slotIsDone, true)
-			} else {
-				reflectCases = append(reflectCases, reflect.SelectCase{
-					Dir:  reflect.SelectRecv,
-					Chan: reflect.ValueOf(c.Channel.ch),
-				})
-				slotCase = append(slotCase, i)
-				slotIsDone = append(slotIsDone, false)
+				add(i, true, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(co.done)})
+			default:
+				add(i, false, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(c.Channel.ch)})
 			}
 		}
 
-		if len(reflectCases) == 0 {
-			// Every case is disabled (closed send channels): nothing can
-			// ever proceed.
-			if hasDefault {
-				return runDefault()
-			}
-			return Nil
-		}
-
-		// A killed process must not stay parked in the select.
-		killIdx := -1
-		if kill := vm.killSignal(); kill != nil && !hasDefault {
-			killIdx = len(reflectCases)
-			reflectCases = append(reflectCases, reflect.SelectCase{
-				Dir:  reflect.SelectRecv,
-				Chan: reflect.ValueOf(kill),
-			})
+		if len(reflectCases) == 0 && !hasDefault {
+			return Nil // closed send channels only: nothing can ever proceed
 		}
 
 		if hasDefault {
-			reflectCases = append(reflectCases, reflect.SelectCase{
-				Dir: reflect.SelectDefault,
-			})
+			reflectCases = append(reflectCases, reflect.SelectCase{Dir: reflect.SelectDefault})
+		} else if kill := vm.killSignal(); kill != nil {
+			// A killed process must not stay parked in the select.
+			reflectCases = append(reflectCases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(kill)})
 		}
 
 		chosen, recv, recvOK := reflect.Select(reflectCases)
@@ -133,157 +96,39 @@ func (vm *VM) primitiveSelectLocal(cases []SelectCase, defaultHandler Value) Val
 		for _, co := range registered {
 			co.senders.Done()
 		}
-		if chosen == killIdx {
-			vm.abortIfKilled()
-			return Nil
-		}
-
-		if hasDefault && chosen == len(reflectCases)-1 {
-			return runDefault()
-		}
-		caseIdx := slotCase[chosen]
-		if slotIsDone[chosen] {
-			// A send case's channel closed while we waited: that case can
-			// never fire — drop it and re-select with the rest.
-			disabled[caseIdx] = true
-			continue
-		}
-		return vm.executeSelectHandler(cases, caseIdx, recv, recvOK)
-	}
-}
-
-// primitiveSelectMixed handles select with a mix of local and remote channels.
-// Uses a polling strategy: try non-blocking ops on all channels in a loop
-// with exponential backoff.
-func (vm *VM) primitiveSelectMixed(cases []SelectCase, defaultHandler Value) Value {
-
-	// If we have a default, try once non-blocking then return default
-	hasDefault := defaultHandler != Nil
-
-	maxWait := 100 * time.Millisecond
-	wait := time.Millisecond
-
-	for {
-		// Try each case non-blocking, tracking whether any case could still
-		// proceed. A closed channel can never satisfy its case (send: closed;
-		// recv: closed and drained), so if EVERY case is dead the select can
-		// never fire — return nil instead of busy-spinning the backoff forever.
-		anyLive := false
-		for i, c := range cases {
-			if c.Dir == reflect.SelectRecv {
-				val, gotValue, closed := vm.tryReceiveAny(c)
-				if gotValue {
-					return vm.executeSelectHandlerWithValue(cases[i], val)
-				}
-				if !closed {
-					anyLive = true
-				}
-			} else if c.Dir == reflect.SelectSend {
-				if vm.sendCaseClosed(c) {
-					continue // dead: sending on a closed channel can never succeed
-				}
-				anyLive = true
-				if vm.trySendAny(c) {
-					return vm.executeSelectHandlerNoValue(cases[i])
+		if chosen == len(slotCase) {
+			if !hasDefault {
+				vm.abortIfKilled()
+				return Nil
+			}
+			for _, c := range cases {
+				if c.Remote != nil {
+					if a := c.Remote.tryReceive(); a.status != replyEmpty {
+						return vm.runSelectAnswer(c, a)
+					}
 				}
 			}
-		}
-
-		// No case ready
-		if hasDefault {
 			return vm.valueOf(defaultHandler, nil)
 		}
-
-		if !anyLive {
-			return Nil // all cases closed; nothing can ever proceed
+		i := slotCase[chosen]
+		if slotIsDone[chosen] {
+			// A send case's channel closed while we waited: that case can
+			// never fire. Drop it and select from the rest.
+			disabled[i] = true
+			continue
 		}
-
-		// Backoff and retry
-		vm.sleepKillable(wait)
-		if wait < maxWait {
-			wait *= 2
-			if wait > maxWait {
-				wait = maxWait
-			}
-		}
-	}
-}
-
-// sendCaseClosed reports whether a send case's channel is closed (so the send
-// can never succeed).
-func (vm *VM) sendCaseClosed(c SelectCase) bool {
-	if c.Channel != nil {
-		return c.Channel.Closed()
-	}
-	if c.Remote != nil {
-		return c.Remote.IsClosed()
-	}
-	return true // no channel wired — treat as dead
-}
-
-// tryReceiveAny attempts a non-blocking receive from a local or remote channel.
-// Returns (value, gotValue, closed): closed is true when the channel is closed
-// and drained, so the caller can stop polling it.
-func (vm *VM) tryReceiveAny(c SelectCase) (Value, bool, bool) {
-	if c.Channel != nil {
-		val, gotValue, open := c.Channel.TryReceive()
-		if gotValue {
-			return val, true, false
-		}
-		return Nil, false, !open
-	}
-	if c.Remote != nil && c.Remote.TryReceiveFunc != nil {
-		data, gotValue, open, err := c.Remote.TryReceiveFunc(c.Remote.ChannelID)
-		if err != nil {
-			return Nil, false, c.Remote.IsClosed()
-		}
-		if !gotValue {
-			return Nil, false, !open || c.Remote.IsClosed()
-		}
-		val, derr := vm.DeserializeValue(data)
-		if derr != nil {
-			// The value was consumed from the channel; dropping it silently
-			// would lose a message. Signal (matching RemoteChannel>>receive).
-			return vm.signalRemoteError("select: deserialize received value: " + derr.Error()), false, false
-		}
-		return val, true, false
-	}
-	return Nil, false, true
-}
-
-// trySendAny attempts a non-blocking send on either a local or remote channel.
-func (vm *VM) trySendAny(c SelectCase) bool {
-	if c.Channel != nil {
-		return c.Channel.SafeTrySend(c.Value)
-	}
-	if c.Remote != nil && c.Remote.TrySendFunc != nil {
-		data, err := vm.SerializeValue(c.Value)
-		if err != nil {
-			return false
-		}
-		sent, err := c.Remote.TrySendFunc(c.Remote.ChannelID, data)
-		return err == nil && sent
-	}
-	return false
-}
-
-// executeSelectHandler handles the result of a chosen case from reflect.Select.
-func (vm *VM) executeSelectHandler(cases []SelectCase, chosen int, recv reflect.Value, recvOK bool) Value {
-	if chosen >= len(cases) {
-		return Nil
-	}
-	handler := cases[chosen].Handler
-
-	var args []Value
-	if cases[chosen].Dir == reflect.SelectRecv {
-		if recvOK && recv.IsValid() {
-			args = []Value{recv.Interface().(Value)}
-		} else {
-			args = []Value{Nil}
+		c := cases[i]
+		switch {
+		case c.Remote != nil:
+			return vm.runSelectAnswer(c, recv.Interface().(answer))
+		case c.Dir == reflect.SelectSend:
+			return vm.runSelectHandler(c.Handler, nil)
+		case recvOK:
+			return vm.runSelectHandler(c.Handler, []Value{recv.Interface().(Value)})
+		default:
+			return vm.runSelectHandler(c.Handler, []Value{Nil})
 		}
 	}
-
-	return vm.runSelectHandler(handler, args)
 }
 
 // runSelectHandler evaluates the handler of the case that won. A case without
@@ -295,14 +140,11 @@ func (vm *VM) runSelectHandler(handler Value, args []Value) Value {
 	return vm.valueOf(handler, args)
 }
 
-// executeSelectHandlerWithValue executes a receive handler with the given value.
-func (vm *VM) executeSelectHandlerWithValue(c SelectCase, val Value) Value {
-	return vm.runSelectHandler(c.Handler, []Value{val})
-}
-
-// executeSelectHandlerNoValue executes a send handler (no value argument).
-func (vm *VM) executeSelectHandlerNoValue(c SelectCase) Value {
-	return vm.runSelectHandler(c.Handler, nil)
+func (vm *VM) runSelectAnswer(c SelectCase, a answer) Value {
+	if a.err != nil {
+		return vm.signalRemote(a.err)
+	}
+	return vm.runSelectHandler(c.Handler, []Value{a.v}) // nil if the channel is closed
 }
 
 // ---------------------------------------------------------------------------
@@ -355,67 +197,21 @@ func (vm *VM) executeSelect(casesArray Value, defaultBlock Value) Value {
 	return vm.primitiveSelect(cases, defaultBlock)
 }
 
-// parseSelectCase extracts channel, handler, and direction from a case value.
-// Supports both local Channel and RemoteChannel values.
+// parseSelectCase reads what createSelectCase makes.
 func (vm *VM) parseSelectCase(caseVal Value) (SelectCase, bool) {
 	obj := ObjectFromValue(caseVal)
-	if obj == nil {
+	if obj == nil || obj.NumSlots() < 2 {
 		return SelectCase{}, false
 	}
-
-	numSlots := obj.NumSlots()
-	if numSlots < 2 {
-		return SelectCase{}, false
+	channel := obj.GetSlot(0)
+	c := SelectCase{Channel: vm.getChannel(channel), Dir: reflect.SelectRecv, Handler: obj.GetSlot(1)}
+	if obj.NumSlots() >= 4 && obj.GetSlot(2) == True {
+		c.Dir, c.Value = reflect.SelectSend, obj.GetSlot(3)
 	}
-
-	key := obj.GetSlot(0)   // channel
-	value := obj.GetSlot(1) // handler
-
-	// Try local channel first
-	ch := vm.getChannel(key)
-	if ch != nil {
-		if numSlots >= 4 {
-			isSend := obj.GetSlot(2)
-			if isSend == True {
-				sendValue := obj.GetSlot(3)
-				return SelectCase{
-					Channel: ch,
-					Dir:     reflect.SelectSend,
-					Value:   sendValue,
-					Handler: value,
-				}, true
-			}
-		}
-		return SelectCase{
-			Channel: ch,
-			Dir:     reflect.SelectRecv,
-			Handler: value,
-		}, true
+	if c.Channel == nil && channel.hi == kindRemoteChannel {
+		c.Remote = remoteRefOf(channel)
 	}
-
-	// Try remote channel
-	remote := vm.getRemoteChannel(key)
-	if remote != nil {
-		if numSlots >= 4 {
-			isSend := obj.GetSlot(2)
-			if isSend == True {
-				sendValue := obj.GetSlot(3)
-				return SelectCase{
-					Remote:  remote,
-					Dir:     reflect.SelectSend,
-					Value:   sendValue,
-					Handler: value,
-				}, true
-			}
-		}
-		return SelectCase{
-			Remote:  remote,
-			Dir:     reflect.SelectRecv,
-			Handler: value,
-		}, true
-	}
-
-	return SelectCase{}, false
+	return c, c.Channel != nil || c.Remote != nil && c.Dir == reflect.SelectRecv
 }
 
 // createSelectCase creates a case object for select.

@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ---------------------------------------------------------------------------
@@ -1561,11 +1562,7 @@ func (p *Parser) parseInstanceVars() ([]string, []*TypeExpr) {
 	}
 
 	// Handle identifier format: instanceVars: var1 var2 var3
-	// Stop when we hit "class" followed by "method:" (class method syntax)
-	for p.curTokenIs(TokenIdentifier) {
-		if p.curToken.Literal == "class" && p.peekTokenIs(TokenKeyword) && p.peekToken.Literal == "method:" {
-			break
-		}
+	for p.curTokenIs(TokenIdentifier) && !p.endsNames() {
 		vars = append(vars, p.curToken.Literal)
 		p.nextToken()
 		if p.curTokenIs(TokenBinarySelector) && p.curToken.Literal == "<" {
@@ -1576,6 +1573,20 @@ func (p *Parser) parseInstanceVars() ([]string, []*TypeExpr) {
 	}
 
 	return vars, varTypes
+}
+
+// endsNames reports whether the current identifier is not another name in a list
+// of variables, but starts `class method:` or the next definition.
+func (p *Parser) endsNames() bool {
+	switch p.peekToken.Literal {
+	case "method:":
+		return p.curToken.Literal == "class" && p.peekTokenIs(TokenKeyword)
+	case "subclass:":
+		return p.peekTokenIs(TokenKeyword)
+	case "trait", "protocol":
+		return p.peekTokenIs(TokenIdentifier) && unicode.IsUpper([]rune(p.curToken.Literal)[0])
+	}
+	return false
 }
 
 // parseClassVars parses class variable declarations.
@@ -1598,10 +1609,7 @@ func (p *Parser) parseClassVars() []string {
 	}
 
 	// Identifier list form: classVars: a b c
-	for p.curTokenIs(TokenIdentifier) {
-		if p.curToken.Literal == "class" && p.peekTokenIs(TokenKeyword) && p.peekToken.Literal == "method:" {
-			break
-		}
+	for p.curTokenIs(TokenIdentifier) && !p.endsNames() {
 		vars = append(vars, p.curToken.Literal)
 		p.nextToken()
 	}

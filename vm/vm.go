@@ -137,6 +137,7 @@ type VM struct {
 	TypeErrorClass              *Class
 	StackOverflowClass          *Class
 	RestrictedGlobalClass       *Class
+	RemoteErrorClass            *Class
 	NotFoundClass               *Class
 	KeyNotFoundClass            *Class
 	WarningClass                *Class
@@ -173,38 +174,10 @@ type VM struct {
 	FutureClass         *Class
 	NodeClass           *Class
 	RemoteProcessClass  *Class
+	RemoteChannelClass  *Class
+	dateTimeClass       *Class
 
-	RemoteChannelClass *Class
-
-	// Remote channel registries
-	remoteChannels *remoteChannelRegistry
-	channelExports *channelExportRegistry
-
-	// nodeRefs tracks every live NodeRefData so findNodeRefByID can route
-	// inbound distributed messages by node public key. NodeRef Values are
-	// pointer-carrying kindRemoteRef (Go GC owns their lifetime); this set is a
-	// purely functional reverse index, not a liveness root.
-	nodeRefs   map[*NodeRefData]struct{}
-	nodeRefsMu sync.RWMutex
-
-	// Local node identity keys (loaded lazily; atomic — read on concurrent
-	// serializer/deserializer goroutines, written by nodeIdentity()/
-	// SetNodeIdentityKeys)
-	localIdentity   atomic.Pointer[nodeIdentityHolder]
-	localIdentityMu sync.Mutex // serializes lazy generation
-
-	// NodeRefFactory, LocalListenAddr, RemoteChannelFactory now live
-	// in lateBoundFields with atomic accessors. Use:
-	//   vm.GetNodeRefFactory() / SetNodeRefFactory()
-	//   vm.GetLocalListenAddr() / SetLocalListenAddr()
-	//   vm.GetRemoteChannelFactory() / SetRemoteChannelFactory()
-
-	// Cross-node monitor/link tracking and health monitoring.
-	// healthMonitorMu guards lazy creation of healthMonitor (ensureHealthMonitor
-	// is called from interpreter goroutines and server handlers concurrently).
-	remoteWatches   *RemoteWatchStore
-	healthMonitor   *NodeHealthMonitor
-	healthMonitorMu sync.Mutex
+	nodes nodeRegistry
 
 	// registry holds all VM-local object registries (concurrency, exceptions,
 	// results, contexts, dictionaries, strings, gRPC, HTTP, cells, class vars, etc.).
@@ -219,22 +192,6 @@ type VM struct {
 
 	// goTypeRegistry maps Go reflect.Types to Maggie classes for GoObject dispatch.
 	goTypeRegistry *GoTypeRegistry
-
-	// contentStore indexes compiled methods and class digests by content hash
-	// for the distribution protocol.
-	contentStore *ContentStore
-
-	// RehydratedClasses, samplingProfiler now live in lateBoundFields
-	// (atomic CoW for the map; atomic.Pointer for the profiler).
-
-	// pendingSpawns tracks Futures for forkOn: calls awaiting results from
-	// remote nodes. Keyed by futureID embedded in the SpawnBlock.
-	pendingSpawns *pendingSpawnRegistry
-
-	// pendingReplies tracks Futures for asyncSend:with: request-response calls
-	// awaiting a reply. Keyed by the correlation id carried in the envelope's
-	// ReplyAddress; resolved by the inbound __reply__ handler.
-	pendingReplies *pendingReplyRegistry
 
 	// dependents maps objects to their dependent lists for the ST-80
 	// change/update notification protocol. Uses Value identity (==) as key.
@@ -275,12 +232,6 @@ func NewVM(configs ...VMConfig) *VM {
 		processNames:     make(map[string]uint64),
 		processNamesByID: make(map[uint64]string),
 		dependents:       make(map[Value][]Value),
-		remoteChannels:   newRemoteChannelRegistry(),
-		channelExports:   newChannelExportRegistry(),
-		nodeRefs:         make(map[*NodeRefData]struct{}),
-		remoteWatches:    NewRemoteWatchStore(),
-		pendingSpawns:    newPendingSpawnRegistry(),
-		pendingReplies:   newPendingReplyRegistry(),
 	}
 
 	// Bootstrap core classes
@@ -485,9 +436,6 @@ func (vm *VM) bootstrap() {
 	vm.registerLinkMonitorPrimitives()
 	vm.registerFuturePrimitives()
 	vm.registerNodePrimitives()
-	vm.registerRemoteProcessPrimitives()
-	vm.registerSpawnPrimitives()
-	vm.registerRemoteChannelPrimitives()
 	vm.registerMutexPrimitives()
 	vm.registerWaitGroupPrimitives()
 	vm.registerSemaphorePrimitives()
@@ -525,6 +473,7 @@ func (vm *VM) bootstrap() {
 	for _, c := range vm.Classes.All() {
 		vm.globals[c.Name] = vm.classValue(c)
 	}
+	vm.MarkLibrary()
 
 	// Well-known symbols
 	vm.globals["nil"] = Nil
@@ -786,46 +735,32 @@ func (vm *VM) UnregisterProcessNamesFor(procID uint64) {
 	vm.processNamesMu.Unlock()
 }
 
-// MailboxMessage slot layout. Slots 0-2 (sender/selector/payload) have public
-// accessors; slots 3-4 hold the request-response reply address and are read only
-// by MailboxMessage>>reply:/isRequest (no accessor — effectively hidden).
+// The slots of a MailboxMessage. The last one has no name, so that Maggie code
+// does not see it.
 const (
-	mailboxSlotSender      = 0
-	mailboxSlotSelector    = 1
-	mailboxSlotPayload     = 2
-	mailboxSlotReplyNode   = 3 // String of the requester's raw 32-byte node id, or Nil
-	mailboxSlotCorrelation = 4 // SmallInt correlation id, or Nil
-	mailboxNumSlots        = 5
+	mailboxSlotSender = iota
+	mailboxSlotSelector
+	mailboxSlotPayload
+	mailboxSlotRequest // the Future that gets the reply, or nil if none is wanted
+	mailboxNumSlots
 )
 
-// CreateMailboxMessage creates a fire-and-forget MailboxMessage (no reply address).
-func (vm *VM) CreateMailboxMessage(sender Value, selector string, payload Value) Value {
-	var zero [32]byte
-	return vm.CreateMailboxMessageWithReply(sender, selector, payload, zero, 0)
+// MarkLibrary says that the classes there are now come with Maggie.
+func (vm *VM) MarkLibrary() {
+	for _, c := range vm.Classes.All() {
+		c.Library = true
+	}
 }
 
-// CreateMailboxMessageWithReply creates a MailboxMessage carrying an optional
-// reply address. A non-zero correlation marks the message as a request the
-// receiver can answer with `msg reply:`; replyNode is the requester's node id.
-func (vm *VM) CreateMailboxMessageWithReply(sender Value, selector string, payload Value, replyNode [32]byte, correlation uint64) Value {
-	if vm.MailboxMessageClass == nil {
-		return payload // fallback if class not bootstrapped
-	}
+// CreateMailboxMessage makes a message that wants no reply. The selector may be
+// empty.
+func (vm *VM) CreateMailboxMessage(sender Value, selector string, payload Value) Value {
 	instance := NewObject(vm.MailboxMessageClass.VTable, mailboxNumSlots)
 	instance.SetSlot(mailboxSlotSender, sender)
 	if selector != "" {
 		instance.SetSlot(mailboxSlotSelector, vm.Symbols.SymbolValue(selector))
-	} else {
-		instance.SetSlot(mailboxSlotSelector, Nil)
 	}
 	instance.SetSlot(mailboxSlotPayload, payload)
-	if correlation != 0 {
-		instance.SetSlot(mailboxSlotReplyNode, vm.registry.NewStringValue(string(replyNode[:])))
-		instance.SetSlot(mailboxSlotCorrelation, FromSmallInt(int64(correlation)))
-	} else {
-		instance.SetSlot(mailboxSlotReplyNode, Nil)
-		instance.SetSlot(mailboxSlotCorrelation, Nil)
-	}
 	return instance.ToValue()
 }
 
@@ -993,7 +928,9 @@ func (vm *VM) classForHeap(v Value) *Class {
 		return vm.FutureClass
 	case kindRemoteChannel:
 		return vm.RemoteChannelClass
-	case kindRemoteRef:
+	case kindRemoteProcess:
+		return vm.RemoteProcessClass
+	case kindNode:
 		return vm.NodeClass
 	case kindWeakRef:
 		return vm.WeakReferenceClass
@@ -1301,30 +1238,6 @@ func (vm *VM) LookupClass(name string) *Class {
 	return vm.Classes.Lookup(name)
 }
 
-// ContentStore returns the VM's content store, creating it lazily if needed.
-func (vm *VM) ContentStore() *ContentStore {
-	if vm.contentStore == nil {
-		vm.contentStore = NewContentStore()
-	}
-	return vm.contentStore
-}
-
-// SetContentStore replaces the content store. Used by tests.
-func (vm *VM) SetContentStore(cs *ContentStore) {
-	vm.contentStore = cs
-}
-
-// MarkRehydrated records a class name as having been installed via the
-// sync/rehydration pipeline (received from the network).
-func (vm *VM) MarkRehydrated(className string) {
-	vm.markRehydrated(className)
-}
-
-// IsRehydrated returns true if the class was installed via rehydration.
-func (vm *VM) IsRehydrated(className string) bool {
-	return vm.isRehydrated(className)
-}
-
 // GoTypeRegistry returns the VM's Go type registry, creating it if needed.
 func (vm *VM) GoTypeRegistry() *GoTypeRegistry {
 	if vm.goTypeRegistry == nil {
@@ -1412,11 +1325,7 @@ func (vm *VM) Shutdown() {
 	if sp := vm.SamplingProfiler(); sp != nil {
 		sp.Stop()
 	}
-	vm.healthMonitorMu.Lock()
-	if vm.healthMonitor != nil {
-		vm.healthMonitor.Stop()
-	}
-	vm.healthMonitorMu.Unlock()
+	vm.closeNodes()
 }
 
 // StartSamplingProfiler creates and starts a wall-clock sampling profiler.

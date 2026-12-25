@@ -27,10 +27,6 @@ type CompiledMethod struct {
 	// Nested blocks
 	Blocks []*BlockMethod // block methods referenced by CREATE_BLOCK
 
-	// Content addressing
-	ContentHash [32]byte // SHA-256 of normalized AST (zero = not computed)
-	TypedHash   [32]byte // SHA-256 of normalized AST + type annotations (zero = not computed)
-
 	// Debugging support
 	Source    string      // original source text
 	SourceMap []SourceLoc // bytecode offset → source position
@@ -130,26 +126,6 @@ func (m *CompiledMethod) DocString() string {
 // SetDocString sets the method's docstring.
 func (m *CompiledMethod) SetDocString(doc string) {
 	m.docString = doc
-}
-
-// GetContentHash returns the method's content hash.
-func (m *CompiledMethod) GetContentHash() [32]byte {
-	return m.ContentHash
-}
-
-// SetContentHash sets the method's content hash.
-func (m *CompiledMethod) SetContentHash(h [32]byte) {
-	m.ContentHash = h
-}
-
-// GetTypedHash returns the method's typed content hash.
-func (m *CompiledMethod) GetTypedHash() [32]byte {
-	return m.TypedHash
-}
-
-// SetTypedHash sets the method's typed content hash.
-func (m *CompiledMethod) SetTypedHash(h [32]byte) {
-	m.TypedHash = h
 }
 
 // ---------------------------------------------------------------------------

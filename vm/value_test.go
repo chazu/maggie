@@ -687,7 +687,7 @@ func TestHeapHeaderComesFirst(t *testing.T) {
 		Object{}, Class{}, Cell{}, BlockValue{}, ContextValue{}, StringObject{}, DictionaryObject{},
 		ListObject{}, BigIntObject{}, ExceptionObject{}, ResultObject{}, GoObjectWrapper{}, WeakReference{},
 		ChannelObject{}, ProcessObject{}, MutexObject{}, WaitGroupObject{}, SemaphoreObject{},
-		CancellationContextObject{}, FutureObject{}, NodeRefData{}, RemoteChannelRef{}, extensionObject{},
+		CancellationContextObject{}, FutureObject{}, Node{}, remoteRef{}, extensionObject{},
 	} {
 		typ := reflect.TypeOf(x)
 		if f := typ.Field(0); f.Type != reflect.TypeOf(heapHeader{}) || f.Offset != 0 {
