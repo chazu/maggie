@@ -213,6 +213,15 @@ func (op Opcode) Info() OpcodeInfo {
 	return OpcodeInfo{Name: fmt.Sprintf("UNKNOWN_%02X", byte(op)), OperandBytes: 0, StackEffect: 0}
 }
 
+// operandBytes is opcodeTable's OperandBytes by opcode, for passes that step
+// through bytecode.
+var operandBytes = func() (sizes [256]uint8) {
+	for op, info := range opcodeTable {
+		sizes[op] = uint8(info.OperandBytes)
+	}
+	return sizes
+}()
+
 // Name returns the human-readable name for an opcode.
 func (op Opcode) Name() string {
 	return op.Info().Name
@@ -220,7 +229,7 @@ func (op Opcode) Name() string {
 
 // OperandBytes returns the number of operand bytes for an opcode.
 func (op Opcode) OperandBytes() int {
-	return op.Info().OperandBytes
+	return int(operandBytes[op])
 }
 
 // String implements the Stringer interface.

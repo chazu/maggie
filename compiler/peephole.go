@@ -72,64 +72,83 @@ func jumpTargets(bc []byte) map[int]bool {
 // foldConstants replaces PushInt8/PushInt8/SendArith with PushInt8(result)
 // or PushInt32(result) if the result doesn't fit in int8. Returns true if
 // any changes were made.
+//
+// A result is tried again as the first operand of what follows, so that a chain
+// like 1 + 2 + 3 folds in one pass, however long it is.
 func foldConstants(bc []byte, targets map[int]bool) bool {
 	changed := false
 	i := 0
-	for i+4 < len(bc) {
-		// Pattern: PushInt8 <a> PushInt8 <b> SendArith. Fold only if no jump
-		// lands on the second push or the arith op — a path jumping to i+2 or
-		// i+4 expects those instructions to still be present. (i+1/i+3 are
-		// operand bytes and can never be legitimate instruction boundaries.)
-		if bc[i] == byte(vm.OpPushInt8) && bc[i+2] == byte(vm.OpPushInt8) &&
-			!targets[i+2] && !targets[i+4] {
-			a := int64(int8(bc[i+1]))
-			b := int64(int8(bc[i+3]))
-			op := vm.Opcode(bc[i+4])
-
-			var result int64
-			var ok bool
-			switch op {
-			case vm.OpSendPlus:
-				result, ok = a+b, true
-			case vm.OpSendMinus:
-				result, ok = a-b, true
-			case vm.OpSendTimes:
-				result, ok = a*b, true
-			case vm.OpSendDiv:
-				if b != 0 && a%b == 0 { // otherwise the answer is a Fraction
-					result, ok = a/b, true
-				}
-			case vm.OpSendMod:
-				if b != 0 {
-					result, ok = vm.FloorMod(a, b), true
-				}
-			}
-
-			if ok {
-				if result >= -128 && result <= 127 {
-					// Result fits in int8: PushInt8 <result> + 3 NOPs
-					bc[i] = byte(vm.OpPushInt8)
-					bc[i+1] = byte(int8(result))
-					bc[i+2] = byte(vm.OpNOP)
-					bc[i+3] = byte(vm.OpNOP)
-					bc[i+4] = byte(vm.OpNOP)
-					changed = true
-					i += 5
-					continue
-				}
-				// Result needs int32: PushInt32 <result32> but that's 5 bytes
-				// and we have exactly 5 bytes (2+2+1) to fill. Perfect fit.
-				bc[i] = byte(vm.OpPushInt32)
-				binary.LittleEndian.PutUint32(bc[i+1:i+5], uint32(int32(result)))
+	for i < len(bc) {
+		if vm.Opcode(bc[i]) == vm.OpPushInt8 {
+			if foldAt(bc, i, targets) {
 				changed = true
-				i += 5
 				continue
 			}
 		}
-		// Advance by instruction size
 		i += instrSize(bc, i)
 	}
 	return changed
+}
+
+// foldAt folds the operation whose first operand is pushed at i, if it can
+// be told at compile time, and answers whether it did. NOPs left by an earlier
+// fold may stand between the instructions, but no jump may land on any of them:
+// a path jumping there expects them to still be present.
+func foldAt(bc []byte, i int, targets map[int]bool) bool {
+	next := func(at int) int {
+		for at < len(bc) && !targets[at] && vm.Opcode(bc[at]) == vm.OpNOP {
+			at++
+		}
+		if at >= len(bc) || targets[at] {
+			return -1
+		}
+		return at
+	}
+	second := next(i + 2)
+	if second < 0 || vm.Opcode(bc[second]) != vm.OpPushInt8 {
+		return false
+	}
+	send := next(second + 2)
+	if send < 0 {
+		return false
+	}
+	result, ok := foldArithmetic(vm.Opcode(bc[send]), int64(int8(bc[i+1])), int64(int8(bc[second+1])))
+	if !ok {
+		return false
+	}
+	// The three instructions take at least the five bytes of a PushInt32.
+	for k := i; k <= send; k++ {
+		bc[k] = byte(vm.OpNOP)
+	}
+	if result >= -128 && result <= 127 {
+		bc[i] = byte(vm.OpPushInt8)
+		bc[i+1] = byte(int8(result))
+	} else {
+		bc[i] = byte(vm.OpPushInt32)
+		binary.LittleEndian.PutUint32(bc[i+1:i+5], uint32(int32(result)))
+	}
+	return true
+}
+
+// foldArithmetic answers a op b, and whether that can be told at compile time.
+func foldArithmetic(op vm.Opcode, a, b int64) (int64, bool) {
+	switch op {
+	case vm.OpSendPlus:
+		return a + b, true
+	case vm.OpSendMinus:
+		return a - b, true
+	case vm.OpSendTimes:
+		return a * b, true
+	case vm.OpSendDiv:
+		if b != 0 && a%b == 0 { // otherwise the answer is a Fraction
+			return a / b, true
+		}
+	case vm.OpSendMod:
+		if b != 0 {
+			return vm.FloorMod(a, b), true
+		}
+	}
+	return 0, false
 }
 
 // ---------------------------------------------------------------------------
@@ -214,8 +233,12 @@ func stripNOPs(bc []byte, sourceMap []vm.SourceLoc) ([]byte, []vm.SourceLoc) {
 	offsetMap := make([]int, len(bc)+1)
 	newOffset := 0
 	for i := 0; i < len(bc); {
-		offsetMap[i] = newOffset
 		size := instrSize(bc, i)
+		// A fold can leave a source location inside an instruction: it is that
+		// of the instruction.
+		for k := i; k < min(i+size, len(bc)); k++ {
+			offsetMap[k] = newOffset
+		}
 		if vm.Opcode(bc[i]) != vm.OpNOP {
 			newOffset += size
 		}
@@ -287,7 +310,7 @@ func instrSize(bc []byte, offset int) int {
 	if offset >= len(bc) {
 		return 1
 	}
-	return 1 + vm.Opcode(bc[offset]).Info().OperandBytes
+	return 1 + vm.Opcode(bc[offset]).OperandBytes()
 }
 
 // isPurePush returns true if the opcode is a push with no side effects

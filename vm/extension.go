@@ -49,14 +49,6 @@ func isExtensionValue(v Value, marker uint32) bool {
 	return e != nil && e.marker == marker
 }
 
-// extensionMarker returns the marker of an extension Value, or 0 if v is not one.
-func extensionMarker(v Value) uint32 {
-	if e := v.extensionObjectOf(); e != nil {
-		return e.marker
-	}
-	return 0
-}
-
 // ---------------------------------------------------------------------------
 // Exported API for contrib packages (vm/contrib/*)
 // ---------------------------------------------------------------------------

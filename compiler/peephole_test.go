@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/chazu/maggie/vm"
@@ -262,5 +264,35 @@ func TestConstantFoldModIsFloored(t *testing.T) {
 	out, _ := Peephole(bc, nil)
 	if len(out) != 2 || vm.Opcode(out[0]) != vm.OpPushInt8 || int8(out[1]) != 1 {
 		t.Errorf("-7 \\\\ 2 folded to %v, want PushInt8(1)", out)
+	}
+}
+
+// A chain folds in one pass, stops where a jump lands, and leaves the source map
+// in order, with the locations of what is gone moved to what is left.
+func TestConstantFoldChain(t *testing.T) {
+	bc := []byte{byte(vm.OpPushInt8), 100}
+	locs := []vm.SourceLoc{{Offset: 0, Line: 1, Column: 1}}
+	for i := range 3 {
+		locs = append(locs, vm.SourceLoc{Offset: len(bc), Line: 2 + i, Column: 1})
+		bc = append(bc, byte(vm.OpPushInt8), 10, byte(vm.OpSendPlus))
+	}
+	if !foldConstants(bc, nil) || foldConstants(bc, nil) {
+		t.Error("one pass should fold all there is")
+	}
+	out, locs := Peephole(append(bc, byte(vm.OpReturnTop)), append(locs, vm.SourceLoc{Offset: len(bc), Line: 9, Column: 1}))
+	if want := []byte{byte(vm.OpPushInt32), 130, 0, 0, 0, byte(vm.OpReturnTop)}; !bytes.Equal(out, want) {
+		t.Errorf("100 + 10 + 10 + 10 folded to %v, want %v", out, want)
+	}
+	if want := []vm.SourceLoc{{Offset: 0, Line: 2, Column: 1}, {Offset: 5, Line: 9, Column: 1}}; !slices.Equal(locs, want) {
+		t.Errorf("source map %v, want %v", locs, want)
+	}
+
+	bc = []byte{
+		byte(vm.OpPushInt8), 1, byte(vm.OpPushInt8), 2, byte(vm.OpSendPlus),
+		byte(vm.OpPushInt8), 3, byte(vm.OpSendPlus),
+	}
+	foldConstants(bc, map[int]bool{5: true})
+	if vm.Opcode(bc[5]) != vm.OpPushInt8 || bc[1] != 3 {
+		t.Errorf("folded across a jump target: %v", bc)
 	}
 }

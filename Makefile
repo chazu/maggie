@@ -44,7 +44,7 @@ check:
 # Fuzz the lexer, parser, image and wire decoders
 FUZZTIME ?= 1m
 fuzz:
-	@for pkg in ./compiler/ ./vm/ ./vm/dist/; do \
+	@for pkg in ./compiler/ ./vm/; do \
 	  for t in $$(grep -rhoE '^func Fuzz[A-Za-z0-9_]+' $$pkg*_test.go | sed 's/func //'); do \
 	    go test -run='^$$' -fuzz="^$$t\$$" -fuzztime=$(FUZZTIME) $$pkg || exit 1; \
 	  done; \

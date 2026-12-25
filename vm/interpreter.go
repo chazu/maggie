@@ -348,16 +348,6 @@ func (i *Interpreter) dropN(n int) {
 	i.sp -= n
 }
 
-// getTemp returns a temporary variable relative to the current frame's base pointer.
-func (i *Interpreter) getTemp(index int) Value {
-	return i.stack[i.frames[i.fp].BP+index]
-}
-
-// setTemp sets a temporary variable relative to the current frame's base pointer.
-func (i *Interpreter) setTemp(index int, v Value) {
-	i.stack[i.frames[i.fp].BP+index] = v
-}
-
 // ---------------------------------------------------------------------------
 // Frame management
 // ---------------------------------------------------------------------------

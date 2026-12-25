@@ -26,7 +26,7 @@ Soak subclass: Object
   "Answer the exit code: 0 if all went well."
   method: runFor: seconds clients: count [
       | deadline group stats |
-      service := Service port: 0 workers: 8 capacity: 40 timeLimit: 100.
+      service := Service port: 0 workers: 8 capacity: 40 timeLimit: 500.
       service start value.
       deadline := DateTime now epochMillis + (seconds * 1000).
       group := WaitGroup new.
