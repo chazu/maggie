@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-25 — A small, solid Smalltalk
+## 0.13.0 (2026-12-25) — A small, solid Smalltalk
 
 The project is cut back to the language, and the language now behaves like
 Smalltalk-80 wherever `docs/CONVENTIONS.md` does not say otherwise. The suite
@@ -8,7 +8,8 @@ in `test/st80/` pins that down with about 700 ordinary expressions.
 
 **Removed**: CUE, TupleSpace and ConstraintStore; the DuckDB, SQLite, Ganso
 and gRPC bindings; the Yutani IDE; the unfinished self-hosted compiler; gossip
-membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
+membership, HashRing and DistributedSupervisor; `mag sync` and the content
+hashes that it went by. The `mag` binary shrinks from
 97 MB to 32 MB and builds without cgo. All of it is in the history at b461c77.
 
 **Exceptions**
@@ -49,6 +50,8 @@ membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
 - Cryptographic primitives and `fromHex` answer ByteArrays, not Strings.
   Strings are sequences of characters, not bytes.
 
+- `DateTime` is a Magnitude: it understands `=`, `<` and what builds on them.
+
 **Processes**
 - `forkSandboxed` and `forkSandboxedWith:` evaluate a block in a process that
   sees only the core of the language. They replace `Sandbox`, which hid nothing
@@ -68,8 +71,31 @@ membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
   that a program can tell a 404 from a 200. `timeout:` and
   `request:url:body:headers:` are new; the latter replaces
   `post:body:contentType:headers:`.
+- `repeat` runs for as long as it takes. It used to overflow the stack after
+  8192 rounds.
+- A process that is terminated while it waits for a message ends there.
+  Now and then it went on with nil.
 - `HttpServer listen` takes the port before `start` serves it, and port 0 lets
   the system choose one.
+
+**Distribution** is new from the ground up. See chapter 15 of the guide.
+- Two nodes share one connection, which either may open, and which carries
+  everything in both directions. `Node connect:` and the new `Node listen:`
+  answer a Result, and `mag node` runs a node without a program.
+- Every node that may connect is listed by its id in `maggie.toml`, as a
+  `[[trust]]` entry with what it `may` do. This replaces `[trust]` and `[sync]`.
+- A block takes along the classes it uses, the variables around it and
+  `self`. It runs in the sandbox, and its classes stay apart from those of the
+  node and of other clients.
+- Channels work across nodes in both directions, also to receive in a
+  `select`. Sent to another node, a process arrives as a `RemoteProcess`.
+- When a node is lost, whatever waits for it gets a `RemoteError`, monitors
+  report `#noconnection`, and the processes it started end. Errors in a remote
+  block come back as themselves.
+- `RemoteProcess` has `send:with:` where it had `cast:with:`. `Future` has
+  `await`, `await:ifTimeout:` and `isResolved`; the first two signal errors.
+- `Node loopback` connects a program to itself, for tests.
+- `Process` understands `asyncSend:with:` too.
 
 **Speed**
 - `to:do:` from an integer literal compiles inline, integer arithmetic stays
@@ -84,6 +110,7 @@ membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
 - Statements in a doctest may take several lines.
 - `mag fmt` keeps methods in the order you wrote them and short ones on a line.
 - The column in an error message is the right one, not the next.
+- What repeats in a stack trace, as in a runaway recursion, is shown once.
 - Loading a file warns, with its path and line, about a name that nothing
   defines and a message that no class implements.
 - `mag typecheck` names the file in each warning.

@@ -848,3 +848,16 @@ func TestCaptureTraceRespectsMaxDepth(t *testing.T) {
 		t.Errorf("expected innermost-first ordering (IP=%d), got IP=%d", depth-1, frames[0].IP)
 	}
 }
+
+// TestFormatCapturedTrace_Recursion: a runaway recursion fits on a screen.
+func TestFormatCapturedTrace_Recursion(t *testing.T) {
+	frames := []TraceFrame{{ClassName: "A", Selector: "top"}}
+	for range 100 {
+		frames = append(frames, TraceFrame{ClassName: "A", Selector: "x"}, TraceFrame{ClassName: "A", Selector: "y"})
+	}
+	frames = append(frames, TraceFrame{ClassName: "A", Selector: "start"})
+	want := "  [0] A>>top\n  [1] A>>x\n  [2] A>>y\n  ... and the same 99 more times\n  [201] A>>start\n"
+	if got := FormatCapturedTrace(frames); got != want {
+		t.Errorf("got\n%s", got)
+	}
+}

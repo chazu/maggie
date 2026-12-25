@@ -7,7 +7,7 @@ import "sync"
 func (vm *VM) NewTestNode() (n *Node, sent func() [][]byte) {
 	n = &Node{vm: vm, address: "test", allowed: NodePermissions{Message: true, Spawn: true},
 		wake: make(chan struct{}, 1), lost: make(chan struct{}),
-		calls: map[uint64]*nodeCall{}, serving: map[uint64]func(){}, told: map[string]bool{}}
+		calls: map[uint64]*nodeCall{}, serving: map[uint64]func(){}, told: map[string]bool{}, reader: vm.createProcess()}
 	n.room = sync.NewCond(&n.queueMu)
 	n.references.init()
 	n.space = newCodeSpace(n)

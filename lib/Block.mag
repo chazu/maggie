@@ -164,19 +164,16 @@ Block subclass: Object
   ]
 
   """
-  Evaluate the block repeatedly, forever. The block must arrange its
-  own exit (typically via a non-local return).
+  Evaluate the block again and again, until something in it returns from the
+  method, signals an exception, or terminates the process.
 
-  ```example
-  | i <Integer> |
-  i := 0.
-  [i := i + 1. i > 10 ifTrue: [^i]] repeat
+  ```test
+  rounds := 0.
+  [[rounds := rounds + 1. rounds = 20000 ifTrue: [Error signal: 'enough']] repeat]
+      on: Error do: [:e | rounds] >>> 20000
   ```
   """
-  method: repeat [
-      self value.
-      self repeat
-  ]
+  method: repeat [ [true] whileTrue: [self value] ]
 
   """
   Fork the block as a lightweight Process (goroutine). Returns the

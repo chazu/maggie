@@ -64,3 +64,11 @@ Escape new returner value: 3 ==> !BlockCannotReturn
 1 to: nil do: [:i | i] ==> !Error
 | s | s := 0. 1 to: 3 do: [:i | s := s + (#(1 2) inject: i into: [:a :b | a + b])]. s ==> 15
 | s | s := 0. #(1 2) do: [:x | 1 to: 2 do: [:y | s := s + ([x * y] value)]]. s ==> 9
+"Loops do not use up the stack"
+| i | i := 0. [i := i + 1. i = 20000 ifTrue: [^i]] repeat ==> 20000
+| i c b | i := 0. c := [i < 20000]. b := [i := i + 1]. c whileTrue: b. i ==> 20000
+| i c b | i := 0. c := [i >= 20000]. b := [i := i + 1]. c whileFalse: b. i ==> 20000
+| i c | i := 0. c := [i := i + 1. i < 20000]. c whileTrue. i ==> 20000
+| i c | i := 0. c := [i := i + 1. i >= 20000]. c whileFalse. i ==> 20000
+| i b | i := 0. b := [:k | i := i + 1]. 1 to: 20000 do: b. i ==> 20000
+| i b | i := 0. b := [i := i + 1]. 20000 timesRepeat: b. i ==> 20000

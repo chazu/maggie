@@ -98,6 +98,7 @@ type Node struct {
 	err      error // why the connection was lost
 	told     map[string]bool
 
+	reader *ProcessObject // runs what decoding needs of Maggie code
 	references
 	code  codeSender
 	space *codeSpace // for the code that the other node sends
@@ -285,7 +286,7 @@ func (vm *VM) openNode(raw net.Conn, address string, config *NodeConfig, end fun
 
 	n = &Node{vm: vm, id: id, address: address, allowed: permissions, conn: conn,
 		wake: make(chan struct{}, 1), lost: make(chan struct{}),
-		calls: map[uint64]*nodeCall{}, serving: map[uint64]func(){}, told: map[string]bool{}}
+		calls: map[uint64]*nodeCall{}, serving: map[uint64]func(){}, told: map[string]bool{}, reader: vm.createProcess()}
 	n.room = sync.NewCond(&n.queueMu)
 	n.references.init()
 	n.space = newCodeSpace(n)
@@ -449,8 +450,11 @@ func (n *Node) read(handshake *bufio.Reader) {
 	// The handshake may have read ahead.
 	ahead, _ := handshake.Peek(handshake.Buffered())
 	r := bufio.NewReaderSize(io.MultiReader(bytes.NewReader(ahead), aliveReader{n.conn}), 64<<10)
-	// Filling a Dictionary can take sending hash and = to its keys.
-	n.vm.registerInterpreter(n.vm.newForkedInterpreter(nil))
+	// Filling a Dictionary can take sending hash and = to its keys. Should
+	// that never end, it does when the connection is lost.
+	interp := n.vm.newForkedInterpreter(nil)
+	interp.bindProcess(n.reader)
+	n.vm.registerInterpreter(interp)
 	defer n.vm.unregisterInterpreter()
 	for {
 		kind, contents, err := readFrame(r, maxFrame)
@@ -560,6 +564,7 @@ func (n *Node) lose(cause error) {
 	n.room.Broadcast()
 	n.queueMu.Unlock()
 
+	n.reader.markDone(Nil, nil)
 	n.space.close()
 	for _, cancel := range serving {
 		cancel()

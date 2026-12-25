@@ -244,6 +244,10 @@ Guide15Distribution subclass: Object
     - processes that the other node started here with `forkOn:` and `spawnOn:` are
       terminated, after running their `ensure:` blocks
 
+  A channel of your own does not notice who is gone, though. A process that sends
+  to one from which only the lost node received waits on, so terminate it when a
+  Future tells you of the loss.
+
   If the other program ended, that happens at once. If it hangs, or the network
   does, it takes 15 seconds.
 
@@ -278,11 +282,12 @@ Guide15Distribution subclass: Object
   ```example
   Supervisor new: #oneForOne children: {
       ChildSpec id: 'indexer' start: [
-          | node worker |
+          | node |
           node := (Node connect: 'build2:7400') value.
-          worker := [Indexer run] spawnOn: node.
-          [worker wait] ensure: [worker terminate. node close]]}
+          [([Indexer run] spawnOn: node) wait] ensure: [node close]]}
   ```
+
+  Closing the connection ends the remote process when the supervisor stops.
 
   A supervisor that has to start a child too often gives up: put a
   `Process sleep:` before the `connect:` if the node can be away for longer.

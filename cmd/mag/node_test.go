@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -59,6 +61,7 @@ type testProcess struct {
 	cmd    *exec.Cmd
 	out    *bufio.Reader
 	errors *strings.Builder
+	kill   *time.Timer
 }
 
 func (n *testNode) start(args ...string) *testProcess {
@@ -75,9 +78,9 @@ func (n *testNode) start(args ...string) *testProcess {
 	if err := p.cmd.Start(); err != nil {
 		n.t.Fatal(err)
 	}
-	kill := time.AfterFunc(time.Minute, func() { _ = p.cmd.Process.Kill() })
+	p.kill = time.AfterFunc(time.Minute, func() { _ = p.cmd.Process.Kill() })
 	n.t.Cleanup(func() {
-		kill.Stop()
+		p.kill.Stop()
 		_ = p.cmd.Process.Kill()
 		_ = p.cmd.Wait()
 	})
@@ -643,6 +646,60 @@ func TestNodeCode(t *testing.T) {
 	_ = peer.cmd.Process.Kill()
 }
 
+// TestNodeHostileHash: decoding a Dictionary runs the hash of its keys, in the
+// sandbox, and no longer than the connection lasts.
+func TestNodeHostileHash(t *testing.T) {
+	client, server := pair(t, `"spawn"`)
+	peer, address := server.startProgram(`(Node listen: 'localhost:0') value println.
+[Node all isEmpty] whileTrue: [Process sleep: 5].
+[Node all isEmpty] whileFalse: [Process sleep: 5].
+'gone' println.
+Process sleep: 100000.
+`)
+	client.check(address, `
+Key subclass: Object
+  classVars: Local
+  instanceVars: how
+  classMethod: how: aSymbol [ Local := Channel new. ^self new setHow: aSymbol ]
+  method: setHow: aSymbol [ how := aSymbol ]
+  method: isHere [ ^Local class == Channel ]
+  method: = other [ ^true ]
+  method: hash [
+      self isHere ifTrue: [^1].
+      how == #file ifTrue: [^File hash].
+      [true] whileTrue: [] ]
+`, `
+		d := Dictionary new at: (Key how: #file) put: 1; yourself.
+		([d size] forkOn: node) await ==> RemoteError: access to restricted global 'File' (read) from a restricted process
+		d := Dictionary new at: (Key how: #forever) put: 1; yourself.
+		([d size] forkOn: node) await: 200 ifTimeout: ['still busy'] ==> 'still busy'
+	`)
+	if got := peer.line(); got != "gone" {
+		t.Fatal(got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	before := peer.ticks()
+	time.Sleep(500 * time.Millisecond)
+	if used := peer.ticks() - before; used > 20 {
+		t.Errorf("the server is still busy: it used %d ticks in half a second", used)
+	}
+}
+
+// ticks answers how many hundredths of a second of processor time p has used, or
+// 0 where the system does not tell.
+func (p *testProcess) ticks() (sum int) {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", p.cmd.Process.Pid))
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(data[strings.LastIndexByte(string(data), ')')+1:]))
+	for _, field := range fields[11:13] {
+		n, _ := strconv.Atoi(field)
+		sum += n
+	}
+	return sum
+}
+
 // TestNodeVersions has two clients whose classes have the same name.
 func TestNodeVersions(t *testing.T) {
 	client, server := pair(t, `"spawn"`)
@@ -789,4 +846,157 @@ func TestNodeExamples(t *testing.T) {
 	_, first := primes.serve()
 	_, second := primes.serve()
 	run(primes, "9592 primes\n", "client.mag", "--", first, second)
+}
+
+// chaosProgram uses three nodes for as long as it is told, whatever happens to
+// them. Every result is right, or a RemoteError.
+const chaosProgram = `
+Square subclass: Object
+  instanceVars: side
+  classMethod: side: n [ ^self new setSide: n ]
+  method: setSide: n [ side := n ]
+  method: area [ ^side * side ]
+
+Pool subclass: Object
+  instanceVars: addresses nodes lock
+  method: setAddresses: list [ addresses := list. nodes := Dictionary new. lock := Mutex new ]
+  method: any [ | address node |
+      address := addresses at: (Random nextBetween: 1 and: addresses size).
+      node := lock critical: [nodes at: address ifAbsent: [nil]].
+      (node notNil and: [node isConnected]) ifTrue: [^node].
+      ^(Node connect: address) onSuccess: [:new | lock critical: [nodes at: address put: new]. new] onFailure: [:e | RemoteError signal: e] ]
+  method: close [ nodes values do: [:each | each close] ]
+
+Chaos subclass: Object
+  instanceVars: pool right lost wrong until
+  method: setPool: aPool until: time [ pool := aPool. until := time. right := 0. lost := 0. wrong := 0 ]
+  method: counts [ ^{right. lost. wrong} ]
+
+  method: check: value is: wanted during: name [
+      value = wanted ifTrue: [right := right + 1. ^self].
+      wrong := wrong + 1.
+      (name printString, ' answered ', value printString, ' but should have ', wanted printString) println ]
+
+  method: compute [ | n shape |
+      n := Random nextBetween: 1 and: 1000.
+      shape := Square side: n.
+      self check: (([shape area + (Square side: 1) area] forkOn: pool any) await: 30000 ifTimeout: ['nothing']) is: n * n + 1 during: #compute ]
+
+  method: ask [ | worker total |
+      worker := [| sum | sum := 0. [| m | m := Process receive. sum := sum + m payload. m isRequest ifTrue: [m reply: sum]] repeat] spawnOn: pool any.
+      1 to: 50 do: [:i | worker send: i].
+      total := (worker asyncSend: #last with: 0) await: 30000 ifTimeout: ['nothing'].
+      worker terminate.
+      self check: total is: 1275 during: #ask ]
+
+  method: pipe [ | in out sum last feeder |
+      in := Channel new: 3. out := Channel new.
+      last := [| v | [(v := in receive) isNil] whileFalse: [out send: v + 1]. out close] forkOn: pool any.
+      feeder := [1 to: 30 do: [:i | in send: i]. in close] fork.
+      [[last await] on: RemoteError do: [:e | feeder terminate. out close]] fork.
+      sum := 0.
+      [| v | [(v := out receive) isNil] whileFalse: [sum := sum + v]] value.
+      last await.
+      self check: sum is: 495 during: #pipe ]
+
+  method: watch [ | worker reason |
+      worker := [Process sleep: 5. 'done'] spawnOn: pool any.
+      Process current monitor: worker.
+      reason := (Process receive: 30000) ifNil: ['nothing'] ifNotNil: [:m | m payload at: 3].
+      reason == #noconnection ifTrue: [lost := lost + 1] ifFalse: [self check: reason is: #normal during: #watch] ]
+
+  method: run [
+      [System epochSeconds < until] whileTrue: [
+          [self perform: (#(compute ask pipe watch) at: (Random nextBetween: 1 and: 4))]
+              on: RemoteError do: [:e | lost := lost + 1. Process sleep: 5]] ]
+
+  classMethod: for: seconds on: addresses [ | pool all totals |
+      pool := Pool new setAddresses: addresses; yourself.
+      all := (1 to: 8) collect: [:i | self new setPool: pool until: System epochSeconds + seconds; yourself].
+      (all collect: [:each | [each run] fork]) do: [:each | each wait].
+      totals := all inject: #(0 0 0) into: [:sum :each | sum with: each counts collect: [:a :b | a + b]].
+      pool close.
+      totals printString println ]
+
+`
+
+// TestNodeChaos kills nodes at random while they are used. CHAOS_SECONDS says
+// for how long.
+func TestNodeChaos(t *testing.T) {
+	seconds := 3
+	if s := os.Getenv("CHAOS_SECONDS"); s != "" {
+		seconds, _ = strconv.Atoi(s)
+	} else if testing.Short() {
+		t.Skip("takes 3 seconds")
+	}
+	client, server := newTestNode(t), newTestNode(t)
+	client.trust(server, "")
+	server.trust(client, `"spawn"`)
+	servers, addresses := make([]*testProcess, 3), make([]string, 3)
+	for i := range servers {
+		servers[i], addresses[i] = server.serve()
+	}
+	client.write("chaos.mag", chaosProgram+fmt.Sprintf("Chaos for: %d on: #('%s').\n", seconds, strings.Join(addresses, "' '")))
+	p := client.start("chaos.mag")
+	p.kill.Reset(time.Duration(seconds+60) * time.Second)
+	result := make(chan string, 1)
+	go func() { result <- p.rest() }()
+	kills := 0
+	for {
+		select {
+		case out := <-result:
+			var right, lost, wrong int
+			if _, err := fmt.Sscanf(out, "#(%d %d %d)", &right, &lost, &wrong); err != nil || wrong > 0 || right < 20*seconds || lost == 0 {
+				t.Errorf("printed %s\n%s", out, withoutWarnings(p.errors.String()))
+			}
+			t.Logf("killed %d nodes: %s", kills, out)
+			return
+		case <-time.After(time.Duration(50+rand.IntN(400)) * time.Millisecond):
+		}
+		i := rand.IntN(len(servers))
+		_ = servers[i].cmd.Process.Kill()
+		_ = servers[i].cmd.Wait()
+		kills++
+		servers[i] = server.start("node", addresses[i])
+		servers[i].kill.Reset(time.Duration(seconds+60) * time.Second)
+		servers[i].line()
+	}
+}
+
+// TestNodeSupervisor restarts a worker on a node that dies and comes back, as
+// the guide shows.
+func TestNodeSupervisor(t *testing.T) {
+	client, server := pair(t, `"spawn"`)
+	peer, address := server.serve()
+	client.write("supervise.mag", `
+beats := Channel new.
+address := '`+address+`'.
+supervisor := Supervisor new: #oneForOne children: {
+    ChildSpec id: 'beater' start: [
+        | node |
+        Process sleep: 100.
+        node := (Node connect: address) value.
+        [([[beats send: 'beat'. Process sleep: 5] repeat] spawnOn: node) wait] ensure: [node close]]} maxRestarts: 100 maxSeconds: 10.
+supervisor start.
+3 timesRepeat: [beats receive].
+'ready' println.
+[(Node all isEmpty)] whileFalse: [beats tryReceive. Process sleep: 1].
+'lost' println.
+[beats tryReceive notNil] whileTrue.
+beats receive println.
+supervisor stop.
+Node all size println.
+`)
+	p := client.start("supervise.mag")
+	if got := p.line(); got != "ready" {
+		t.Fatal(got)
+	}
+	_ = peer.cmd.Process.Kill()
+	if got := p.line(); got != "lost" {
+		t.Fatal(got)
+	}
+	server.start("node", address).line()
+	if got := p.rest(); got != "beat\n0\n" {
+		t.Errorf("printed %q\n%s", got, withoutWarnings(p.errors.String()))
+	}
 }

@@ -22,12 +22,11 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 
 - **1-based indexing** — Maggie uses 1-based indexing (Smalltalk-80 convention). `indexOf:` returns 0 for not-found. `copyFrom:to:` uses closed intervals `[from, to]`.
 - **Values** — `Value` is `{hi uint64; ptr unsafe.Pointer}` (`vm/value.go`): immediates are NaN-boxed in `hi`, heap objects are Go pointers traced by Go's GC. There is no custom collector
-- **`fork` NLR semantics** — `fork` treats non-local returns (^) as local within the forked process to prevent NLR crashes across goroutines (there is no `forkWithResult`; use `Process>>wait`/`result` or `forkOn:` futures)
+- **`fork` NLR semantics** — `fork` treats non-local returns (^) as local within the forked process to prevent NLR crashes across goroutines (there is no `forkWithResult`; use `Process>>wait`)
 - **Process-level restriction** — `forkSandboxed` shows only `sandboxGlobals` (`vm/restriction.go`), `forkRestricted:` hides given globals; touching a hidden global signals a catchable `RestrictedGlobal` error. Restrictions inherited by child forks. `Compiler evaluate:` and `Object allClasses` respect restrictions.
 - **Tail-call optimization** — compiler auto-detects `^self selector: args` in tail position → `OpTailSend`
 - **Control-flow inlining** — `ifTrue:`/`ifFalse:`/`ifTrue:ifFalse:`/`and:`/`or:`/`whileTrue:`/`whileFalse:` compile to jump bytecode when blocks are literal (param-less, temp-less), and so do `to:do:`/`to:by:do:` from an integer literal, with a fresh argument and temps per iteration; `keywordInlineParts` in `compiler/inline_control_flow.go` is the single predicate shared by codegen AND `findCellVariables` — keep them in lockstep. Non-boolean conditions raise a catchable `mustBeBoolean` Error.
 - **Failure doctrine** (`docs/CONVENTIONS.md`) — expected failures return `Result`, programmer errors signal, nil never signals. File/HttpClient return Results; `Future>>await` signals on error; `Channel>>receiveIfClosed:`/`tryReceiveIfEmpty:` disambiguate nil.
-- **Serialization depth cap** — `maxSerialDepth` (256) bounds serializer AND deserializer recursion; Arrays/Dictionaries participate in backref identity across the wire.
 - **Stack overflow** at 8192 frames → catchable `StackOverflow` exception
 - **Numbers** — SmallInteger (48-bit) overflows to BigInteger; `/` is exact and answers a Fraction, `//` and `quo:` answer Integers; `1 = 1.0`
 - **`new` sends `initialize`**, `printString` goes through `printOn:`, and `add:` answers its argument
@@ -35,7 +34,6 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 - **Type annotations** are optional, Strongtalk-model — checked by `mag typecheck`, never affect runtime
 - **Image format** is CBOR-based (tagged envelope with string/symbol/class/method/object/trait tables; the trait table lets post-load code `include:` lib traits)
 - **`CompiledMethod.Source`** is the source text field (not `SourceText`)
-- **`vm` cannot import `vm/dist`** (cycle) — envelope building duplicated in vm package
 - **Image rebuild after lib changes:** `go run ./cmd/bootstrap/ && cp maggie.image cmd/mag/`
 
 ### Module System Summary
@@ -54,18 +52,29 @@ All primitives are fully implemented. See `lib/guide/Guide09Concurrency.mag` and
 
 | Primitive | Key files |
 |-----------|-----------|
-| Channel, Channel select | `vm/channel_primitives.go`, `lib/Channel.mag` |
-| Process, Mailboxes, Links/Monitors | `vm/process_primitives.go`, `vm/mailbox.go` |
-| Mutex, WaitGroup, Semaphore | `vm/concurrency_primitives.go` |
-| CancellationContext | `vm/cancellation_primitives.go` |
-| Node, RemoteProcess, Future | `vm/node_primitives.go`, `vm/future.go` |
-| Remote Spawn (forkOn:/spawnOn:) | `vm/remote_spawn.go`, `lib/Block.mag` |
-| Distributed Channels | `vm/remote_channel.go` |
+| Channel, Channel select | `vm/concurrency.go`, `vm/channel_select.go`, `lib/Channel.mag` |
+| Process, Mailboxes, Links/Monitors | `vm/concurrency.go`, `vm/process_lifecycle.go`, `vm/mailbox.go`, `vm/monitor.go` |
+| Mutex, WaitGroup, Semaphore | `vm/mutex.go`, `vm/waitgroup.go`, `vm/semaphore.go` |
+| CancellationContext | `vm/cancellation.go` |
+| Future | `vm/future.go` |
 | Supervisor Trees | `lib/Supervisor.mag` |
 
-### Trust Model
+### Distribution
 
-Peer trust via `TrustStore` (`vm/dist/trust.go`). Ed25519 identity from `.maggie/node.key`. Configured in `maggie.toml` under `[trust]`. Permissions: `PermSync`, `PermMessage`, `PermSpawn`. Auto-ban after 3 hash mismatches.
+Design in `docs/distribution.md`. All of it is in package `vm`:
+
+| What | File |
+|------|------|
+| Identity (`.maggie/node.key`), trust, TLS | `vm/node_identity.go`; `cmd/mag/node.go` reads `[[trust]]` |
+| Connections, frames, calls, loss | `vm/node.go` |
+| Values on the wire | `vm/node_wire.go` (fuzzed by `vm/node_fuzz_test.go`) |
+| Blocks and classes on the wire, the space they run in | `vm/node_code.go` |
+| References to processes and channels | `vm/node_refs.go` |
+| `Node`, `RemoteProcess`, `RemoteChannel`, `forkOn:`, `spawnOn:` | `vm/node_primitives.go`, `lib/` |
+
+- Raise `nodeProtocol` (`vm/node.go`) when frames, wire tags or the meaning of bytecode change: nodes run each other's bytecode
+- The goroutine that reads a connection must never wait: what it waited for could be behind it in the stream
+- `cmd/mag/node_test.go` tests between separate processes; `CHAOS_SECONDS=600 go test ./cmd/mag -run TestNodeChaos -v` is the soak
 
 ---
 

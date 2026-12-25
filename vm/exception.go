@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"strings"
@@ -687,56 +688,66 @@ func (i *Interpreter) CaptureTrace(maxDepth int) []TraceFrame {
 	return out
 }
 
-// FormatCapturedTrace renders captured frames in the same shape as
-// Interpreter.StackTrace — one line per frame with class>>selector and
-// resolved source location when available.
+// FormatCapturedTrace renders captured frames, one on a line, with the method
+// and the place in its source. What repeats, as in a recursion that does not
+// end, is shown once.
 func FormatCapturedTrace(frames []TraceFrame) string {
 	if len(frames) == 0 {
 		return "  (no captured stack)"
 	}
-	var b []byte
-	for j, f := range frames {
-		var line string
-		switch {
-		case f.Block != nil:
-			loc := f.Block.SourceLocation(f.IP)
-			ctx := ""
-			if f.ClassName != "" {
-				ctx = " in " + f.ClassName
-			}
-			if loc != nil {
-				line = fmt.Sprintf("  [%d] <block>%s at line %d, column %d", j, ctx, loc.Line, loc.Column)
-			} else {
-				line = fmt.Sprintf("  [%d] <block>%s at IP %d", j, ctx, f.IP)
-			}
-		case f.Method != nil:
-			name := f.Selector // statements outside a method have no class
-			if f.ClassName != "" {
-				name = f.ClassName + ">>" + name
-			}
-			loc := f.Method.SourceLocation(f.IP)
-			if loc != nil {
-				line = fmt.Sprintf("  [%d] %s at line %d, column %d", j, name, loc.Line, loc.Column)
-			} else {
-				line = fmt.Sprintf("  [%d] %s at IP %d", j, name, f.IP)
-			}
-		default:
-			// No Method/Block ref (e.g. synthetic frame) — render whatever
-			// metadata we have.
-			cls := f.ClassName
-			if cls == "" {
-				cls = "<unknown>"
-			}
-			sel := f.Selector
-			if sel == "" {
-				sel = "<unknown>"
-			}
-			line = fmt.Sprintf("  [%d] %s>>%s", j, cls, sel)
-		}
-		b = append(b, line...)
-		b = append(b, '\n')
+	lines := make([]string, len(frames))
+	for i, f := range frames {
+		lines[i] = f.String()
 	}
-	return string(b)
+	var b strings.Builder
+	for i := 0; i < len(lines); {
+		size, times := repetition(lines[i:])
+		for j := range size {
+			fmt.Fprintf(&b, "  [%d] %s\n", i+j, lines[i+j])
+		}
+		if times > 1 {
+			fmt.Fprintf(&b, "  ... and the same %d more times\n", times-1)
+		}
+		i += size * times
+	}
+	return b.String()
+}
+
+// repetition reports how many lines at the start repeat, and how often.
+func repetition(lines []string) (size, times int) {
+	for size := 1; size <= 8; size++ {
+		same := size
+		for same < len(lines) && lines[same] == lines[same-size] {
+			same++
+		}
+		if same >= 4*size {
+			return size, same / size
+		}
+	}
+	return 1, 1
+}
+
+func (f TraceFrame) String() string {
+	var name string
+	var loc *SourceLoc
+	switch {
+	case f.Block != nil:
+		name, loc = "<block>", f.Block.SourceLocation(f.IP)
+		if f.ClassName != "" {
+			name += " in " + f.ClassName
+		}
+	case f.Method != nil:
+		name, loc = f.Selector, f.Method.SourceLocation(f.IP) // statements outside a method have no class
+		if f.ClassName != "" {
+			name = f.ClassName + ">>" + name
+		}
+	default:
+		return cmp.Or(f.ClassName, "<unknown>") + ">>" + cmp.Or(f.Selector, "<unknown>")
+	}
+	if loc == nil {
+		return fmt.Sprintf("%s at IP %d", name, f.IP)
+	}
+	return fmt.Sprintf("%s at line %d, column %d", name, loc.Line, loc.Column)
 }
 
 // evaluateBlockWithHandler implements on:do:.
