@@ -47,3 +47,20 @@ Escape new callReturner ==> !BlockCannotReturn
 Escape new returner value: 3 ==> !BlockCannotReturn
 "Symbols are not blocks, but valuables"
 [:x | x] isBlock ==> true
+
+# A counted loop compiles inline, but behaves as if its block were activated anew each time
+| fs | fs := OrderedCollection new. 1 to: 3 do: [:i | i := i * 10. fs add: [i := i + 1. i]]. (fs collect: [:f | f value. f value]) asArray ==> #(12 22 32)
+| fs | fs := OrderedCollection new. 1 to: 2 do: [:i | | n | n := 0. fs add: [n := n + i]]. fs first value. (fs collect: [:f | f value]) asArray ==> #(2 2)
+| out | out := OrderedCollection new. 1 to: 3 do: [:i | | t | out add: t. t := i]. out asArray ==> #(nil nil nil)
+| i | i := 7. 1 to: 3 do: [:i | i]. i ==> 7
+| s | s := 0. 1 to: 3 do: [:i | i := i + 5. s := s + i]. s ==> 21
+| s n | s := 0. n := 3. 1 to: n do: [:i | n := 10. s := s + i]. s ==> 6
+| s | s := 0. 1 to: 3 do: [:i | 1 to: i do: [:j | s := s + (i * j)]]. s ==> 25
+| s | s := 0. 1 to: 2 do: [:i | 5 to: 6 do: [:i | s := s + i]. s := s + i]. s ==> 25
+| s | s := 0. 3 to: 1 by: -1 do: [:i | s := s * 10 + i]. s ==> 321
+(1 to: 3 do: [:i | i]) ==> 1
+(1 to: 0 do: [:i | i]) ==> 1
+([:n | 1 to: n do: [:i | i = 3 ifTrue: ['found']]. #done] value: 5) ==> #done
+1 to: nil do: [:i | i] ==> !Error
+| s | s := 0. 1 to: 3 do: [:i | s := s + (#(1 2) inject: i into: [:a :b | a + b])]. s ==> 15
+| s | s := 0. #(1 2) do: [:x | 1 to: 2 do: [:y | s := s + ([x * y] value)]]. s ==> 9

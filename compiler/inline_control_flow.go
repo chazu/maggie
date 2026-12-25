@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"maps"
+
 	"github.com/chazu/maggie/vm"
 )
 
@@ -10,7 +12,8 @@ import (
 //
 // The standard Smalltalk-80 conditional and loop selectors compile to jump
 // bytecode instead of block closures + full dispatch when their block
-// arguments are literal, parameterless, temp-less blocks. Anything else —
+// arguments are literal, parameterless, temp-less blocks. to:do: does too,
+// when it counts from an integer literal. Anything else —
 // blocks held in variables, blocks with temps, super sends — falls back to a
 // real message send, so user-visible send semantics are preserved exactly
 // where they can be observed.
@@ -57,6 +60,7 @@ func (c *Compiler) compileInlineBody(b *Block) {
 type inlineParts struct {
 	exprs  []Expr
 	blocks []*Block
+	loop   bool // the blocks may run more than once
 }
 
 // keywordInlineParts reports whether tryInlineControlFlow will inline msg,
@@ -84,9 +88,46 @@ func keywordInlineParts(msg *KeywordMessage) (inlineParts, bool) {
 		if !ok {
 			return inlineParts{}, false
 		}
-		return inlineParts{blocks: []*Block{cond, body}}, true
+		return inlineParts{blocks: []*Block{cond, body}, loop: true}, true
+	case "to:do:", "to:by:do:":
+		loop, ok := inlinableCountedLoop(msg)
+		if !ok {
+			return inlineParts{}, false
+		}
+		return inlineParts{exprs: []Expr{loop.stop}, blocks: []*Block{loop.body}, loop: true}, true
 	}
 	return inlineParts{}, false
+}
+
+// countedLoop is a to:do: or to:by:do: that can be compiled inline.
+type countedLoop struct {
+	start, stop Expr
+	step        int64
+	body        *Block
+}
+
+// inlinableCountedLoop reports whether msg counts from an integer literal in
+// steps of a small one, through a literal one-argument block. The receiver
+// has to be a literal because to:do: is an ordinary message: an object that
+// implements it must get to see it.
+func inlinableCountedLoop(msg *KeywordMessage) (loop countedLoop, ok bool) {
+	start, ok := msg.Receiver.(*IntLiteral)
+	if !ok || start.BigValue != nil {
+		return loop, false
+	}
+	body, ok := msg.Arguments[len(msg.Arguments)-1].(*Block)
+	if !ok || len(body.Parameters) != 1 {
+		return loop, false
+	}
+	loop = countedLoop{start: start, stop: msg.Arguments[0], step: 1, body: body}
+	if len(msg.Arguments) == 3 {
+		step, ok := msg.Arguments[1].(*IntLiteral)
+		if !ok || step.BigValue != nil || step.Value == 0 {
+			return loop, false
+		}
+		loop.step = step.Value
+	}
+	return loop, true
 }
 
 // unaryInlineParts reports whether tryInlineUnaryControlFlow will inline msg.
@@ -175,6 +216,14 @@ func (c *Compiler) tryInlineControlFlow(msg *KeywordMessage) bool {
 			return false
 		}
 		c.inlineWhile(cond, body, vm.OpJumpTrue)
+		return true
+
+	case "to:do:", "to:by:do:":
+		loop, ok := inlinableCountedLoop(msg)
+		if !ok {
+			return false
+		}
+		c.inlineCountedLoop(loop)
 		return true
 	}
 	return false
@@ -285,4 +334,126 @@ func (c *Compiler) inlineWhile(cond, body *Block, exitOp vm.Opcode) {
 	b.EmitJump(vm.OpJump, loopLabel)
 	b.Mark(endLabel)
 	b.Emit(vm.OpPushNil)
+}
+
+// inlineCountedLoop emits:
+//
+//	<start> store count; <stop> store limit     (limit only if not a literal)
+//	Lloop: count limit <=                       (>= when counting down)
+//	JumpFalse -> Lend
+//	<fresh argument and temps>  <body>  Pop
+//	count := count + step
+//	Jump      -> Lloop
+//	Lend: <start>                               (to:do: answers its receiver)
+//
+// Each iteration has an argument and temps of its own, as a block activation
+// would, so a block made in the body keeps the ones of its own iteration.
+func (c *Compiler) inlineCountedLoop(loop countedLoop) {
+	b := c.frame.builder
+	slots := c.frame.numTemps // of the frame, outside this loop
+	store := func(slot int) {
+		c.checkSlotIndex(slot, "loop variable", loop.body.Parameters[0])
+		b.EmitByte(vm.OpStoreTemp, byte(slot))
+		b.Emit(vm.OpPOP)
+	}
+	newSlot := func() int {
+		c.frame.numTemps++
+		return c.frame.numTemps - 1
+	}
+	defer func() {
+		// Loops that follow can use the slots again.
+		c.frame.maxTemps = max(c.frame.maxTemps, c.frame.numTemps)
+		c.frame.numTemps = slots
+	}()
+
+	count := newSlot()
+	c.compileExpr(loop.start)
+	store(count)
+	pushLimit := func() { c.compileExpr(loop.stop) }
+	if _, literal := loop.stop.(*IntLiteral); !literal {
+		limit := newSlot()
+		c.compileExpr(loop.stop)
+		store(limit)
+		pushLimit = func() { b.EmitByte(vm.OpPushTemp, byte(limit)) }
+	}
+
+	loopLabel, endLabel := b.NewLabel(), b.NewLabel()
+	b.Mark(loopLabel)
+	b.EmitByte(vm.OpPushTemp, byte(count))
+	pushLimit()
+	if loop.step > 0 {
+		b.Emit(vm.OpSendLE)
+	} else {
+		b.Emit(vm.OpSendGE)
+	}
+	b.EmitJump(vm.OpJumpFalse, endLabel)
+
+	// The body's own names shadow those of the frame until it ends.
+	restore := c.shadow(append(append([]string{}, loop.body.Parameters...), loop.body.Temps...))
+	param := loop.body.Parameters[0]
+	if c.cellVars[param] || assigns(loop.body, param) {
+		slot := newSlot()
+		b.EmitByte(vm.OpPushTemp, byte(count))
+		if c.cellVars[param] {
+			b.Emit(vm.OpMakeCell)
+		}
+		store(slot)
+		c.frame.temps[param] = slot
+	} else {
+		c.frame.temps[param] = count
+	}
+	c.frame.cellInitialized[param] = true
+	seen := map[string]bool{param: true}
+	for _, temp := range loop.body.Temps {
+		if seen[temp] {
+			c.errorf("duplicate block variable name %q", temp)
+		}
+		seen[temp] = true
+		slot := newSlot()
+		b.Emit(vm.OpPushNil)
+		if c.cellVars[temp] {
+			b.Emit(vm.OpMakeCell)
+		}
+		store(slot)
+		c.frame.temps[temp] = slot
+		c.frame.cellInitialized[temp] = true
+	}
+	c.compileInlineBody(loop.body)
+	b.Emit(vm.OpPOP)
+	restore()
+
+	b.EmitByte(vm.OpPushTemp, byte(count))
+	c.compileInt(loop.step)
+	b.Emit(vm.OpSendPlus)
+	store(count)
+	b.EmitJump(vm.OpJump, loopLabel)
+	b.Mark(endLabel)
+	c.compileExpr(loop.start)
+}
+
+// shadow hides the frame's variables of the given names, and answers what
+// brings them back.
+func (c *Compiler) shadow(names []string) (restore func()) {
+	f := c.frame
+	args, temps, cells := maps.Clone(f.args), maps.Clone(f.temps), maps.Clone(f.cellInitialized)
+	for _, name := range names {
+		delete(f.args, name)
+		delete(f.temps, name)
+		delete(f.cellInitialized, name)
+	}
+	return func() { f.args, f.temps, f.cellInitialized = args, temps, cells }
+}
+
+// assigns reports whether anything in block assigns to a variable called name.
+func assigns(block *Block, name string) bool {
+	found := false
+	for _, stmt := range block.Statements {
+		Inspect(stmt, func(n Node) bool {
+			if a, ok := n.(*Assignment); ok && a.Variable == name {
+				found = true
+			}
+			return !found
+		})
+	}
+	return found
 }

@@ -18,8 +18,8 @@ import (
 type VMConfig struct {
 	MaxStackDepth   int // Operand stack depth limit (default: 131072)
 	MaxFrameDepth   int // Call frame depth limit (default: 8192)
-	InitialStack    int // Initial stack allocation (default: 2048)
-	InitialFrames   int // Initial frame allocation (default: 512)
+	InitialStack    int // Initial stack allocation (default: 128)
+	InitialFrames   int // Initial frame allocation (default: 16)
 	MailboxCapacity int // Process mailbox capacity (default: 4096)
 }
 
@@ -339,7 +339,7 @@ func (vm *VM) newRequestInterpreter() *Interpreter {
 	interp.Classes = vm.Classes
 	interp.globals = vm.globals
 	interp.vm = vm
-	interp.internWellKnownSelectors()
+	interp.wellKnownSelectors = vm.interpreter.wellKnownSelectors
 	return interp
 }
 

@@ -541,7 +541,7 @@ func (vm *VM) registerNumberLoops(c *Class) {
 		if start.IsSmallInt() && stop.IsSmallInt() && step.IsSmallInt() && step.SmallInt() != 0 {
 			last, by := stop.SmallInt(), step.SmallInt()
 			for n := start.SmallInt(); by > 0 && n <= last || by < 0 && n >= last; n += by {
-				v.valueOf(block, []Value{v.registry.NewIntegerValue(n)})
+				interp.valueWith(block, v.registry.NewIntegerValue(n))
 				if interp.unwinding {
 					return Nil
 				}
@@ -563,7 +563,7 @@ func (vm *VM) registerNumberLoops(c *Class) {
 			if interp.unwinding || past(each, stop) == True || interp.unwinding {
 				return start
 			}
-			v.valueOf(block, []Value{each})
+			interp.valueWith(block, each)
 			if interp.unwinding {
 				return Nil
 			}

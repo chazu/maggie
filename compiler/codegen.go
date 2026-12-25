@@ -37,7 +37,8 @@ type compilationFrame struct {
 	temps              map[string]int
 	args               map[string]int
 	numArgs            int
-	numTemps           int
+	numTemps           int // slots in use
+	maxTemps           int // most slots that inlined loops had in use, if more
 	inBlock            bool
 	enclosingBlockVars map[string]int
 	capturedVars       map[string]int
@@ -252,7 +253,7 @@ func (c *Compiler) CompileMethod(method *MethodDef) *vm.CompiledMethod {
 
 	// Build the method
 	b := vm.NewCompiledMethodBuilder(method.Selector, c.frame.numArgs)
-	b.SetNumTemps(c.frame.numTemps)
+	b.SetNumTemps(max(c.frame.numTemps, c.frame.maxTemps))
 
 	// Copy bytecode
 	for _, code := range c.frame.builder.Bytes() {
@@ -995,7 +996,7 @@ func (c *Compiler) compileBlock(block *Block) {
 	// Create BlockMethod with its own literals
 	blockMethod := &vm.BlockMethod{
 		Arity:       c.frame.numArgs,
-		NumTemps:    c.frame.numTemps,
+		NumTemps:    max(c.frame.numTemps, c.frame.maxTemps),
 		NumCaptures: numCaptures,
 		Bytecode:    bytecode,
 		Literals:    c.frame.literals,
@@ -1162,6 +1163,7 @@ func (c *Compiler) findCellVariables(method *MethodDef) map[string]bool {
 	// block skipped here is guaranteed to be inlined there.
 	var walkNode func(n Node, depth int)
 	var walkStmts func(stmts []Stmt, depth int)
+	var walkBlock func(blk *Block, depth int)
 
 	walkNode = func(n Node, depth int) {
 		Inspect(n, func(m Node) bool {
@@ -1191,18 +1193,16 @@ func (c *Compiler) findCellVariables(method *MethodDef) map[string]bool {
 				return false // value walked above
 			case *KeywordMessage:
 				if parts, ok := keywordInlineParts(e); ok {
-					isLoop := e.Selector == "whileTrue:" || e.Selector == "whileFalse:"
-					if isLoop {
-						loops = append(loops, activeLoop{e, depth})
-					}
 					for _, sub := range parts.exprs {
 						walkNode(sub, depth)
 					}
-					for _, blk := range parts.blocks {
-						// Inlinable blocks have no params/temps to register.
-						walkStmts(blk.Statements, depth)
+					if parts.loop {
+						loops = append(loops, activeLoop{e, depth})
 					}
-					if isLoop {
+					for _, blk := range parts.blocks {
+						walkBlock(blk, depth)
+					}
+					if parts.loop {
 						loops = loops[:len(loops)-1]
 					}
 					return false // handled recursion ourselves
@@ -1215,36 +1215,37 @@ func (c *Compiler) findCellVariables(method *MethodDef) map[string]bool {
 					return false
 				}
 			case *Block:
-				// Register this block's parameters and temps at depth+1,
-				// walk its body at that depth, then record which of them
-				// need cells and restore whatever those names meant outside.
-				// Entries are keyed by bare name, so without the restore a
-				// sibling block reusing a name (:x, :each, | t |) overwrote
-				// an earlier variable's record and lost its cell.
-				names := make([]string, 0, len(e.Parameters)+len(e.Temps))
-				names = append(append(names, e.Parameters...), e.Temps...)
-				saved := make(map[string]*varInfo, len(names))
-				for _, name := range names {
-					if _, done := saved[name]; !done {
-						saved[name] = varInfos[name]
-					}
-					varInfos[name] = &varInfo{blockDepth: depth + 1}
-				}
-				walkStmts(e.Statements, depth+1)
-				for name, prev := range saved {
-					if needsCell(varInfos[name]) {
-						cellVars[name] = true
-					}
-					if prev == nil {
-						delete(varInfos, name)
-					} else {
-						varInfos[name] = prev
-					}
-				}
+				walkBlock(e, depth+1)
 				return false // handled recursion ourselves
 			}
 			return true
 		})
+	}
+
+	// walkBlock registers a block's parameters and temps at depth, walks its
+	// body, then records which of them need cells and restores whatever those
+	// names meant outside. Entries are keyed by bare name, so without the
+	// restore a sibling block reusing a name (:x, :each, | t |) overwrote an
+	// earlier variable's record and lost its cell.
+	walkBlock = func(blk *Block, depth int) {
+		saved := make(map[string]*varInfo, len(blk.Parameters)+len(blk.Temps))
+		for _, name := range append(append([]string{}, blk.Parameters...), blk.Temps...) {
+			if _, done := saved[name]; !done {
+				saved[name] = varInfos[name]
+			}
+			varInfos[name] = &varInfo{blockDepth: depth}
+		}
+		walkStmts(blk.Statements, depth)
+		for name, prev := range saved {
+			if needsCell(varInfos[name]) {
+				cellVars[name] = true
+			}
+			if prev == nil {
+				delete(varInfos, name)
+			} else {
+				varInfos[name] = prev
+			}
+		}
 	}
 
 	walkStmts = func(stmts []Stmt, depth int) {

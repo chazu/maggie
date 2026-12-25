@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -147,5 +148,6 @@ func (vm *VM) valueOf(valuable Value, args []Value) Value {
 	if len(args) > 0 {
 		selector = strings.Repeat("value:", len(args))
 	}
-	return vm.Send(valuable, selector, args)
+	// The clone keeps args from escaping, so that callers need not allocate it.
+	return vm.Send(valuable, selector, slices.Clone(args))
 }

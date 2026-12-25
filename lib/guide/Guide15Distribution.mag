@@ -983,7 +983,7 @@ Guide15Distribution subclass: Object
 
   5. **Rehydrate** -- `RehydrateFromStore` compiles the received source
      text into runnable classes and methods, installs them in the VM's
-     ClassTable and Globals, and invalidates inline caches.
+     ClassTable and Globals.
 
   6. **Execute** -- the remote node resolves the block's method by hash,
      deserializes the captured variables, and executes the block in a
@@ -1046,12 +1046,6 @@ Guide15Distribution subclass: Object
     text is parsed, compiled, and installed in the class VTable. Each
     compiled method's content hash is recomputed and verified against
     the stored hash. A mismatch aborts rehydration with an error.
-
-  - **Phase 3: Cache invalidation** -- after all methods are installed,
-    `InvalidateAllCaches` clears all inline caches across the VM. This
-    ensures that call sites which previously dispatched to old (or nil)
-    methods will re-resolve on next dispatch. Cache repopulation is
-    automatic and has no correctness impact.
 
   Rehydrated classes are tracked by the VM. The `Sandbox isRehydrated:`
   method can query whether a class was received from the network (see

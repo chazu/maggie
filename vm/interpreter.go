@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/big"
+	"slices"
 	"sync/atomic"
 	"unsafe"
 )
@@ -66,8 +67,8 @@ func (f *CallFrame) Self() Value {
 const (
 	DefaultMaxStackDepth = 131072 // Maximum operand stack depth
 	DefaultMaxFrameDepth = 8192   // Maximum call frame depth
-	DefaultInitialStack  = 2048   // Initial stack allocation
-	DefaultInitialFrames = 512    // Initial frame allocation
+	DefaultInitialStack  = 128    // Initial stack allocation; every process has one
+	DefaultInitialFrames = 16     // Initial frame allocation
 )
 
 // Interpreter executes Maggie bytecode.
@@ -124,7 +125,11 @@ type Interpreter struct {
 	exceptionHandlers *ExceptionHandler // Stack of installed exception handlers
 	handlingOverflow  bool              // a StackOverflow handler is running
 
-	// Well-known selector IDs (cached for fast dispatch)
+	wellKnownSelectors
+}
+
+// wellKnownSelectors holds the IDs of selectors that have opcodes.
+type wellKnownSelectors struct {
 	selectorPlus   int
 	selectorMinus  int
 	selectorTimes  int
@@ -290,13 +295,16 @@ func (i *Interpreter) StackTrace() string {
 
 func (i *Interpreter) push(v Value) {
 	if i.sp >= len(i.stack) {
-		// Grow the stack dynamically instead of panicking
-		newStack := make([]Value, len(i.stack)*2)
-		copy(newStack, i.stack)
-		i.stack = newStack
+		i.growStack()
 	}
 	i.stack[i.sp] = v
 	i.sp++
+}
+
+func (i *Interpreter) growStack() {
+	stack := make([]Value, 2*len(i.stack))
+	copy(stack, i.stack)
+	i.stack = stack
 }
 
 func (i *Interpreter) pop() Value {
@@ -420,6 +428,20 @@ func (i *Interpreter) frameAlive(fp int, serial uint64) bool {
 	return fp >= 0 && fp <= i.fp && i.frames[fp].serial == serial
 }
 
+// pushTemps pushes a frame's arguments, then nil for each of its other temps.
+// args may lie on the stack just above sp.
+func (i *Interpreter) pushTemps(args []Value, count int) {
+	count = max(count, len(args))
+	for i.sp+count > len(i.stack) {
+		i.growStack()
+	}
+	temps := i.stack[i.sp : i.sp+count]
+	for j := copy(temps, args); j < count; j++ {
+		temps[j] = Nil
+	}
+	i.sp += count
+}
+
 func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []Value) {
 	i.checkFrameOverflow()
 	i.checkKilled()
@@ -435,13 +457,7 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	// Save the base pointer for this frame
 	bp := i.sp
 
-	// Push temps (args first, then locals initialized to nil)
-	for _, arg := range args {
-		i.push(arg)
-	}
-	for j := len(args); j < method.NumTemps; j++ {
-		i.push(Nil)
-	}
+	i.pushTemps(args, method.NumTemps)
 
 	f := &i.frames[i.fp]
 	f.Method = method
@@ -477,13 +493,7 @@ func (i *Interpreter) pushBlockFrame(bv *BlockValue, args []Value) {
 
 	bp := i.sp
 
-	// Push temps (args first, then locals initialized to nil)
-	for _, arg := range args {
-		i.push(arg)
-	}
-	for j := len(args); j < block.NumTemps; j++ {
-		i.push(Nil)
-	}
+	i.pushTemps(args, block.NumTemps)
 
 	f := &i.frames[i.fp]
 	f.Method = nil   // block frame
@@ -614,13 +624,16 @@ func (i *Interpreter) runFrame() Value {
 	// dispatched instruction. A debugger attaching mid-frame is observed at the
 	// next frame boundary (send/call).
 	debugActive := i.vm != nil && i.vm.Debugger != nil && i.vm.Debugger.IsActive()
-	for {
-		frame := &i.frames[i.fp]
-		bc := frame.Bytecode()
-		literals := frame.Literals()
-		isBlock := frame.IsBlock()
+reload:
+	// A send may move the frames, so whatever may send comes back here.
+	frame := &i.frames[i.fp]
+	bc := frame.Bytecode()
+	literals := frame.Literals()
+	isBlock := frame.IsBlock()
+	ip, bp := frame.IP, frame.BP
 
-		if frame.IP >= len(bc) {
+	for {
+		if ip >= len(bc) {
 			// Implicit return at end of frame
 			receiver := frame.Receiver // save before popFrame zeroes the frame
 			i.popFrame()
@@ -633,6 +646,7 @@ func (i *Interpreter) runFrame() Value {
 		// --- Debugger hook ---
 		// Check for breakpoints / stepping when debugger is active.
 		if debugActive {
+			frame.IP = ip
 			var loc *SourceLoc
 			className := ""
 			methodName := ""
@@ -660,117 +674,122 @@ func (i *Interpreter) runFrame() Value {
 			}
 		}
 
-		op := Opcode(bc[frame.IP])
-		frame.IP++
+		op := Opcode(bc[ip])
+		ip++
 
+		// These never send, so they work on ip and leave frame alone.
 		switch op {
-		// --- Stack operations ---
 		case OpNOP:
 			// Do nothing
+			continue
 
 		case OpPOP:
 			i.pop()
+			continue
 
 		case OpDUP:
 			i.push(i.top())
+			continue
 
-		// --- Push constants ---
 		case OpPushNil:
 			i.push(Nil)
+			continue
 
 		case OpPushTrue:
 			i.push(True)
+			continue
 
 		case OpPushFalse:
 			i.push(False)
+			continue
 
 		case OpPushSelf:
 			i.push(frame.Self())
+			continue
 
 		case OpPushInt8:
-			val := int8(bc[frame.IP])
-			frame.IP++
+			val := int8(bc[ip])
+			ip++
 			i.push(FromSmallInt(int64(val)))
+			continue
 
 		case OpPushInt32:
-			val := int32(binary.LittleEndian.Uint32(bc[frame.IP:]))
-			frame.IP += 4
+			val := int32(binary.LittleEndian.Uint32(bc[ip:]))
+			ip += 4
 			i.push(FromSmallInt(int64(val)))
+			continue
 
 		case OpPushLiteral:
-			idx := binary.LittleEndian.Uint16(bc[frame.IP:])
-			frame.IP += 2
+			idx := binary.LittleEndian.Uint16(bc[ip:])
+			ip += 2
 			if int(idx) >= len(literals) {
 				panic(fmt.Sprintf("runFrame: literal index %d out of bounds (len=%d)",
 					idx, len(literals)))
 			}
 			i.push(literals[idx])
+			continue
 
 		case OpPushFloat:
-			bits := binary.LittleEndian.Uint64(bc[frame.IP:])
-			frame.IP += 8
+			bits := binary.LittleEndian.Uint64(bc[ip:])
+			ip += 8
 			i.push(Value{hi: bits})
+			continue
 
-		case OpPushContext:
-			// Create a reified context (thisContext) representing the current execution state
-			ctx := i.createContext(frame)
-			i.push(i.vm.registry.RegisterContextValue(ctx))
-
-		// --- Variables ---
 		case OpPushTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			i.push(i.getTemp(int(idx)))
+			idx := bc[ip]
+			ip++
+			i.push(i.stack[bp+int(idx)])
+			continue
 
 		case OpStoreTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			i.setTemp(int(idx), i.top())
+			idx := bc[ip]
+			ip++
+			i.stack[bp+int(idx)] = i.top()
+			continue
 
 		case OpPushIvar:
-			idx := bc[frame.IP]
-			frame.IP++
+			idx := bc[ip]
+			ip++
 			obj := instanceVars(frame.Self())
 			if obj != nil && int(idx) < obj.NumSlots() {
 				i.push(obj.GetSlot(int(idx)))
 			} else {
 				i.push(Nil)
 			}
+			continue
 
 		case OpStoreIvar:
-			idx := bc[frame.IP]
-			frame.IP++
+			idx := bc[ip]
+			ip++
 			obj := instanceVars(frame.Self())
 			if obj != nil && int(idx) < obj.NumSlots() {
 				obj.SetSlot(int(idx), i.top())
 			}
-
-		case OpPushGlobal:
-			i.execPushGlobal(frame, bc, literals)
-
-		case OpStoreGlobal:
-			i.execStoreGlobal(frame, bc, literals)
+			continue
 
 		case OpPushCaptured:
-			idx := bc[frame.IP]
-			frame.IP++
+			idx := bc[ip]
+			ip++
 			if int(idx) < len(frame.Captures) {
 				i.push(frame.Captures[idx])
 			} else {
 				i.push(Nil)
 			}
+			continue
 
 		case OpStoreCaptured:
-			idx := bc[frame.IP]
-			frame.IP++
+			idx := bc[ip]
+			ip++
 			if int(idx) < len(frame.Captures) {
 				frame.Captures[idx] = i.top()
 			}
+			continue
 
 		case OpMakeCell:
 			// Pop value from stack, create a cell containing it, push cell reference
 			val := i.pop()
 			i.push(NewCell(val))
+			continue
 
 		case OpCellGet:
 			// Pop cell reference, push the value contained in the cell
@@ -782,6 +801,7 @@ func (i *Interpreter) runFrame() Value {
 				// If not a cell, just push the value back (graceful degradation)
 				i.push(cellRef)
 			}
+			continue
 
 		case OpCellSet:
 			// Stack: [... cell value] -> [... value]
@@ -792,6 +812,143 @@ func (i *Interpreter) runFrame() Value {
 				cellRef.CellSet(val)
 			}
 			i.push(val)
+			continue
+
+		case OpSendPlus:
+			if a, b, ok := i.smallInts(); ok {
+				if sum := a + b; (sum^a)&(sum^b) >= 0 {
+					i.replaceTwo(shiftedSmallInt(sum))
+					continue
+				}
+			}
+
+		case OpSendMinus:
+			if a, b, ok := i.smallInts(); ok {
+				if diff := a - b; (a^b)&(a^diff) >= 0 {
+					i.replaceTwo(shiftedSmallInt(diff))
+					continue
+				}
+			}
+
+		case OpSendLT:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a < b))
+				continue
+			}
+
+		case OpSendGT:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a > b))
+				continue
+			}
+
+		case OpSendLE:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a <= b))
+				continue
+			}
+
+		case OpSendGE:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a >= b))
+				continue
+			}
+
+		case OpSendEQ:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a == b))
+				continue
+			}
+
+		case OpSendNE:
+			if a, b, ok := i.smallInts(); ok {
+				i.replaceTwo(boolValue(a != b))
+				continue
+			}
+
+		case OpJump:
+			offset := int16(binary.LittleEndian.Uint16(bc[ip:]))
+			ip += 2
+			ip += int(offset)
+			if offset < 0 {
+				// Backward jump: an inlined loop that may never send.
+				i.checkKilled()
+			}
+			continue
+
+		case OpJumpTrue:
+			if cond := i.top(); cond == True {
+				i.sp--
+				ip += 2 + int(int16(binary.LittleEndian.Uint16(bc[ip:])))
+				continue
+			} else if cond == False {
+				i.sp--
+				ip += 2
+				continue
+			}
+
+		case OpJumpFalse:
+			if cond := i.top(); cond == False {
+				i.sp--
+				ip += 2 + int(int16(binary.LittleEndian.Uint16(bc[ip:])))
+				continue
+			} else if cond == True {
+				i.sp--
+				ip += 2
+				continue
+			}
+
+		case OpJumpNil:
+			offset := int16(binary.LittleEndian.Uint16(bc[ip:]))
+			ip += 2
+			cond := i.pop()
+			if cond == Nil {
+				ip += int(offset)
+			}
+			continue
+
+		case OpJumpNotNil:
+			offset := int16(binary.LittleEndian.Uint16(bc[ip:]))
+			ip += 2
+			cond := i.pop()
+			if cond != Nil {
+				ip += int(offset)
+			}
+			continue
+
+		case OpCaptureTemp:
+			idx := bc[ip]
+			ip++
+			i.push(i.stack[bp+int(idx)])
+			continue
+
+		case OpCaptureIvar:
+			idx := bc[ip]
+			ip++
+			obj := instanceVars(frame.Self())
+			if obj != nil {
+				i.push(obj.GetSlot(int(idx)))
+			} else {
+				i.push(Nil)
+			}
+			continue
+		}
+
+		// The rest may send, which looks at frame.IP and may move the frames.
+		frame.IP = ip
+		switch op {
+		// --- Push constants ---
+		case OpPushContext:
+			// Create a reified context (thisContext) representing the current execution state
+			ctx := i.createContext(frame)
+			i.push(i.vm.registry.RegisterContextValue(ctx))
+
+		// --- Variables ---
+		case OpPushGlobal:
+			i.execPushGlobal(frame, bc, literals)
+
+		case OpStoreGlobal:
+			i.execStoreGlobal(frame, bc, literals)
 
 		case OpPushClassVar:
 			i.execPushClassVar(frame, bc, literals)
@@ -815,7 +972,7 @@ func (i *Interpreter) runFrame() Value {
 		case OpTailSend:
 			result, doContinue, doReturn := i.execTailSend(frame, bc, isBlock)
 			if doContinue {
-				continue
+				goto reload
 			}
 			if doReturn {
 				return Nil
@@ -933,16 +1090,15 @@ func (i *Interpreter) runFrame() Value {
 			}
 
 		case OpSendValue:
-			if result, doReturn := i.execOptimizedUnarySend(i.primitiveValue); doReturn {
+			result := i.sendValue(0)
+			if i.unwinding {
+				i.popFrame()
 				return Nil
-			} else {
-				i.push(result)
 			}
+			i.push(result)
 
 		case OpSendValue1:
-			arg := i.pop()
-			rcvr := i.pop()
-			result := i.primitiveValue1(rcvr, arg)
+			result := i.sendValue(1)
 			if i.unwinding {
 				i.popFrame()
 				return Nil
@@ -950,10 +1106,7 @@ func (i *Interpreter) runFrame() Value {
 			i.push(result)
 
 		case OpSendValue2:
-			arg2 := i.pop()
-			arg1 := i.pop()
-			rcvr := i.pop()
-			result := i.primitiveValue2(rcvr, arg1, arg2)
+			result := i.sendValue(2)
 			if i.unwinding {
 				i.popFrame()
 				return Nil
@@ -975,53 +1128,19 @@ func (i *Interpreter) runFrame() Value {
 			}
 
 		// --- Control flow ---
-		case OpJump:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
-			frame.IP += 2
-			frame.IP += int(offset)
-			if offset < 0 {
-				// Backward jump: an inlined loop that may never send.
-				i.checkKilled()
-			}
-
 		case OpJumpTrue:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
+			// ST-80 blue-book jump semantics: inlined conditionals require an
+			// actual Boolean (matches the DNU a real ifTrue:/and: send would
+			// raise on a non-boolean).
 			frame.IP += 2
-			cond := i.pop()
-			if cond == True {
-				frame.IP += int(offset)
-			} else if cond != False {
-				// ST-80 blue-book jump semantics: inlined conditionals
-				// require an actual Boolean (matches the DNU a real
-				// ifTrue:/and: send would raise on a non-boolean).
-				i.signalMustBeBoolean(cond)
-			}
+			i.signalMustBeBoolean(i.pop())
 
 		case OpJumpFalse:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
+			// ST-80 blue-book jump semantics: inlined conditionals require an
+			// actual Boolean (matches the DNU a real ifTrue:/and: send would
+			// raise on a non-boolean).
 			frame.IP += 2
-			cond := i.pop()
-			if cond == False {
-				frame.IP += int(offset)
-			} else if cond != True {
-				i.signalMustBeBoolean(cond)
-			}
-
-		case OpJumpNil:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
-			frame.IP += 2
-			cond := i.pop()
-			if cond == Nil {
-				frame.IP += int(offset)
-			}
-
-		case OpJumpNotNil:
-			offset := int16(binary.LittleEndian.Uint16(bc[frame.IP:]))
-			frame.IP += 2
-			cond := i.pop()
-			if cond != Nil {
-				frame.IP += int(offset)
-			}
+			i.signalMustBeBoolean(i.pop())
 
 		// --- Returns ---
 		case OpReturnTop:
@@ -1045,21 +1164,6 @@ func (i *Interpreter) runFrame() Value {
 		// --- Blocks ---
 		case OpCreateBlock:
 			i.execCreateBlock(frame, bc, isBlock)
-
-		case OpCaptureTemp:
-			idx := bc[frame.IP]
-			frame.IP++
-			i.push(i.getTemp(int(idx)))
-
-		case OpCaptureIvar:
-			idx := bc[frame.IP]
-			frame.IP++
-			obj := instanceVars(frame.Self())
-			if obj != nil {
-				i.push(obj.GetSlot(int(idx)))
-			} else {
-				i.push(Nil)
-			}
 
 		// --- Object creation ---
 		case OpCreateArray:
@@ -1099,7 +1203,60 @@ func (i *Interpreter) runFrame() Value {
 		default:
 			panic(fmt.Sprintf("unknown opcode: %02X (%s)", op, op))
 		}
+		goto reload
 	}
+}
+
+// smallInts answers the two topmost values, shifted left by 16 bits so that
+// their signs and overflow are those of an int64, if both are SmallIntegers.
+func (i *Interpreter) smallInts() (a, b int64, ok bool) {
+	if i.sp < 2 {
+		return 0, 0, false
+	}
+	x, y := &i.stack[i.sp-2], &i.stack[i.sp-1]
+	if !x.IsSmallInt() || !y.IsSmallInt() {
+		return 0, 0, false
+	}
+	return int64(x.hi << 16), int64(y.hi << 16), true
+}
+
+func shiftedSmallInt(n int64) Value {
+	return Value{hi: nanBits | tagInt | uint64(n)>>16}
+}
+
+func boolValue(b bool) Value {
+	if b {
+		return True
+	}
+	return False
+}
+
+// replaceTwo pops two values and pushes one.
+func (i *Interpreter) replaceTwo(v Value) {
+	i.sp--
+	i.stack[i.sp-1] = v
+}
+
+// valueWith evaluates valuable with one argument. i must be the interpreter
+// of the current goroutine.
+func (i *Interpreter) valueWith(valuable, arg Value) Value {
+	i.push(valuable)
+	i.push(arg)
+	return i.sendValue(1)
+}
+
+// sendValue sends value, value: or value:value: to what lies under its argc
+// arguments on the stack.
+func (i *Interpreter) sendValue(argc int) Value {
+	args := i.peekN(argc)
+	i.dropN(argc)
+	rcvr := i.pop()
+	if bv := rcvr.blockPtr(); bv != nil && bv.Block.Arity == argc {
+		// As in send, the frame may overwrite args as it copies them.
+		i.pushBlockFrame(bv, args)
+		return i.runFrame()
+	}
+	return i.vm.valueOf(rcvr, slices.Clone(args))
 }
 
 // ---------------------------------------------------------------------------
@@ -1107,7 +1264,6 @@ func (i *Interpreter) runFrame() Value {
 // ---------------------------------------------------------------------------
 
 // send performs a message send via VTable lookup.
-// Uses inline caching for faster dispatch on monomorphic call sites.
 func (i *Interpreter) send(selector int, argc int) (result Value) {
 	// peekN returns a zero-allocation view into the stack.
 	// Safe for pushFrame (which copies values individually) and for
@@ -1124,44 +1280,9 @@ func (i *Interpreter) send(selector int, argc int) (result Value) {
 		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
-	// Get receiver's class for inline cache lookup
-	receiverClass := vt.Class()
-
-	// Try inline cache first (if we have a calling method context)
-	var method Method
-	var ic *InlineCache
-
-	callerFrame := &i.frames[i.fp]
-	if callerFrame.Method != nil && !callerFrame.IsBlock() {
-		// Calculate call site PC (IP is past the SEND instruction)
-		// OpSend = 1 byte opcode + 2 byte selector + 1 byte argc = 4 bytes
-		callSitePC := callerFrame.IP - 4
-
-		// Look up the pre-built inline cache for this call site. The
-		// table is built once on first dispatch by scanning the method's
-		// bytecode for OpSend instructions; it is immutable thereafter,
-		// so the lookup is race-free under concurrent dispatch.
-		ic = callerFrame.Method.GetInlineCaches().Get(callSitePC)
-
-		if ic != nil {
-			if cachedMethod := ic.Lookup(receiverClass); cachedMethod != nil {
-				method = cachedMethod
-			}
-		}
-	}
-
-	// Cache miss - do full vtable lookup
+	method := vt.Lookup(selector)
 	if method == nil {
-		epoch := methodEpoch.Load() // before the lookup; see UpdateAt
-		method = vt.Lookup(selector)
-		if method == nil {
-			return i.sendDoesNotUnderstand(rcvr, selector, args)
-		}
-
-		// Update cache on miss
-		if ic != nil {
-			ic.UpdateAt(receiverClass, method, epoch)
-		}
+		return i.sendDoesNotUnderstand(rcvr, selector, args)
 	}
 
 	// Check if it's a compiled method or primitive
@@ -1831,18 +1952,6 @@ func (i *Interpreter) primitiveAtPut(rcvr, idx, val Value) Value {
 
 func (i *Interpreter) primitiveSize(rcvr Value) Value {
 	return i.sendUnaryFallback(rcvr, i.selectorSize)
-}
-
-func (i *Interpreter) primitiveValue(rcvr Value) Value {
-	return i.vm.valueOf(rcvr, nil)
-}
-
-func (i *Interpreter) primitiveValue1(rcvr Value, arg Value) Value {
-	return i.vm.valueOf(rcvr, []Value{arg})
-}
-
-func (i *Interpreter) primitiveValue2(rcvr, arg1, arg2 Value) Value {
-	return i.vm.valueOf(rcvr, []Value{arg1, arg2})
 }
 
 func (i *Interpreter) primitiveNew(rcvr Value) Value {

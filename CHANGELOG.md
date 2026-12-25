@@ -71,6 +71,13 @@ membership, HashRing and DistributedSupervisor. The `mag` binary shrinks from
 - `HttpServer listen` takes the port before `start` serves it, and port 0 lets
   the system choose one.
 
+**Speed**
+- `to:do:` from an integer literal compiles inline, integer arithmetic stays
+  in the interpreter loop, and starting a process costs about 7 µs instead of
+  50. Loops, blocks and collections run 1.3 to 2.5 times faster.
+- `mag` lets the heap grow to three times what is live before it collects,
+  not twice. Set `GOGC` to choose another percentage.
+
 **Tools**
 - A `.mag` file named on the command line can be a script: definitions first,
   if any, then statements. `System args` holds what follows `--`.

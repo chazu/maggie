@@ -19,8 +19,8 @@ import "sync/atomic"
 //
 // Because a snapshot flattens the whole chain, a mutation must invalidate
 // the snapshots of every subclass too, not just the mutated vtable's. That
-// is what methodEpoch is for: every mutation bumps it, and a snapshot (or
-// inline cache entry) built under an older epoch is treated as a miss.
+// is what methodEpoch is for: every mutation bumps it, and a snapshot built
+// under an older epoch is treated as a miss.
 //
 // Concurrency model:
 //   - Readers (Lookup) do one atomic.Pointer.Load on snap. No mutex on
@@ -44,14 +44,14 @@ func vtSelectorHash(sel int) uint32 {
 }
 
 // methodEpoch counts method-table mutations (AddMethod / RemoveMethod /
-// SetParent) across all vtables. Dispatch snapshots and inline caches record
+// SetParent) across all vtables. Dispatch snapshots record
 // the epoch they were built under and are rebuilt once it moves on, so a
 // method added, redefined or removed on a superclass is seen by every
-// subclass and every call site. Mutations are rare after image load, so the
+// subclass. Mutations are rare after image load, so the
 // resulting global invalidation costs little.
 var methodEpoch atomic.Uint64
 
-// bumpMethodEpoch invalidates every dispatch snapshot and inline cache.
+// bumpMethodEpoch invalidates every dispatch snapshot.
 func bumpMethodEpoch() {
 	methodEpoch.Add(1)
 }

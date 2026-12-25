@@ -1,3 +1,0 @@
-goos: darwin
-goarch: arm64
-[103 more lines]

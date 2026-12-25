@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"runtime/pprof"
 	"slices"
 	"strconv"
@@ -96,6 +97,12 @@ func reorderArgs(args []string) []string {
 }
 
 func main() {
+	// Programs in Maggie make many short-lived objects, and most have little
+	// that lives long. Collecting half as often as Go does by default costs
+	// little memory and makes them up to a third faster.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(200)
+	}
 	os.Exit(run())
 }
 
