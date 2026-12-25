@@ -80,17 +80,6 @@ ByteArray subclass: SequenceableCollection
   """
   method: asString ^<String> [ <primitive> ]
 
-  """
-  Answer the bytes in hexadecimal.
-
-  ```test
-  #[1 255] hex >>> '01ff'
-  ```
-  """
-  method: hex ^<String> [
-      ^(self collect: [:each | (each printString: 16) asLowercase padLeft: 2 with: $0]) join: ''
-  ]
-
   method: asByteArray ^<ByteArray> [ ^self ]
 
   """

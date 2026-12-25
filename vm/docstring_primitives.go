@@ -72,10 +72,7 @@ func (vm *VM) registerDocstringPrimitives() {
 			return Nil
 		}
 
-		selName := v.valueToString(selector)
-		if selName == "" {
-			return Nil
-		}
+		selName := v.stringArg("help:", 1, selector)
 
 		m, owner := findMethodForHelp(cls, selName)
 		if m == nil {
@@ -94,10 +91,7 @@ func (vm *VM) registerDocstringPrimitives() {
 			return Nil
 		}
 
-		selName := v.valueToString(selector)
-		if selName == "" {
-			return Nil
-		}
+		selName := v.stringArg("methodDocFor:", 1, selector)
 
 		m, _ := findMethodForHelp(cls, selName)
 		if m == nil {

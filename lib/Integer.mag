@@ -240,15 +240,6 @@ Integer subclass: Number
   method: printString: base <Integer> ^<String> [ <primitive> ]
 
   """
-  The same as printString:.
-
-  ```test
-  5 printStringBase: 2 >>> '101'
-  ```
-  """
-  method: printStringBase: base <Integer> ^<String> [ ^self printString: base ]
-
-  """
   Answer the receiver as a literal in the given base.
 
   ```test

@@ -37,3 +37,21 @@ True subclass: Boolean
 
   """Return true if both are the same boolean value."""
   method: eqv: other <Boolean> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether both are true. The argument is evaluated in any case: see and:.
+
+  ```test
+  true & false >>> false
+  ```
+  """
+  method: & aBoolean <Boolean> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether either is true. The argument is evaluated in any case: see or:.
+
+  ```test
+  true | true >>> true
+  ```
+  """
+  method: | aBoolean <Boolean> ^<Boolean> [ <primitive> ]

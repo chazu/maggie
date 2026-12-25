@@ -29,7 +29,6 @@
 1024 bitShift: -3 ==> 128
 255 printString: 16 ==> 'FF'
 255 radix: 16 ==> '16rFF'
-255 printStringBase: 2 ==> '11111111'
 16rFF ==> 255
 2r1010 ==> 10
 65 asCharacter ==> $A

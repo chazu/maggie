@@ -1,87 +1,39 @@
 package vm
 
-import "testing"
+import (
+	"math/rand/v2"
+	"testing"
+)
 
-func TestProquintEncodeDecode(t *testing.T) {
-	vm := NewVM()
-
-	// Encode 0 → "babab-babab" (two quintuplets for 32-bit)
-	pqClass := vm.classValue(vm.Classes.Lookup("Proquint"))
-	result := vm.Send(pqClass, "encode:", []Value{FromSmallInt(0)})
-	s := vm.registry.GetStringContent(result)
-	if s != "babab-babab" {
-		t.Errorf("encode: 0 → %q, want 'babab-babab'", s)
-	}
-
-	// Decode "babab-babab" → 0
-	result = vm.Send(pqClass, "decode:", []Value{vm.registry.NewStringValue("babab-babab")})
-	if !result.IsSmallInt() || result.SmallInt() != 0 {
-		t.Errorf("decode: 'babab-babab' → %v, want 0", result)
-	}
-}
-
-func TestProquintRoundtrip(t *testing.T) {
-	vm := NewVM()
-	pqClass := vm.classValue(vm.Classes.Lookup("Proquint"))
-
-	for _, n := range []int64{0, 1, 255, 65535, 1000000, 0xFFFFFFFF} {
-		encoded := vm.Send(pqClass, "encode:", []Value{FromSmallInt(n)})
-		decoded := vm.Send(pqClass, "decode:", []Value{encoded})
-		if !decoded.IsSmallInt() || decoded.SmallInt() != n {
-			t.Errorf("roundtrip(%d): got %v", n, decoded)
+// The examples are those of the proposal.
+func TestProquint(t *testing.T) {
+	for _, c := range []struct {
+		n     uint64
+		words int
+		want  string
+	}{
+		{0x7f000001, 2, "lusab-babad"}, // 127.0.0.1
+		{0x3f54dcc1, 2, "gutih-tugad"}, // 63.84.220.193
+		{0xd82344d7, 2, "tobog-higil"}, // 216.35.68.215
+		{0xffffffff, 2, "zuzuz-zuzuz"},
+		{0x7f000001, 4, "babab-babab-lusab-babad"},
+	} {
+		if got := proquint(c.n, c.words); got != c.want {
+			t.Errorf("%#x is %s, want %s", c.n, got, c.want)
+		}
+		if got, err := parseProquint(c.want, c.words); got != c.n || err != nil {
+			t.Errorf("%s is %#x (%v), want %#x", c.want, got, err, c.n)
 		}
 	}
-}
-
-func TestProquintRandom(t *testing.T) {
-	vm := NewVM()
-	pqClass := vm.classValue(vm.Classes.Lookup("Proquint"))
-
-	r1 := vm.Send(pqClass, "random", nil)
-	r2 := vm.Send(pqClass, "random", nil)
-
-	s1 := vm.registry.GetStringContent(r1)
-	s2 := vm.registry.GetStringContent(r2)
-
-	if s1 == "" || s2 == "" {
-		t.Error("random should return non-empty strings")
+	for range 1000 {
+		n := rand.Uint64()
+		if got, err := parseProquint(proquint(n, 4), 4); got != n || err != nil {
+			t.Fatalf("%#x comes back as %#x (%v)", n, got, err)
+		}
 	}
-	// Not strictly guaranteed to differ, but astronomically unlikely for 32-bit random
-	if s1 == s2 {
-		t.Logf("Warning: two random proquints were identical: %s", s1)
-	}
-}
-
-func TestProquint64(t *testing.T) {
-	vm := NewVM()
-	pqClass := vm.classValue(vm.Classes.Lookup("Proquint"))
-
-	result := vm.Send(pqClass, "encode64:", []Value{FromSmallInt(0)})
-	s := vm.registry.GetStringContent(result)
-	if s == "" {
-		t.Error("encode64: 0 should return non-empty string")
-	}
-
-	decoded := vm.Send(pqClass, "decode64:", []Value{result})
-	if !decoded.IsSmallInt() || decoded.SmallInt() != 0 {
-		t.Errorf("decode64 roundtrip: got %v, want 0", decoded)
-	}
-}
-
-func TestProquintEncodeHex(t *testing.T) {
-	vm := NewVM()
-	pqClass := vm.classValue(vm.Classes.Lookup("Proquint"))
-
-	hexVal := vm.registry.NewStringValue("7f000001") // 127.0.0.1
-	result := vm.Send(pqClass, "encodeHex:", []Value{hexVal})
-	s := vm.registry.GetStringContent(result)
-	if s == "" {
-		t.Error("encodeHex: should return non-empty string")
-	}
-
-	// Decode it back via decode: (it's a 32-bit value)
-	decoded := vm.Send(pqClass, "decode:", []Value{result})
-	if !decoded.IsSmallInt() || decoded.SmallInt() != 0x7f000001 {
-		t.Errorf("encodeHex roundtrip: got %v, want %d", decoded, 0x7f000001)
+	for _, s := range []string{"", "lusab", "lusab-babad-babab", "lusab_babad", "lusab-babaq", "lasub-bbbad", "LUSAB-BABAD"} {
+		if n, err := parseProquint(s, 2); err == nil {
+			t.Errorf("%q is %#x", s, n)
+		}
 	}
 }

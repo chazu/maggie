@@ -11,3 +11,17 @@ WeakReference on: 3 ==> !TypeError
 (DateTime fromEpoch: 5) between: (DateTime fromEpoch: 1) and: (DateTime fromEpoch: 9) ==> true
 (DateTime fromEpoch: 5) < 6 ==> !TypeError
 DateTime new ==> !Error
+"What a selector or class has to be"
+3 respondsTo: #foo ==> false
+3 respondsTo: 4 ==> !TypeError
+Integer inheritsFrom: Number ==> true
+Integer inheritsFrom: 3 ==> !TypeError
+true & 3 ==> !TypeError
+false | nil ==> !TypeError
+"become:"
+| a b also | a := 1 -> 2. b := 3 @ 4. also := a. a become: b. {also. b} ==> #(3@4 1->2)
+| a | a := #(1 2 3) copy. a become: (1 -> 2). a ==> 1->2
+3 become: 4 ==> !PrimitiveError
+"Source and documentation"
+Association methodSourceFor: #key ==> 'method: key [ ^key ]'
+Object docString isNil ==> false

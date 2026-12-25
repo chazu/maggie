@@ -21,14 +21,14 @@ type restriction struct {
 // computes without reaching the world outside the process.
 var sandboxGlobals = nameSet(`
 	Array Association Bag BigInteger Block BlockCannotReturn Boolean ByteArray CancellationContext Channel
-	Character Class Collection CompiledMethod Compiler Context DateTime Dictionary Error Exception ExceptionSet
-	Failure False Float Fraction Future Halt IdentityDictionary IllegalResumeAttempt Integer Interval Json
-	JsonParseError JsonReader JsonWriter KeyNotFound Magnitude MailboxMessage Message MessageNotUnderstood
+	Character Class Collection CompilationError CompiledMethod Compiler Context DateTime Dictionary Error
+	Exception ExceptionSet Failure False Float Fraction Future Halt IdentityDictionary IllegalResumeAttempt
+	Integer Interval Json JsonReader JsonWriter KeyNotFound Magnitude MailboxMessage Message MessageNotUnderstood
 	Metaclass Mutex NotFound Notification Number Object OrderedCollection Point PrimitiveError Process Proquint
-	Random ReadStream ReadWriteStream Regex RemoteChannel RemoteError RemoteProcess RestrictedGlobal Result Semaphore SequenceableCollection Set Sha256
-	Signal SmallInteger SortedCollection StackOverflow Stream String SubclassResponsibility SubscriptOutOfBounds
-	Success Symbol Toml TomlParseError Transcript True TypeError UndefinedObject UndefinedVariable WaitGroup Warning
-	WeakReference WriteStream WrongArgumentCount ZeroDivide`)
+	Random ReadStream ReadWriteStream Regex RemoteChannel RemoteError RemoteProcess RestrictedGlobal Result
+	Semaphore SequenceableCollection Set Sha256 SmallInteger SortedCollection StackOverflow Stream String
+	SubclassResponsibility SubscriptOutOfBounds Success Symbol Toml Transcript True TypeError UndefinedObject
+	UndefinedVariable WaitGroup Warning WeakReference WriteStream WrongArgumentCount ZeroDivide`)
 
 func nameSet(names string) map[string]bool {
 	set := map[string]bool{}

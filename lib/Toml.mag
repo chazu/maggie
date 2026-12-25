@@ -1,43 +1,44 @@
 """
-Parse and generate TOML (Tom's Obvious Minimal Language) documents.
+Reads and writes TOML, the format of `maggie.toml`.
 
-All methods are class-side — Toml is never instantiated.
+A table is a Dictionary with Strings as keys, and an array is an Array. Strings,
+Integers, Floats and Booleans are what they are in Maggie. A date is read as a
+String.
 
-Type mapping:
-  TOML table         <-> Dictionary
-  TOML array         <-> Array
-  TOML string        <-> String
-  TOML integer       <-> SmallInteger
-  TOML float         <-> Float
-  TOML boolean       <-> True / False
-  TOML datetime      <-> String (ISO 8601)
-  TOML array of tables <-> Array of Dictionaries
-
-Malformed input raises `TomlParseError` with line/column info.
-
-```example
-"Parse a TOML string"
-| config <Dictionary> |
-config := Toml decode: '[server]
-host = "localhost"
-port = 8080'.
-(config at: 'server') at: 'host'
-```
-
-```example
-"Encode a Dictionary as TOML"
-| d <Dictionary> |
-d := Dictionary new.
-d at: 'name' put: 'my-app'.
-d at: 'version' put: '1.0.0'.
-Toml encode: d
-```
-
-```example
-"Read a TOML file"
-| config <Dictionary> |
-config := Toml decodeFile: 'config.toml'.
-config at: 'database'
+```test
+config := (Toml decode: '[server]
+port = 8080') value.
+(config at: 'server') at: 'port' >>> 8080
 ```
 """
 Toml subclass: Object
+
+  """
+  Answer a Success with a Dictionary, or a Failure that says where the mistake is.
+
+  ```test
+  (Toml decode: 'x = [1, 2]') value at: 'x' >>> #(1 2)
+  (Toml decode: 'x = ') isFailure >>> true
+  ```
+  """
+  classMethod: decode: aString <String> ^<Result> [ <primitive> ]
+
+  """
+  Read a file. Answer a Success with a Dictionary, or a Failure.
+
+  ```test
+  (Toml decodeFile: '/no/such/file.toml') isFailure >>> true
+  ```
+  """
+  classMethod: decodeFile: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Answer a Dictionary in TOML. Signal an Error if something in it has no place
+  there, such as nil.
+
+  ```test
+  Toml encode: (Dictionary new at: 'x' put: 1; yourself) >>> 'x = 1', String lf
+  [Toml encode: (Dictionary new at: 'x' put: nil; yourself)] on: Error do: [:e | 'no'] >>> 'no'
+  ```
+  """
+  classMethod: encode: aDictionary <Dictionary> ^<String> [ <primitive> ]

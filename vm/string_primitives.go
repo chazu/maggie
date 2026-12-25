@@ -97,15 +97,6 @@ func (vm *VM) stringReceiver(v Value) *StringObject {
 	return &StringObject{Content: vm.getStringLike(v)}
 }
 
-// stringArg answers an argument that must be a String or Symbol.
-func (vm *VM) stringArg(selector string, position int, v Value) (string, bool) {
-	if IsStringValue(v) || v.IsSymbol() {
-		return vm.getStringLike(v), true
-	}
-	vm.SignalTypeError(selector, position, "a String", v)
-	return "", false
-}
-
 func (vm *VM) registerStringPrimitives() {
 	c := vm.StringClass
 	s := vm.Selectors
@@ -147,10 +138,7 @@ func (vm *VM) registerStringPrimitives() {
 	})
 
 	c.AddMethod1(s, ",", func(v *VM, recv, arg Value) Value {
-		if other, ok := v.stringArg(",", 1, arg); ok {
-			return str(v, v.getStringLike(recv)+other)
-		}
-		return Nil
+		return str(v, v.getStringLike(recv)+v.stringArg(",", 1, arg))
 	})
 
 	c.AddMethod1(s, "=", func(_ *VM, recv, arg Value) Value {
@@ -160,10 +148,7 @@ func (vm *VM) registerStringPrimitives() {
 		return FromSmallInt(int64(hashValue(recv)))
 	})
 	c.AddMethod1(s, "<", func(v *VM, recv, arg Value) Value {
-		if other, ok := v.stringArg("<", 1, arg); ok {
-			return FromBool(v.getStringLike(recv) < other)
-		}
-		return Nil
+		return FromBool(v.getStringLike(recv) < v.stringArg("<", 1, arg))
 	})
 
 	c.AddMethod1(s, "indexOf:", func(v *VM, recv, char Value) Value {
@@ -174,8 +159,8 @@ func (vm *VM) registerStringPrimitives() {
 		return FromSmallInt(characterIndex(content, strings.IndexRune(content, GetCharacterCodePoint(char))))
 	})
 	c.AddMethod1(s, "indexOfSubstring:", func(v *VM, recv, arg Value) Value {
-		sub, ok := v.stringArg("indexOfSubstring:", 1, arg)
-		if !ok || sub == "" {
+		sub := v.stringArg("indexOfSubstring:", 1, arg)
+		if sub == "" {
 			return FromSmallInt(0)
 		}
 		content := v.getStringLike(recv)
@@ -183,12 +168,11 @@ func (vm *VM) registerStringPrimitives() {
 	})
 	test := func(selector string, holds func(s, arg string) bool) {
 		c.AddMethod1(s, selector, func(v *VM, recv, arg Value) Value {
-			other, ok := v.stringArg(selector, 1, arg)
-			return FromBool(ok && holds(v.getStringLike(recv), other))
+			return FromBool(holds(v.getStringLike(recv), v.stringArg(selector, 1, arg)))
 		})
 	}
 	test("includesSubstring:", strings.Contains)
-	test("startsWith:", strings.HasPrefix)
+	test("beginsWith:", strings.HasPrefix)
 	test("endsWith:", strings.HasSuffix)
 
 	c.AddClassMethod1(s, "new:", func(v *VM, _, size Value) Value {
@@ -222,11 +206,8 @@ func (vm *VM) registerStringPrimitives() {
 	convert("printString", quoteString)
 
 	c.AddMethod2(s, "copyReplaceAll:with:", func(v *VM, recv, old, new Value) Value {
-		from, ok1 := v.stringArg("copyReplaceAll:with:", 1, old)
-		to, ok2 := v.stringArg("copyReplaceAll:with:", 2, new)
-		if !ok1 || !ok2 {
-			return Nil
-		}
+		from := v.stringArg("copyReplaceAll:with:", 1, old)
+		to := v.stringArg("copyReplaceAll:with:", 2, new)
 		if from == "" {
 			return recv
 		}

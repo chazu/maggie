@@ -419,20 +419,13 @@ func TestHttpResponseMultipleHeaders(t *testing.T) {
 	}
 }
 
-func TestHttpResponseDefaultStatus(t *testing.T) {
+func TestHttpResponseBadStatus(t *testing.T) {
 	vm := NewVM()
-
-	httpResponseClassVal := vm.globals["HttpResponse"]
-
-	// Non-integer status should default to 200
-	respVal := vm.Send(httpResponseClassVal, "new:body:", []Value{
-		vm.registry.NewStringValue("not-a-number"),
-		vm.registry.NewStringValue("body"),
-	})
-
-	status := vm.Send(respVal, "status", nil)
-	if !status.IsSmallInt() || status.SmallInt() != 200 {
-		t.Errorf("default status = %v, want 200", status)
+	body := vm.registry.NewStringValue("body")
+	for _, status := range []Value{vm.registry.NewStringValue("200"), Nil, FromSmallInt(99), FromSmallInt(1000)} {
+		if c := signalled(func() { vm.Send(vm.globals["HttpResponse"], "new:body:", []Value{status, body}) }); c == "" {
+			t.Errorf("status %s is accepted", vm.valueToString(status))
+		}
 	}
 }
 
@@ -592,7 +585,6 @@ func TestHttpRequestHeader(t *testing.T) {
 		{"Content-Type", "application/json"},
 		{"Authorization", "Bearer token123"},
 		{"X-Custom-Header", "custom-value"},
-		{"Nonexistent", ""},
 	}
 
 	for _, tc := range tests {
@@ -600,6 +592,9 @@ func TestHttpRequestHeader(t *testing.T) {
 		if !IsStringValue(result) || vm.registry.GetStringContent(result) != tc.want {
 			t.Errorf("header: %q = %q, want %q", tc.header, vm.registry.GetStringContent(result), tc.want)
 		}
+	}
+	if v := vm.Send(reqVal, "header:", []Value{vm.registry.NewStringValue("Nonexistent")}); v != Nil {
+		t.Errorf("header: of one that is absent is %v", v)
 	}
 }
 
@@ -618,7 +613,6 @@ func TestHttpRequestQueryParam(t *testing.T) {
 		{"q", "hello"},
 		{"page", "2"},
 		{"limit", "10"},
-		{"missing", ""},
 	}
 
 	for _, tc := range tests {
@@ -626,6 +620,9 @@ func TestHttpRequestQueryParam(t *testing.T) {
 		if !IsStringValue(result) || vm.registry.GetStringContent(result) != tc.want {
 			t.Errorf("queryParam: %q = %q, want %q", tc.param, vm.registry.GetStringContent(result), tc.want)
 		}
+	}
+	if v := vm.Send(reqVal, "queryParam:", []Value{vm.registry.NewStringValue("missing")}); v != Nil {
+		t.Errorf("queryParam: of one that is absent is %v", v)
 	}
 }
 

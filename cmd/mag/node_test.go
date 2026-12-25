@@ -125,7 +125,7 @@ func (n *testNode) check(address, definitions, statements string) {
 	n.t.Helper()
 	program := &strings.Builder{}
 	program.WriteString(definitions)
-	fmt.Fprintf(program, "\nnode := (Node connect: '%s') value.\n", address)
+	fmt.Fprintf(program, "\nnode := (Node connect: '%s') onSuccess: [:n | n] onFailure: [:reason | nil].\n", address)
 	var lines, wants []string
 	for line := range strings.Lines(statements) {
 		line = strings.TrimSpace(line)
@@ -735,7 +735,7 @@ func TestNodeChannels(t *testing.T) {
 		ch size ==> 2
 		ch isEmpty ==> false
 		ch receive ==> 1
-		ch next ==> 2
+		ch receive ==> 2
 		ch tryReceive ==> nil
 		ch tryReceiveIfEmpty: ['none'] ==> 'none'
 		ch send: nil.
@@ -906,13 +906,13 @@ Chaos subclass: Object
       reason == #noconnection ifTrue: [lost := lost + 1] ifFalse: [self check: reason is: #normal during: #watch] ]
 
   method: run [
-      [System epochSeconds < until] whileTrue: [
+      [DateTime now epochSeconds < until] whileTrue: [
           [self perform: (#(compute ask pipe watch) at: (Random nextBetween: 1 and: 4))]
               on: RemoteError do: [:e | lost := lost + 1. Process sleep: 5]] ]
 
   classMethod: for: seconds on: addresses [ | pool all totals |
       pool := Pool new setAddresses: addresses; yourself.
-      all := (1 to: 8) collect: [:i | self new setPool: pool until: System epochSeconds + seconds; yourself].
+      all := (1 to: 8) collect: [:i | self new setPool: pool until: DateTime now epochSeconds + seconds; yourself].
       (all collect: [:each | [each run] fork]) do: [:each | each wait].
       totals := all inject: #(0 0 0) into: [:sum :each | sum with: each counts collect: [:a :b | a + b]].
       pool close.

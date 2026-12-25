@@ -114,6 +114,19 @@ type SignaledException struct {
 	Object    *ExceptionObject
 }
 
+// messageText answers what an exception keeps of the text it is given: a String, or
+// nil for none. The displayString stands for any other object, because an
+// exception that hides what it was about is worse than an odd text.
+func (vm *VM) messageText(text Value) Value {
+	switch {
+	case text == Nil || IsStringValue(text):
+		return text
+	case text.IsSymbol():
+		return vm.registry.NewStringValue(vm.Symbols.Name(text.SymbolID()))
+	}
+	return vm.Send(text, "displayString", nil)
+}
+
 // Error describes the exception, so that a stray one is readable in a Go trace.
 func (s SignaledException) Error() string {
 	msg := s.Object.ExceptionClass.Name
@@ -220,6 +233,9 @@ func (vm *VM) bootstrapExceptionClasses() {
 	// UndefinedVariable - code used a name that nothing defines
 	vm.UndefinedVariableClass = vm.createClass("UndefinedVariable", vm.ErrorClass)
 
+	// CompilationError - source code given to the Compiler or a class does not compile
+	vm.CompilationErrorClass = vm.createClass("CompilationError", vm.ErrorClass)
+
 	// BlockCannotReturn - ^ in a block whose method has already returned
 	vm.BlockCannotReturnClass = vm.createClass("BlockCannotReturn", vm.ErrorClass)
 
@@ -253,6 +269,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	vm.globals["KeyNotFound"] = vm.classValue(vm.KeyNotFoundClass)
 	vm.globals["WrongArgumentCount"] = vm.classValue(vm.WrongArgumentCountClass)
 	vm.globals["UndefinedVariable"] = vm.classValue(vm.UndefinedVariableClass)
+	vm.globals["CompilationError"] = vm.classValue(vm.CompilationErrorClass)
 	vm.globals["BlockCannotReturn"] = vm.classValue(vm.BlockCannotReturnClass)
 	vm.globals["IllegalResumeAttempt"] = vm.classValue(vm.IllegalResumeAttemptClass)
 	vm.globals["SubclassResponsibility"] = vm.classValue(vm.SubclassResponsibilityClass)
@@ -286,7 +303,7 @@ func (vm *VM) registerExceptionPrimitives() {
 	})
 	ex.AddMethod1(vm.Selectors, "signal:", func(v *VM, recv Value, msg Value) Value {
 		exObj := exceptionOf(v, recv)
-		exObj.MessageText = msg
+		exObj.MessageText = v.messageText(msg)
 		return v.signalExceptionObject(recv, exObj)
 	})
 	// defaultAction - what happens when nothing handles the exception. Its
@@ -314,7 +331,7 @@ func (vm *VM) registerExceptionPrimitives() {
 		return v.Send(recv, "description", nil)
 	})
 	ex.AddMethod1(vm.Selectors, "messageText:", func(v *VM, recv Value, msg Value) Value {
-		exceptionOf(v, recv).MessageText = msg
+		exceptionOf(v, recv).MessageText = v.messageText(msg)
 		return recv
 	})
 	ex.AddMethod0(vm.Selectors, "tag", func(v *VM, recv Value) Value {

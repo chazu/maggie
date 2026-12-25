@@ -93,7 +93,7 @@ Square selectors includes: #area ==> true
 Square includesSelector: #describe ==> true
 Square canUnderstand: #describe ==> true
 3 respondsTo: #foo ==> false
-Square instanceVariableNames ==> #(#side)
+Square instVarNames ==> #(#side)
 (Square side: 3) describe ==> 'square area 9'
 Shape new describe ==> !SubclassResponsibility
 | n | n := Square made ifNil: [0]. Square side: 1; side: 2. Square made - n ==> 2
@@ -129,3 +129,9 @@ thisContext class ==> Context
 (3 @ 4) + 1 ==> 4@5
 (3 @ 4) x ==> 3
 (3 @ 4) = (3 @ 4) ==> true
+"Not Smalltalk-80: evaluate: signals what is wrong with the source"
+Compiler evaluate: '3 + 4' ==> 7
+Compiler evaluate: '3 +' ==> !CompilationError
+Compiler evaluate: '1 / 0' ==> !ZeroDivide
+Compiler getGlobal: #Zork ==> !KeyNotFound
+Point compileAndInstall: 'method: oops [ ^( ]' ==> !CompilationError

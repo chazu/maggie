@@ -109,8 +109,4 @@ func (vm *VM) registerCharacterPrimitives() {
 	c.AddClassMethod0(vm.Selectors, "lf", func(_ *VM, recv Value) Value {
 		return FromCharacter('\n')
 	})
-
-	c.AddClassMethod0(vm.Selectors, "newline", func(_ *VM, recv Value) Value {
-		return FromCharacter('\n')
-	})
 }

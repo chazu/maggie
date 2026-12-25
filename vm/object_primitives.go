@@ -102,16 +102,6 @@ func (vm *VM) registerObjectPrimitives() {
 		return True
 	})
 
-	// isFailure — default: false (overridden by Failure)
-	c.AddMethod0(vm.Selectors, "isFailure", func(_ *VM, recv Value) Value {
-		return False
-	})
-
-	// isSuccess — default: false (overridden by Success)
-	c.AddMethod0(vm.Selectors, "isSuccess", func(_ *VM, recv Value) Value {
-		return False
-	})
-
 	// yourself
 	c.AddMethod0(vm.Selectors, "yourself", func(_ *VM, recv Value) Value {
 		return recv
@@ -160,14 +150,7 @@ func (vm *VM) registerObjectPrimitives() {
 	// Walks the receiver's vtable inheritance chain via the flat dispatch table
 	// without allocating an Array of method names.
 	c.AddMethod1(vm.Selectors, "respondsTo:", func(v *VM, recv Value, selector Value) Value {
-		var selName string
-		if selector.IsSymbol() {
-			selName = v.Symbols.Name(selector.SymbolID())
-		} else if IsStringValue(selector) {
-			selName = v.registry.GetStringContent(selector)
-		} else {
-			return False
-		}
+		selName := v.stringArg("respondsTo:", 1, selector)
 		cls := v.ClassFor(recv)
 		if cls == nil {
 			return False
@@ -208,16 +191,7 @@ func (vm *VM) registerObjectPrimitives() {
 
 	// primError: - raise an error (signal proper exception, catchable by on:do:)
 	c.AddMethod1(vm.Selectors, "primError:", func(v *VM, recv Value, message Value) Value {
-		var msgStr string
-		if IsStringValue(message) {
-			msgStr = v.registry.GetStringContent(message)
-		} else if message.IsSymbol() {
-			msgStr = v.Symbols.Name(message.SymbolID())
-		} else {
-			msgStr = "<unknown error>"
-		}
-		v.signalException(v.ErrorClass, v.registry.NewStringValue(msgStr))
-		return Nil // unreachable — signalException always panics
+		return v.signalException(v.ErrorClass, v.messageText(message))
 	})
 
 	// ---------------------------------------------------------------------------
@@ -231,53 +205,10 @@ func (vm *VM) registerObjectPrimitives() {
 		return v.deepCopy(recv, map[Value]Value{})
 	})
 
-	// become: - Two-way identity swap. All references to receiver see arg's
-	// contents and vice versa. Swaps vtable, size, and all slot contents.
-	c.AddMethod1(vm.Selectors, "become:", func(_ *VM, recv Value, arg Value) Value {
-		// Both must be objects
-		if !recv.IsObject() || !arg.IsObject() {
-			return recv // Can't become: non-objects
-		}
-		// Use Raw to get actual objects (not resolved through forwarding)
-		objA := ObjectFromValueRaw(recv)
-		objB := ObjectFromValueRaw(arg)
-		if objA == nil || objB == nil {
-			return recv
-		}
+	c.AddMethod1(vm.Selectors, "become:", func(v *VM, recv Value, arg Value) Value {
+		objA, objB := v.becomeObjects("become:", recv, arg)
 		objA.Become(objB)
 		return recv
-	})
-
-	// becomeForward: - One-way forwarding. All accesses to receiver will be
-	// redirected to arg. The arg is unchanged. Useful for proxies and lazy loading.
-	c.AddMethod1(vm.Selectors, "becomeForward:", func(_ *VM, recv Value, arg Value) Value {
-		// Both must be objects
-		if !recv.IsObject() || !arg.IsObject() {
-			return recv // Can't forward non-objects
-		}
-		// Use Raw to get actual object (not resolved through forwarding)
-		objA := ObjectFromValueRaw(recv)
-		objB := ObjectFromValueRaw(arg)
-		if objA == nil || objB == nil {
-			return recv
-		}
-		objA.BecomeForward(objB)
-		return recv
-	})
-
-	// isForwarded - Returns true if this object has been forwarded via becomeForward:
-	c.AddMethod0(vm.Selectors, "isForwarded", func(_ *VM, recv Value) Value {
-		if !recv.IsObject() {
-			return False
-		}
-		obj := ObjectFromValueRaw(recv)
-		if obj == nil {
-			return False
-		}
-		if obj.IsForwarded() {
-			return True
-		}
-		return False
 	})
 
 	// ---------------------------------------------------------------------------
@@ -510,4 +441,17 @@ func selectorArity(name string) int {
 		}
 	}
 	return 0
+}
+
+// becomeObjects answers the objects that become: works on, or signals. Only what
+// has slots can become another.
+func (vm *VM) becomeObjects(selector string, recv, arg Value) (*Object, *Object) {
+	var objects [2]*Object
+	for i, v := range []Value{recv, arg} {
+		if objects[i] = ObjectFromValue(v); objects[i] == nil {
+			vm.SignalPrimitiveError(selector, withArticle(vm.valueTypeName(v))+" cannot become another object")
+			panic("an Error was resumed")
+		}
+	}
+	return objects[0], objects[1]
 }

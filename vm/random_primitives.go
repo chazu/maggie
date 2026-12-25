@@ -40,116 +40,40 @@ func (vm *VM) registerRandomPrimitives() {
 	// Register *rand.Rand as a Go type so GoObjectClass dispatch works
 	vm.RegisterGoType("Random", reflect.TypeOf((*rand.Rand)(nil)))
 
-	// --- Class methods (use global rand source) ---
-
-	// Random next → float [0.0, 1.0)
-	c.AddClassMethod0(vm.Selectors, "next", func(_ *VM, _ Value) Value {
-		return FromFloat64(rand.Float64())
-	})
-
-	// Random nextInt: n → int [0, n)
-	c.AddClassMethod1(vm.Selectors, "nextInt:", func(_ *VM, _ Value, arg Value) Value {
-		n := int64(0)
-		if arg.IsSmallInt() {
-			n = arg.SmallInt()
-		} else {
-			return Nil
-		}
-		if n <= 0 {
-			return FromSmallInt(0)
-		}
-		return FromSmallInt(rand.Int64N(n))
-	})
-
-	// Random nextBetween: lo and: hi → int in [lo, hi]
-	c.AddClassMethod2(vm.Selectors, "nextBetween:and:", func(_ *VM, _ Value, loVal, hiVal Value) Value {
-		if !loVal.IsSmallInt() || !hiVal.IsSmallInt() {
-			return Nil
-		}
-		lo := loVal.SmallInt()
-		hi := hiVal.SmallInt()
+	// The class answers random numbers itself, from a source that all share.
+	shared := newLockedRand(rand.NewPCG(rand.Uint64(), rand.Uint64()))
+	next := func(_ *VM, rng *rand.Rand) Value { return FromFloat64(rng.Float64()) }
+	nextInt := func(v *VM, rng *rand.Rand, n Value) Value {
+		return FromSmallInt(rng.Int64N(v.positiveArg("nextInt:", 1, n)))
+	}
+	nextBetween := func(v *VM, rng *rand.Rand, low, high Value) Value {
+		lo, hi := v.intArg("nextBetween:and:", 1, low), v.intArg("nextBetween:and:", 2, high)
 		if lo > hi {
-			lo, hi = hi, lo
+			return v.SignalPrimitiveError("nextBetween:and:", "the first argument must not be greater than the second")
 		}
-		span := hi - lo + 1
-		if span <= 0 {
-			return FromSmallInt(lo)
-		}
-		return FromSmallInt(lo + rand.Int64N(span))
+		return FromSmallInt(lo + rng.Int64N(hi-lo+1))
+	}
+	c.AddClassMethod0(vm.Selectors, "next", func(v *VM, _ Value) Value { return next(v, shared) })
+	c.AddClassMethod1(vm.Selectors, "nextInt:", func(v *VM, _, n Value) Value { return nextInt(v, shared, n) })
+	c.AddClassMethod2(vm.Selectors, "nextBetween:and:", func(v *VM, _, low, high Value) Value {
+		return nextBetween(v, shared, low, high)
+	})
+	c.AddMethod0(vm.Selectors, "next", func(v *VM, recv Value) Value { return next(v, v.unwrapRandom(recv)) })
+	c.AddMethod1(vm.Selectors, "nextInt:", func(v *VM, recv, n Value) Value { return nextInt(v, v.unwrapRandom(recv), n) })
+	c.AddMethod2(vm.Selectors, "nextBetween:and:", func(v *VM, recv, low, high Value) Value {
+		return nextBetween(v, v.unwrapRandom(recv), low, high)
 	})
 
-	// --- Instance creation ---
-
-	// Random new → auto-seeded instance
 	c.AddClassMethod0(vm.Selectors, "new", func(v *VM, _ Value) Value {
-		rng := newLockedRand(rand.NewPCG(rand.Uint64(), rand.Uint64()))
-		return v.wrapRandom(rng)
+		return v.wrapRandom(newLockedRand(rand.NewPCG(rand.Uint64(), rand.Uint64())))
 	})
-
-	// Random new: seed → reproducible instance
+	// new: seed - always the same numbers for the same seed
 	c.AddClassMethod1(vm.Selectors, "new:", func(v *VM, _ Value, seedVal Value) Value {
-		seed := uint64(0)
-		if seedVal.IsSmallInt() {
-			seed = uint64(seedVal.SmallInt())
-		} else {
-			return Nil
-		}
-		rng := newLockedRand(rand.NewPCG(seed, seed))
-		return v.wrapRandom(rng)
-	})
-
-	// --- Instance methods ---
-
-	// next → float [0.0, 1.0)
-	c.AddMethod0(vm.Selectors, "next", func(v *VM, recv Value) Value {
-		rng := v.unwrapRandom(recv)
-		if rng == nil {
-			return Nil
-		}
-		return FromFloat64(rng.Float64())
-	})
-
-	// nextInt: n → int [0, n)
-	c.AddMethod1(vm.Selectors, "nextInt:", func(v *VM, recv Value, arg Value) Value {
-		rng := v.unwrapRandom(recv)
-		if rng == nil {
-			return Nil
-		}
-		n := int64(0)
-		if arg.IsSmallInt() {
-			n = arg.SmallInt()
-		} else {
-			return Nil
-		}
-		if n <= 0 {
-			return FromSmallInt(0)
-		}
-		return FromSmallInt(rng.Int64N(n))
-	})
-
-	// nextBetween: lo and: hi → int in [lo, hi]
-	c.AddMethod2(vm.Selectors, "nextBetween:and:", func(v *VM, recv Value, loVal, hiVal Value) Value {
-		rng := v.unwrapRandom(recv)
-		if rng == nil {
-			return Nil
-		}
-		if !loVal.IsSmallInt() || !hiVal.IsSmallInt() {
-			return Nil
-		}
-		lo := loVal.SmallInt()
-		hi := hiVal.SmallInt()
-		if lo > hi {
-			lo, hi = hi, lo
-		}
-		span := hi - lo + 1
-		if span <= 0 {
-			return FromSmallInt(lo)
-		}
-		return FromSmallInt(lo + rng.Int64N(span))
+		seed := uint64(v.intArg("new:", 1, seedVal))
+		return v.wrapRandom(newLockedRand(rand.NewPCG(seed, seed)))
 	})
 }
 
-// wrapRandom stores a *rand.Rand via GoObjectWrapper.
 func (vm *VM) wrapRandom(rng *rand.Rand) Value {
 	v, err := vm.RegisterGoObject(rng)
 	if err != nil {
@@ -159,11 +83,12 @@ func (vm *VM) wrapRandom(rng *rand.Rand) Value {
 }
 
 // unwrapRandom retrieves a *rand.Rand from a GoObject value.
-func (vm *VM) unwrapRandom(v Value) *rand.Rand {
-	wrapper := vm.registry.GetGoObject(v)
-	if wrapper == nil {
-		return nil
+func (vm *VM) unwrapRandom(recv Value) *rand.Rand {
+	if wrapper := vm.registry.GetGoObject(recv); wrapper != nil {
+		if rng, ok := wrapper.Value.(*rand.Rand); ok {
+			return rng
+		}
 	}
-	rng, _ := wrapper.Value.(*rand.Rand)
-	return rng
+	vm.hollow("Random", recv)
+	return nil
 }

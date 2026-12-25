@@ -139,6 +139,7 @@ type VM struct {
 	StackOverflowClass          *Class
 	RestrictedGlobalClass       *Class
 	RemoteErrorClass            *Class
+	CompilationErrorClass       *Class
 	NotFoundClass               *Class
 	KeyNotFoundClass            *Class
 	WarningClass                *Class
@@ -153,9 +154,6 @@ type VM struct {
 	interpreters     sync.Map // int64 -> *Interpreter
 	unreported       sync.Map // *ProcessObject -> string: how it died, until somebody asks or it is printed
 	interpreterCount int32    // number of registered forked interpreters (atomic)
-
-	// Debugger for IDE integration
-	Debugger *DebugServer
 
 	// Compiler backend (Go or Maggie)
 	compilerBackend CompilerBackend
@@ -252,7 +250,6 @@ func NewVM(configs ...VMConfig) *VM {
 	vm.registry.RegisterProcess(vm.mainProcess)
 
 	// Create debug server
-	vm.Debugger = NewDebugServer(vm)
 
 	return vm
 }
@@ -458,7 +455,6 @@ func (vm *VM) bootstrap() {
 	vm.registerCompilerPrimitives()
 	vm.registerRestrictionPrimitives()
 	vm.registerFilePrimitives()
-	vm.registerDebuggerPrimitives()
 	vm.registerHttpPrimitives()
 	vm.registerTomlPrimitives()
 	vm.registerExecPrimitives()
@@ -952,24 +948,6 @@ func (vm *VM) classForHeap(v Value) *Class {
 // ---------------------------------------------------------------------------
 // Public execution API
 // ---------------------------------------------------------------------------
-
-// DebugCallStack returns the current call stack from the main interpreter.
-// Safe to call from another goroutine while the interpreter is paused.
-func (vm *VM) DebugCallStack() []StackFrame {
-	if vm.Debugger == nil {
-		return nil
-	}
-	return vm.Debugger.GetCallStack(vm.interpreter)
-}
-
-// DebugVariables returns the variables visible in the given stack frame.
-// Safe to call from another goroutine while the interpreter is paused.
-func (vm *VM) DebugVariables(frameID int) []Variable {
-	if vm.Debugger == nil {
-		return nil
-	}
-	return vm.Debugger.GetVariables(vm.interpreter, frameID)
-}
 
 // Execute runs a compiled method with the given receiver and arguments.
 //

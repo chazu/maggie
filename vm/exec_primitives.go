@@ -69,7 +69,7 @@ func (p *ExternalProcessObject) begin(ctx context.Context, cancel context.Cancel
 	p.cancel = cancel
 	if err := c.Start(); err != nil {
 		p.mu.Unlock()
-		p.finish("", "", err, false)
+		p.finish("", err.Error()+"\n", err, false) // as a shell would say it
 		return nil, nil, nil
 	}
 	p.cmd = c
@@ -115,6 +115,14 @@ func (vm *VM) vmGetExtProcess(v Value) *ExternalProcessObject {
 	return nil
 }
 
+func (vm *VM) extProcessReceiver(recv Value) *ExternalProcessObject {
+	p := vm.vmGetExtProcess(recv)
+	if p == nil {
+		vm.hollow("ExternalProcess", recv)
+	}
+	return p
+}
+
 func (vm *VM) vmRegisterExtProcess(p *ExternalProcessObject) Value {
 	return makeExtensionValue(externalProcessMarker, p)
 }
@@ -134,10 +142,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// command: cmdString — Create a process with a command string (no args)
 	epClass.AddClassMethod1(vm.Selectors, "command:", func(v *VM, recv Value, cmdVal Value) Value {
-		cmd := v.valueToString(cmdVal)
-		if cmd == "" {
-			return v.newFailureResult("command: requires a non-empty string")
-		}
+		cmd := v.stringArg("command:", 1, cmdVal)
 		p := &ExternalProcessObject{
 			command:  cmd,
 			exitCode: -1,
@@ -147,11 +152,8 @@ func (vm *VM) registerExecPrimitives() {
 
 	// command:args: — Create a process with command and arguments array
 	epClass.AddClassMethod2(vm.Selectors, "command:args:", func(v *VM, recv Value, cmdVal, argsVal Value) Value {
-		cmd := v.valueToString(cmdVal)
-		if cmd == "" {
-			return v.newFailureResult("command:args: requires a non-empty command string")
-		}
-		args := v.valueToStringArray(argsVal)
+		cmd := v.stringArg("command:args:", 1, cmdVal)
+		args := v.stringsArg("command:args:", 2, argsVal)
 		p := &ExternalProcessObject{
 			command:  cmd,
 			args:     args,
@@ -160,13 +162,10 @@ func (vm *VM) registerExecPrimitives() {
 		return v.vmRegisterExtProcess(p)
 	})
 
-	// run:args: — Convenience: run command synchronously, return stdout string or Failure
+	// run:args: — Convenience: run a command, answer Success with its stdout or Failure
 	epClass.AddClassMethod2(vm.Selectors, "run:args:", func(v *VM, recv Value, cmdVal, argsVal Value) Value {
-		cmd := v.valueToString(cmdVal)
-		if cmd == "" {
-			return v.newFailureResult("run:args: requires a non-empty command string")
-		}
-		args := v.valueToStringArray(argsVal)
+		cmd := v.stringArg("run:args:", 1, cmdVal)
+		args := v.stringsArg("run:args:", 2, argsVal)
 
 		c := exec.Command(cmd, args...)
 		c.Env = os.Environ()
@@ -184,13 +183,12 @@ func (vm *VM) registerExecPrimitives() {
 			if reason == "" {
 				reason = err.Error()
 			}
-			// Documented contract: stdout String or a Failure. The Failure
-			// carries the exit code and stderr; callers needing structured
+			// The Failure carries the exit code and stderr; callers needing structured
 			// output use command:args: + run + exitCode/stdout/stderr.
 			return v.newFailureResult(fmt.Sprintf("Process exited with code %d: %s", exitCode, reason))
 		}
 
-		return v.registry.NewStringValue(stdout.String())
+		return v.newSuccessResult(v.registry.NewStringValue(stdout.String()))
 	})
 
 	// -----------------------------------------------------------------------
@@ -199,31 +197,22 @@ func (vm *VM) registerExecPrimitives() {
 
 	// args: anArray — Set arguments
 	epClass.AddMethod1(vm.Selectors, "args:", func(v *VM, recv Value, argsVal Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
-		p.args = v.valueToStringArray(argsVal)
+		p := v.extProcessReceiver(recv)
+		p.args = v.stringsArg("args:", 1, argsVal)
 		return recv
 	})
 
 	// env: aDictionary — Set environment variables (merged with inherited env)
 	epClass.AddMethod1(vm.Selectors, "env:", func(v *VM, recv Value, envVal Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
-		p.env = v.valueToDictStringMap(envVal)
+		p := v.extProcessReceiver(recv)
+		p.env = v.stringMapArg("env:", 1, envVal)
 		return recv
 	})
 
 	// dir: aString — Set working directory
 	epClass.AddMethod1(vm.Selectors, "dir:", func(v *VM, recv Value, dirVal Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
-		p.dir = v.valueToString(dirVal)
+		p := v.extProcessReceiver(recv)
+		p.dir = v.stringArg("dir:", 1, dirVal)
 		return recv
 	})
 
@@ -233,10 +222,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// run — Run synchronously, return self (stdout/stderr/exitCode available after)
 	epClass.AddMethod0(vm.Selectors, "run", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		//lint:ignore SA1012 a nil ctx means run without cancellation
 		if c, stdout, stderr := p.begin(nil, nil); c != nil {
 			err := c.Wait()
@@ -247,17 +233,8 @@ func (vm *VM) registerExecPrimitives() {
 
 	// runWithTimeout: milliseconds — Run synchronously with timeout
 	epClass.AddMethod1(vm.Selectors, "runWithTimeout:", func(v *VM, recv Value, msVal Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
-		if !msVal.IsSmallInt() {
-			return v.newFailureResult("runWithTimeout: requires an integer (milliseconds)")
-		}
-		ms := msVal.SmallInt()
-		if ms <= 0 {
-			return v.newFailureResult("runWithTimeout: requires a positive timeout")
-		}
+		p := v.extProcessReceiver(recv)
+		ms := v.positiveArg("runWithTimeout:", 1, msVal)
 
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(ms)*time.Millisecond)
 		defer cancel()
@@ -270,10 +247,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// start — Start asynchronously, return self
 	epClass.AddMethod0(vm.Selectors, "start", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		//lint:ignore SA1012 a nil ctx means run without cancellation
 		if c, stdout, stderr := p.begin(nil, nil); c != nil {
 			// Wait in a goroutine to capture output
@@ -289,10 +263,7 @@ func (vm *VM) registerExecPrimitives() {
 	// process that was never started is a programmer error (it would block
 	// forever), so it signals.
 	epClass.AddMethod0(vm.Selectors, "wait", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		p.mu.Lock()
 		started, finished := p.started, p.finished
 		p.mu.Unlock()
@@ -305,10 +276,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// kill — Kill the running process
 	epClass.AddMethod0(vm.Selectors, "kill", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		p.mu.Lock()
 		defer p.mu.Unlock()
 
@@ -327,10 +295,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// stdout — Return captured stdout as string
 	epClass.AddMethod0(vm.Selectors, "stdout", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		p.mu.Lock()
 		out := p.stdout
 		p.mu.Unlock()
@@ -339,10 +304,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// stderr — Return captured stderr as string
 	epClass.AddMethod0(vm.Selectors, "stderr", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		p.mu.Lock()
 		errOut := p.stderr
 		p.mu.Unlock()
@@ -351,10 +313,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// exitCode — Return exit code (integer, -1 if not yet run or error)
 	epClass.AddMethod0(vm.Selectors, "exitCode", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		p.mu.Lock()
 		code := p.exitCode
 		p.mu.Unlock()
@@ -363,10 +322,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// isSuccess — Return true if exit code is 0
 	epClass.AddMethod0(vm.Selectors, "isSuccess", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return False
-		}
+		p := v.extProcessReceiver(recv)
 		p.mu.Lock()
 		ok := p.done && p.exitCode == 0
 		p.mu.Unlock()
@@ -378,10 +334,7 @@ func (vm *VM) registerExecPrimitives() {
 
 	// isDone — Return true if process has completed
 	epClass.AddMethod0(vm.Selectors, "isDone", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return False
-		}
+		p := v.extProcessReceiver(recv)
 		p.mu.Lock()
 		done := p.done
 		p.mu.Unlock()
@@ -393,15 +346,12 @@ func (vm *VM) registerExecPrimitives() {
 
 	// command — Return the command string
 	epClass.AddMethod0(vm.Selectors, "command", func(v *VM, recv Value) Value {
-		p := v.vmGetExtProcess(recv)
-		if p == nil {
-			return Nil
-		}
+		p := v.extProcessReceiver(recv)
 		return v.registry.NewStringValue(p.command)
 	})
 
 	// printString — Return a string representation
-	epClass.AddMethod0(vm.Selectors, "printString", func(v *VM, recv Value) Value {
+	epClass.AddMethod0(vm.Selectors, "primPrintString", func(v *VM, recv Value) Value {
 		p := v.vmGetExtProcess(recv)
 		if p == nil {
 			return v.registry.NewStringValue("an ExternalProcess")
@@ -438,38 +388,21 @@ func buildEnv(overrides map[string]string) []string {
 	return env
 }
 
-// valueToStringArray converts an Array Value to a []string. String and Symbol
-// elements are kept even when empty — the empty string is a legitimate argv entry, and
-// dropping it would silently shift the remaining arguments. Elements of any
-// other class are skipped.
-func (vm *VM) valueToStringArray(v Value) []string {
-	arr := vm.getArrayValue(v)
-	if arr == nil {
-		return nil
+// stringMapArg answers a Dictionary that has Strings for keys and values.
+func (vm *VM) stringMapArg(selector string, position int, v Value) map[string]string {
+	dict := vm.registry.GetDictionaryObject(v)
+	if dict == nil {
+		vm.badArg(selector, position, "a Dictionary of Strings", v)
 	}
-	result := make([]string, 0, len(arr))
-	for _, elem := range arr {
-		if IsStringValue(elem) || elem.IsSymbol() {
-			result = append(result, vm.valueToString(elem))
-		}
-	}
-	return result
-}
-
-// valueToDictStringMap converts a Dictionary Value to a map[string]string.
-func (vm *VM) valueToDictStringMap(v Value) map[string]string {
-	dictObj := vm.registry.GetDictionaryObject(v)
-	if dictObj == nil {
-		return nil
-	}
-	entries := dictObj.Entries()
+	entries := dict.Entries()
 	result := make(map[string]string, len(entries))
 	for _, e := range entries {
-		k := vm.valueToString(e.Key)
-		vStr := vm.valueToString(e.Value)
-		if k != "" {
-			result[k] = vStr
+		for _, part := range []Value{e.Key, e.Value} {
+			if !isTextValue(part) {
+				vm.badArg(selector, position, "a Dictionary of Strings", part)
+			}
 		}
+		result[vm.getStringLike(e.Key)] = vm.getStringLike(e.Value)
 	}
 	return result
 }

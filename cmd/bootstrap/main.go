@@ -310,6 +310,7 @@ func compileAllFiles(files []string, vmInst *vm.VM, verbose bool) (int, error) {
 					method.SetDocString(methodDef.DocString)
 				}
 
+				method.Source = methodDef.SourceText
 				method.SetClass(class)
 				class.VTable.AddMethod(vmInst.Selectors.Intern(method.Name()), method)
 				compiled++
@@ -343,6 +344,7 @@ func compileAllFiles(files []string, vmInst *vm.VM, verbose bool) (int, error) {
 					method.SetDocString(methodDef.DocString)
 				}
 
+				method.Source = methodDef.SourceText
 				method.SetClass(class)
 				method.IsClassMethod = true
 				class.ClassVTable.AddMethod(vmInst.Selectors.Intern(method.Name()), method)

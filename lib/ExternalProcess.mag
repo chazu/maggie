@@ -6,8 +6,8 @@ and asynchronous process execution with stdout/stderr capture,
 environment injection, working directory control, and timeouts.
 
 ```example
-"Quick one-liner: run a command and get stdout"
-ExternalProcess run: 'echo' args: #('hello world')
+"Run a command and get what it prints"
+(ExternalProcess run: 'echo' args: #('hello world')) value
 "=> 'hello world\n'"
 ```
 
@@ -22,7 +22,7 @@ p exitCode "=> 0"
 ```
 
 ```example
-"Async process with wait"
+"Go on while it runs"
 | p <ExternalProcess> |
 p := (ExternalProcess command: 'sleep' args: #('1')) start.
 p isDone   "=> false"
@@ -49,4 +49,174 @@ p exitCode "=> -1 (killed)"
 """
 ExternalProcess subclass: Object
 
-  method: printOn: aStream [ aStream nextPutAll: self printString ]
+  # --- Making one ---
+
+  """
+  Run a program and wait for it. Answer a Success with what it wrote to its
+  standard output, or a Failure with the reason if it could not be started or ended
+  with a status other than 0.
+
+  ```test
+  (ExternalProcess run: 'echo' args: #('hello')) value >>> 'hello', String lf
+  (ExternalProcess run: 'false' args: #()) isFailure >>> true
+  ```
+  """
+  classMethod: run: program <String> args: args <Array> ^<Result> ! <IO, Process> [ <primitive> ]
+
+  """
+  Answer a process that is yet to run a program without arguments.
+
+  ```test
+  (ExternalProcess command: 'true') run; exitCode >>> 0
+  ```
+  """
+  classMethod: command: program <String> ^<ExternalProcess> [ <primitive> ]
+
+  """
+  Answer a process that is yet to run a program. The arguments are Strings, and go
+  to it as they are: there is no shell.
+
+  ```test
+  (ExternalProcess command: 'echo' args: #('a  b' '$HOME')) run; stdout >>> 'a  b $HOME', String lf
+  ```
+  """
+  classMethod: command: program <String> args: args <Array> ^<ExternalProcess> [ <primitive> ]
+
+  # --- Before it runs ---
+
+  """
+  Set the arguments.
+
+  ```test
+  (ExternalProcess command: 'echo') args: #('hi'); run; stdout >>> 'hi', String lf
+  ```
+  """
+  method: args: args <Array> ^<Self> [ <primitive> ]
+
+  """
+  Add variables to the environment that the program gets from this one.
+
+  ```test
+  env := Dictionary new at: 'GREETING' put: 'hi'; yourself.
+  p := (ExternalProcess command: 'printenv' args: #('GREETING')) env: env.
+  p run; stdout >>> 'hi', String lf
+  ```
+  """
+  method: env: aDictionary <Dictionary> ^<Self> [ <primitive> ]
+
+  """
+  Set the directory that the program runs in.
+
+  ```test
+  (ExternalProcess command: 'pwd') dir: '/'; run; stdout >>> '/', String lf
+  ```
+  """
+  method: dir: path <String> ^<Self> [ <primitive> ]
+
+  # --- Running ---
+
+  """
+  Run the program and wait for it. If it cannot be started, `stderr` says why and
+  `exitCode` is -1.
+
+  ```test
+  (ExternalProcess command: '/no/such/program') run; exitCode >>> -1
+  ```
+  """
+  method: run ^<Self> ! <IO, Process> [ <primitive> ]
+
+  """
+  Run the program and wait for it, but kill it after so many milliseconds.
+
+  ```test
+  (ExternalProcess command: 'sleep' args: #('60')) runWithTimeout: 20; isSuccess >>> false
+  ```
+  """
+  method: runWithTimeout: ms <Integer> ^<Self> ! <IO, Process> [ <primitive> ]
+
+  """
+  Start the program and do not wait for it.
+
+  ```test
+  (ExternalProcess command: 'true') start; wait; isDone >>> true
+  ```
+  """
+  method: start ^<Self> ! <IO, Process> [ <primitive> ]
+
+  """
+  Wait until the program has ended. Signal an Error if it was never started.
+
+  ```test
+  [(ExternalProcess command: 'true') wait] on: Error do: [:e | 'never'] >>> 'never'
+  ```
+  """
+  method: wait ^<Self> ! <Process> [ <primitive> ]
+
+  """
+  Kill the program, if it is running.
+
+  ```test
+  (ExternalProcess command: 'sleep' args: #('60')) start; kill; wait; isSuccess >>> false
+  ```
+  """
+  method: kill ^<Self> ! <Process> [ <primitive> ]
+
+  # --- Asking about it ---
+
+  """
+  Answer the program.
+
+  ```test
+  (ExternalProcess command: 'ls') command >>> 'ls'
+  ```
+  """
+  method: command ^<String> [ <primitive> ]
+
+  """
+  Answer the status that the program ended with; -1 before that, and if it was
+  killed.
+
+  ```test
+  (ExternalProcess command: 'false') run; exitCode >>> 1
+  ```
+  """
+  method: exitCode ^<Integer> [ <primitive> ]
+
+  """
+  Answer whether the program has ended.
+
+  ```test
+  (ExternalProcess command: 'true') isDone >>> false
+  ```
+  """
+  method: isDone ^<Boolean> [ <primitive> ]
+
+  """
+  Answer whether the program has ended with status 0.
+
+  ```test
+  (ExternalProcess command: 'true') run; isSuccess >>> true
+  ```
+  """
+  method: isSuccess ^<Boolean> [ <primitive> ]
+
+  """
+  Answer what the program has written to its standard output, once it has ended.
+
+  ```test
+  (ExternalProcess command: 'echo') run; stdout >>> String lf
+  ```
+  """
+  method: stdout ^<String> [ <primitive> ]
+
+  """
+  Answer what the program has written to its standard error output, once it has
+  ended.
+
+  ```test
+  (ExternalProcess command: 'ls' args: #('/no/such/file')) run; stderr isEmpty >>> false
+  ```
+  """
+  method: stderr ^<String> [ <primitive> ]
+
+  method: printOn: aStream [ aStream nextPutAll: self primPrintString ]

@@ -5,29 +5,14 @@ import (
 	"testing"
 )
 
-// expectJsonParseError runs fn and requires it to signal JsonParseError.
-func expectJsonParseError(t *testing.T, what string, fn func()) {
-	t.Helper()
-	defer func() {
-		r := recover()
-		sig, ok := r.(SignaledException)
-		if !ok || sig.Object.ExceptionClass.Name != "JsonParseError" {
-			t.Errorf("%s: want JsonParseError, got %v", what, r)
-		}
-	}()
-	fn()
-}
-
 func TestJsonDecodeRejectsTrailingData(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	for _, in := range []string{`{"a":1} garbage`, `1 2`, `[1,2] ]`} {
-		expectJsonParseError(t, in, func() {
-			vm.Send(jsonClass, "primDecode:", []Value{vm.registry.NewStringValue(in)})
-		})
+		failureText(t, vm, vm.Send(jsonClass, "primDecode:", []Value{vm.registry.NewStringValue(in)}))
 	}
 	// Trailing whitespace is fine.
-	got := vm.Send(jsonClass, "primDecode:", []Value{vm.registry.NewStringValue("7 \n")})
+	got := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{vm.registry.NewStringValue("7 \n")}))
 	if got != FromSmallInt(7) {
 		t.Errorf("decode of '7 \\n' = %v, want 7", got)
 	}
@@ -40,7 +25,7 @@ func TestJsonEncodeCyclicSignals(t *testing.T) {
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	arr := vm.NewArrayWithElements([]Value{Nil})
 	ObjectFromValue(arr).SetSlot(0, arr)
-	expectJsonParseError(t, "cyclic array", func() {
+	expectPrimitiveError(t, vm, func() {
 		vm.Send(jsonClass, "primEncode:", []Value{arr})
 	})
 }
@@ -64,9 +49,9 @@ func TestJsonEncodeTypes(t *testing.T) {
 
 	bad := vm.registry.NewDictionaryValue()
 	vm.Send(bad, "at:put:", []Value{FromFloat64(1.5), FromSmallInt(1)})
-	expectJsonParseError(t, "float key", func() { enc(bad) })
+	expectPrimitiveError(t, vm, func() { enc(bad) })
 
-	expectJsonParseError(t, "plain object", func() {
+	expectPrimitiveError(t, vm, func() {
 		enc(vm.Send(vm.classValue(vm.ObjectClass), "new", nil))
 	})
 }

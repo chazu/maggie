@@ -5,7 +5,6 @@
 'hello' last ==> $o
 'hello' , ' ' , 'world' ==> 'hello world'
 'hello' reversed ==> 'olleh'
-'hello' reverse ==> 'olleh'
 'hello' asUppercase ==> 'HELLO'
 'hello' asSymbol ==> #hello
 #hello asString ==> 'hello'
@@ -24,14 +23,12 @@
 'hello' detect: [:c | c > $h] ==> $l
 'hello' inject: 0 into: [:n :c | n + 1] ==> 5
 'hello' asSet size ==> 4
-'hello' startsWith: 'he' ==> true
 'hello' beginsWith: 'he' ==> true
 'hello' endsWith: 'lo' ==> true
 'hello' < 'help' ==> true
 'abc' max: 'abd' ==> 'abd'
 'hello world  again' substrings ==> #('hello' 'world' 'again')
 'a,b,,c' substrings: ',' ==> #('a' 'b' 'c')
-'a,b,,c' subStrings: ',' ==> #('a' 'b' 'c')
 'a,b,,c' split: ',' ==> #('a' 'b' '' 'c')
 ', ' join: #('a' 'b') ==> 'a, b'
 '  hi ' trimSeparators ==> 'hi'
@@ -77,7 +74,6 @@ String new ==> ''
 $a < $b ==> true
 $a asInteger ==> 97
 $a value ==> 97
-$a codePoint ==> 97
 $a asString ==> 'a'
 $a asSymbol ==> #a
 $a isLetter ==> true

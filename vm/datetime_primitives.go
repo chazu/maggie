@@ -31,11 +31,8 @@ func (vm *VM) registerDateTimePrimitives() {
 	// DateTime parse: str format: fmt — parse a time string. Answers Success
 	// wrapping the DateTime, or Failure when the string does not match.
 	dtClass.AddClassMethod2(vm.Selectors, "parse:format:", func(v *VM, recv Value, strVal Value, fmtVal Value) Value {
-		str := v.valueToString(strVal)
-		format := v.valueToString(fmtVal)
-		if str == "" || format == "" {
-			return v.newFailureResult("DateTime parse:format: requires non-empty string and format")
-		}
+		str := v.stringArg("parse:format:", 1, strVal)
+		format := v.stringArg("parse:format:", 2, fmtVal)
 		t, err := time.Parse(format, str)
 		if err != nil {
 			return v.newFailureResult("DateTime parse:format: " + err.Error())
@@ -64,66 +61,45 @@ func (vm *VM) registerDateTimePrimitives() {
 
 	// year
 	dtClass.AddMethod0(vm.Selectors, "year", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return FromSmallInt(int64(t.Year()))
 	})
 
 	// month (1-12)
 	dtClass.AddMethod0(vm.Selectors, "month", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return FromSmallInt(int64(t.Month()))
 	})
 
 	// day (1-31)
 	dtClass.AddMethod0(vm.Selectors, "day", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return FromSmallInt(int64(t.Day()))
 	})
 
 	// hour (0-23)
 	dtClass.AddMethod0(vm.Selectors, "hour", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return FromSmallInt(int64(t.Hour()))
 	})
 
 	// minute (0-59)
 	dtClass.AddMethod0(vm.Selectors, "minute", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return FromSmallInt(int64(t.Minute()))
 	})
 
 	// second (0-59)
 	dtClass.AddMethod0(vm.Selectors, "second", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return FromSmallInt(int64(t.Second()))
 	})
 
 	// format: layoutStr — format using Go layout string. Formatting cannot
 	// fail; a missing/non-String layout is a programmer error and signals.
 	dtClass.AddMethod1(vm.Selectors, "format:", func(v *VM, recv Value, fmtVal Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
-		layout := v.valueToString(fmtVal)
+		t := v.dateTimeReceiver(recv)
+		layout := v.stringArg("format:", 1, fmtVal)
 		if layout == "" {
 			return v.SignalPrimitiveError("DateTime format:", "layout must be a non-empty String")
 		}
@@ -132,76 +108,58 @@ func (vm *VM) registerDateTimePrimitives() {
 
 	// epochSeconds — Unix timestamp in seconds
 	dtClass.AddMethod0(vm.Selectors, "epochSeconds", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return v.registry.NewIntegerValue(t.Unix())
 	})
 
 	// epochMillis — Unix timestamp in milliseconds
 	dtClass.AddMethod0(vm.Selectors, "epochMillis", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
+		t := v.dateTimeReceiver(recv)
 		return v.registry.NewIntegerValue(t.UnixMilli())
 	})
 
 	// addSeconds: n — return new DateTime offset by n seconds
 	dtClass.AddMethod1(vm.Selectors, "addSeconds:", func(v *VM, recv Value, nVal Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
-		return v.dateTimeAddSeconds("addSeconds:", *t, v.valueToInt(nVal), 1)
+		t := v.dateTimeReceiver(recv)
+		return v.dateTimeAddSeconds("addSeconds:", *t, v.intArg("addSeconds:", 1, nVal), 1)
 	})
 
 	// addMinutes: n — return new DateTime offset by n minutes
 	dtClass.AddMethod1(vm.Selectors, "addMinutes:", func(v *VM, recv Value, nVal Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
-		return v.dateTimeAddSeconds("addMinutes:", *t, v.valueToInt(nVal), 60)
+		t := v.dateTimeReceiver(recv)
+		return v.dateTimeAddSeconds("addMinutes:", *t, v.intArg("addMinutes:", 1, nVal), 60)
 	})
 
 	// addHours: n — return new DateTime offset by n hours
 	dtClass.AddMethod1(vm.Selectors, "addHours:", func(v *VM, recv Value, nVal Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
-		return v.dateTimeAddSeconds("addHours:", *t, v.valueToInt(nVal), 3600)
+		t := v.dateTimeReceiver(recv)
+		return v.dateTimeAddSeconds("addHours:", *t, v.intArg("addHours:", 1, nVal), 3600)
 	})
 
 	// addDays: n — return new DateTime offset by n days
 	dtClass.AddMethod1(vm.Selectors, "addDays:", func(v *VM, recv Value, nVal Value) Value {
-		t := v.unwrapDateTime(recv)
-		if t == nil {
-			return Nil
-		}
-		n := v.valueToInt(nVal)
+		t := v.dateTimeReceiver(recv)
+		n := v.intArg("addDays:", 1, nVal)
 		result := t.AddDate(0, 0, int(n))
 		return v.wrapDateTime(&result)
 	})
 
 	// differenceFrom: other — returns difference in seconds (self - other)
 	dtClass.AddMethod1(vm.Selectors, "differenceFrom:", func(v *VM, recv Value, otherVal Value) Value {
-		t := v.unwrapDateTime(recv)
+		t := v.dateTimeReceiver(recv)
 		other := v.unwrapDateTime(otherVal)
-		if t == nil || other == nil {
-			return Nil
+		if other == nil {
+			return v.SignalTypeError("differenceFrom:", 1, "a DateTime", otherVal)
 		}
 		return v.dateTimeDifferenceSeconds(*t, *other)
 	})
 
 	dtClass.AddMethod1(vm.Selectors, "=", func(v *VM, recv Value, otherVal Value) Value {
-		t, other := v.unwrapDateTime(recv), v.unwrapDateTime(otherVal)
+		t, other := v.dateTimeReceiver(recv), v.unwrapDateTime(otherVal)
 		return FromBool(t != nil && other != nil && t.Equal(*other))
 	})
 	dtClass.AddMethod0(vm.Selectors, "hash", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
+		t := v.dateTimeReceiver(recv)
 		return FromSmallInt((t.Unix()*1_000_003 ^ int64(t.Nanosecond())) & MaxSmallInt)
 	})
 	dtClass.AddMethod1(vm.Selectors, "<", func(v *VM, recv Value, otherVal Value) Value {
@@ -209,12 +167,12 @@ func (vm *VM) registerDateTimePrimitives() {
 		if other == nil {
 			return v.SignalTypeError("<", 1, "a DateTime", otherVal)
 		}
-		return FromBool(v.unwrapDateTime(recv).Before(*other))
+		return FromBool(v.dateTimeReceiver(recv).Before(*other))
 	})
 
 	// printString — ISO 8601 representation
 	dtClass.AddMethod0(vm.Selectors, "printString", func(v *VM, recv Value) Value {
-		t := v.unwrapDateTime(recv)
+		t := v.dateTimeReceiver(recv)
 		if t == nil {
 			return v.registry.NewStringValue("a DateTime")
 		}
@@ -250,6 +208,15 @@ func (vm *VM) unwrapDateTime(v Value) *time.Time {
 	return t
 }
 
+// dateTimeReceiver answers the time of a DateTime that is the receiver.
+func (vm *VM) dateTimeReceiver(recv Value) *time.Time {
+	t := vm.unwrapDateTime(recv)
+	if t == nil {
+		vm.hollow("DateTime", recv)
+	}
+	return t
+}
+
 // dateTimeAddSeconds answers t offset by n*unit seconds. It works in Unix
 // seconds rather than time.Duration, which overflows past ~292 years (the
 // offset silently wrapped around); a result time.Time cannot hold signals.
@@ -279,15 +246,4 @@ func (vm *VM) dateTimeDifferenceSeconds(t, other time.Time) Value {
 		secs.Add(secs, big.NewInt(1))
 	}
 	return vm.registry.NewBigIntValue(secs)
-}
-
-// valueToInt extracts an integer from a Value (SmallInt or Float).
-func (vm *VM) valueToInt(v Value) int64 {
-	if v.IsSmallInt() {
-		return v.SmallInt()
-	}
-	if v.IsFloat() {
-		return int64(v.Float64())
-	}
-	return 0
 }

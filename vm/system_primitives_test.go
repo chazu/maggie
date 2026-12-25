@@ -39,12 +39,9 @@ func TestSystemEnv(t *testing.T) {
 		t.Errorf("System env: 'MAGGIE_TEST_VAR' = %q, want %q", s, "hello_maggie")
 	}
 
-	// Unset var returns empty string
 	key2 := v.registry.NewStringValue("MAGGIE_NONEXISTENT_VAR_XYZ")
-	result = v.Send(sys, "env:", []Value{key2})
-	s = v.valueToString(result)
-	if s != "" {
-		t.Errorf("System env: for unset var = %q, want empty string", s)
+	if c := signalled(func() { v.Send(sys, "env:", []Value{key2}) }); c != "KeyNotFound" {
+		t.Errorf("env: of a variable that is not set signalled %q", c)
 	}
 }
 
@@ -64,18 +61,6 @@ func TestSystemArgs(t *testing.T) {
 	}
 	if len(arr) != expectedLen {
 		t.Errorf("System args length = %d, want %d", len(arr), expectedLen)
-	}
-}
-
-func TestSystemPidString(t *testing.T) {
-	v := NewVM()
-	defer v.Shutdown()
-
-	sys := getSystemClass(v)
-	result := v.Send(sys, "pidString", nil)
-	s := v.valueToString(result)
-	if s == "" {
-		t.Error("System pidString should return non-empty string")
 	}
 }
 

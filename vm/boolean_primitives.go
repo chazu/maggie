@@ -17,11 +17,17 @@ func (vm *VM) registerBooleanPrimitives() {
 		return False
 	})
 
-	vm.TrueClass.AddMethod1(vm.Selectors, "&", func(_ *VM, recv Value, arg Value) Value {
+	vm.TrueClass.AddMethod1(vm.Selectors, "&", func(v *VM, recv Value, arg Value) Value {
+		if arg != True && arg != False {
+			return v.SignalTypeError("&", 1, "a Boolean", arg)
+		}
 		return arg
 	})
 
-	vm.TrueClass.AddMethod1(vm.Selectors, "|", func(_ *VM, recv Value, arg Value) Value {
+	vm.TrueClass.AddMethod1(vm.Selectors, "|", func(v *VM, recv Value, arg Value) Value {
+		if arg != True && arg != False {
+			return v.SignalTypeError("|", 1, "a Boolean", arg)
+		}
 		return True
 	})
 
@@ -53,11 +59,17 @@ func (vm *VM) registerBooleanPrimitives() {
 		return True
 	})
 
-	vm.FalseClass.AddMethod1(vm.Selectors, "&", func(_ *VM, recv Value, arg Value) Value {
+	vm.FalseClass.AddMethod1(vm.Selectors, "&", func(v *VM, recv Value, arg Value) Value {
+		if arg != True && arg != False {
+			return v.SignalTypeError("&", 1, "a Boolean", arg)
+		}
 		return False
 	})
 
-	vm.FalseClass.AddMethod1(vm.Selectors, "|", func(_ *VM, recv Value, arg Value) Value {
+	vm.FalseClass.AddMethod1(vm.Selectors, "|", func(v *VM, recv Value, arg Value) Value {
+		if arg != True && arg != False {
+			return v.SignalTypeError("|", 1, "a Boolean", arg)
+		}
 		return arg
 	})
 

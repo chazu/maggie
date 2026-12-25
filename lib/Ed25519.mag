@@ -1,0 +1,52 @@
+"""
+Ed25519 signatures. `Identity` is the convenient way to use them.
+
+Data to sign is a ByteArray, or a String that stands for its UTF-8 encoding.
+
+```test
+keys := Ed25519 generate.
+signature := Ed25519 sign: 'hello' key: (keys at: #priv).
+(Ed25519 verify: signature data: 'hello' pub: (keys at: #pub)) >>> true
+(Ed25519 verify: signature data: 'hullo' pub: (keys at: #pub)) >>> false
+```
+"""
+Ed25519 subclass: Object
+
+  """
+  Answer a Dictionary with a new secret key at `#priv` and its public key at
+  `#pub`. Each is a ByteArray of 32 bytes.
+
+  ```test
+  (Ed25519 generate at: #pub) size >>> 32
+  ```
+  """
+  classMethod: generate ^<Dictionary> [ <primitive> ]
+
+  """
+  Answer the Dictionary for a secret key that there is already.
+
+  ```test
+  keys := Ed25519 generate.
+  (Ed25519 generateFromSeed: (keys at: #priv)) = keys >>> true
+  ```
+  """
+  classMethod: generateFromSeed: seed <ByteArray> ^<Dictionary> [ <primitive> ]
+
+  """
+  Answer the signature: 64 bytes.
+
+  ```test
+  (Ed25519 sign: 'hello' key: (Ed25519 generate at: #priv)) size >>> 64
+  ```
+  """
+  classMethod: sign: data key: secretKey <ByteArray> ^<ByteArray> [ <primitive> ]
+
+  """
+  Answer whether a signature was made for this data with the secret key that
+  belongs to a public key.
+
+  ```test
+  (Ed25519 verify: #[1 2 3] data: 'hello' pub: (Ed25519 generate at: #pub)) >>> false
+  ```
+  """
+  classMethod: verify: signature <ByteArray> data: data pub: publicKey <ByteArray> ^<Boolean> [ <primitive> ]

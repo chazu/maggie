@@ -103,9 +103,19 @@ Identity subclass: Object
       ^priv asHex
   ]
 
-  """Human-readable proquint encoding of the public key."""
+  """
+  Answer the first 32 bits of the public key as two words, for people to tell keys
+  apart. Two keys can have the same words, so this proves nothing.
+
+  ```test
+  id := Identity fromPrivHex: '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60'.
+  id publicKey asHex = id pubHex >>> true
+  (Proquint decode: id proquint) value printString: 16 >>> (id pubHex copyFrom: 1 to: 8) asUppercase
+  id printString = ('Identity(', id proquint, ')') >>> true
+  ```
+  """
   method: proquint ^<String> [
-      ^Proquint encodeHex: pub asHex
+      ^Proquint encode: ((pub copyFrom: 1 to: 4) inject: 0 into: [:n :byte | n * 256 + byte])
   ]
 
   method: printOn: stream [

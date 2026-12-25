@@ -45,10 +45,7 @@ func (vm *VM) registerRegexClassMethods(regexClass *Class) {
 		if !isTextValue(patternVal) {
 			return v.SignalTypeError("compile:", 1, "a String", patternVal)
 		}
-		pattern := v.valueToString(patternVal)
-		if pattern == "" {
-			return v.newFailureResult("Regex compile: requires a non-empty pattern string")
-		}
+		pattern := v.stringArg("compile:", 1, patternVal)
 
 		re, err := regexp.Compile(pattern)
 		if err != nil {
@@ -88,10 +85,7 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 		if ro == nil {
 			return False
 		}
-		if !isTextValue(strVal) {
-			return v.SignalTypeError("matches:", 1, "a String", strVal)
-		}
-		s := v.valueToString(strVal)
+		s := v.stringArg("matches:", 1, strVal)
 		if ro.re.MatchString(s) {
 			return True
 		}
@@ -104,10 +98,7 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 		if ro == nil {
 			return Nil
 		}
-		if !isTextValue(strVal) {
-			return v.SignalTypeError("findIn:", 1, "a String", strVal)
-		}
-		s := v.valueToString(strVal)
+		s := v.stringArg("findIn:", 1, strVal)
 		match := ro.re.FindString(s)
 		if match == "" && !ro.re.MatchString(s) {
 			return Nil
@@ -121,10 +112,7 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 		if ro == nil {
 			return v.NewArrayWithElements(nil)
 		}
-		if !isTextValue(strVal) {
-			return v.SignalTypeError("findAllIn:", 1, "a String", strVal)
-		}
-		s := v.valueToString(strVal)
+		s := v.stringArg("findAllIn:", 1, strVal)
 		matches := ro.re.FindAllString(s, -1)
 		if matches == nil {
 			return v.NewArrayWithElements(nil)
@@ -142,14 +130,8 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 		if ro == nil {
 			return strVal
 		}
-		if !isTextValue(strVal) {
-			return v.SignalTypeError("replaceIn:with:", 1, "a String", strVal)
-		}
-		if !isTextValue(replVal) {
-			return v.SignalTypeError("replaceIn:with:", 2, "a String", replVal)
-		}
-		s := v.valueToString(strVal)
-		repl := v.valueToString(replVal)
+		s := v.stringArg("replaceIn:with:", 1, strVal)
+		repl := v.stringArg("replaceIn:with:", 2, replVal)
 		result := ro.re.ReplaceAllString(s, repl)
 		return v.registry.NewStringValue(result)
 	})
@@ -160,10 +142,7 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 		if ro == nil {
 			return v.NewArrayWithElements(nil)
 		}
-		if !isTextValue(strVal) {
-			return v.SignalTypeError("split:", 1, "a String", strVal)
-		}
-		s := v.valueToString(strVal)
+		s := v.stringArg("split:", 1, strVal)
 		parts := ro.re.Split(s, -1)
 		values := make([]Value, len(parts))
 		for i, p := range parts {
@@ -203,43 +182,23 @@ func (vm *VM) registerStringRegexMethods() {
 	c := vm.StringClass
 
 	// matchesRegex: pattern — test if string matches a regex pattern string
-	c.AddMethod1(vm.Selectors, "matchesRegex:", func(v *VM, recv Value, patternVal Value) Value {
-		if !isTextValue(patternVal) {
-			return v.SignalTypeError("matchesRegex:", 1, "a String", patternVal)
-		}
-		s := v.valueToString(recv)
-		pattern := v.valueToString(patternVal)
-		if pattern == "" {
-			return False
-		}
-		matched, err := regexp.MatchString(pattern, s)
+	c.AddMethod1(vm.Selectors, "matchesRegex:", func(v *VM, recv Value, pattern Value) Value {
+		re, err := regexp.Compile(v.stringArg("matchesRegex:", 1, pattern))
 		if err != nil {
 			return v.SignalPrimitiveError("matchesRegex:", err.Error())
 		}
-		if matched {
-			return True
-		}
-		return False
+		return FromBool(re.MatchString(v.getStringLike(recv)))
 	})
 
-	// splitRegex: pattern — split string by regex pattern
-	c.AddMethod1(vm.Selectors, "splitRegex:", func(v *VM, recv Value, patternVal Value) Value {
-		if !isTextValue(patternVal) {
-			return v.SignalTypeError("splitRegex:", 1, "a String", patternVal)
-		}
-		s := v.valueToString(recv)
-		pattern := v.valueToString(patternVal)
-		if pattern == "" {
-			return v.NewArrayWithElements([]Value{recv})
-		}
-		re, err := regexp.Compile(pattern)
+	c.AddMethod1(vm.Selectors, "splitRegex:", func(v *VM, recv Value, pattern Value) Value {
+		re, err := regexp.Compile(v.stringArg("splitRegex:", 1, pattern))
 		if err != nil {
 			return v.SignalPrimitiveError("splitRegex:", err.Error())
 		}
-		parts := re.Split(s, -1)
+		parts := re.Split(v.getStringLike(recv), -1)
 		values := make([]Value, len(parts))
-		for i, p := range parts {
-			values[i] = v.registry.NewStringValue(p)
+		for i, part := range parts {
+			values[i] = v.registry.NewStringValue(part)
 		}
 		return v.NewArrayWithElements(values)
 	})

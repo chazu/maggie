@@ -43,13 +43,6 @@ Guide09Concurrency subclass: Object
   [:x | x * 10] forkWith: 5 . wait
   ```
 
-  You can also use the class-side method `Process fork:` which takes
-  a block argument:
-
-  ```example
-  p := Process fork: [100 factorial].
-  p wait
-  ```
   """
   method: s01_forkingProcesses [
       [42] fork wait

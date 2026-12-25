@@ -27,7 +27,6 @@ p terminate.
 [Process receive] fork wait: 5 ifTimeout: [#late] ==> #late
 [7] fork wait: 1000 ifTimeout: [#late] ==> 7
 [1 / 0] fork wait: 1000 ifTimeout: [#late] ==> !ZeroDivide
-Process fork: 3 ==> !TypeError
 [3] forkWithContext: 3 ==> !TypeError
 
 " links and monitors "
@@ -62,7 +61,6 @@ p wait ==> #processDown:
 ([[File] fork wait] forkRestricted: #('File')) wait ==> !RestrictedGlobal
 [File] forkRestricted: #('Fil') ==> !Error
 [File] forkRestricted: 'File' ==> !Error
-Process forkWithout: #('File') do: 3 ==> !TypeError
 
 " a sandbox sees the core of the language and what it is given "
 [#(3 1 2) asSortedCollection asArray] forkSandboxed wait ==> #(1 2 3)

@@ -1,246 +1,317 @@
 """
-File system operations for reading, writing, and manipulating files and paths.
+Files, directories and paths. All the methods are on the class side.
 
-File provides class-side methods for all file I/O. Every method that can
-fail returns a Result on BOTH paths: `Success` wrapping the answer, or
-`Failure` carrying the reason -- never a bare value on success. Unwrap with
-`value`, or branch with `onSuccess:onFailure:`. Predicates (`exists:`,
-`isDirectory:`, `isFile:`) answer Booleans, and path manipulation methods
-are pure and always return strings. All methods are primitives registered
-on the class side.
-
-## Reading
-
-- `File readFileContents: path` -- Read entire file as a string. Returns
-  Success wrapping the contents, or Failure if the file cannot be read.
-
-## Writing
-
-- `File writeFileContents: path contents: string` -- Write string to file,
-  replacing existing content. Returns Success with path.
-- `File appendToFile: path contents: string` -- Append string to file,
-  creating it if needed. Returns Success with path.
-
-## Existence and info
-
-- `File exists: path` -- Return true if a file or directory exists.
-- `File isDirectory: path` -- Return true if path is a directory.
-- `File isFile: path` -- Return true if path is a regular file.
-
-## Directory operations
-
-- `File listDirectory: path` -- Success wrapping an Array of the filenames
-  in a directory, or Failure if it cannot be read.
-- `File createDirectory: path` -- Create directory and parents. Returns Success.
-
-## File manipulation
-
-- `File delete: path` -- Delete a file or empty directory. Returns Success.
-- `File deleteAll: path` -- Recursively delete a file or directory tree.
-- `File rename: old to: new` -- Rename or move. Returns Success with new path.
-- `File copy: src to: dst` -- Copy a file. Returns Success with destination.
-
-## Path manipulation
-
-- `File basename: path` -- Last path component (filename).
-- `File dirname: path` -- Directory portion of a path.
-- `File extension: path` -- File extension including the dot.
-- `File join: base with: name` -- Join two path components.
-- `File absolutePath: path` -- Convert to absolute path.
-
-## Directories
-
-- `File workingDirectory` -- Success wrapping the current working directory.
-- `File homeDirectory` -- Success wrapping the user home directory.
-
-## File metadata
-
-- `File size: path` -- Success wrapping the file size in bytes.
-- `File modificationTime: path` -- Success wrapping the modification time
-  as Unix milliseconds.
-- `File readFrom: path offset: byteOffset` -- Tail a file: Success wrapping
-  `{ content. newOffset }`, where content runs from `byteOffset` to the last
-  complete line and `newOffset` is the offset to pass next time.
-
-## Glob
-
-- `File glob: pattern in: dir` -- Success wrapping an Array of the paths
-  matching a glob pattern, or Failure for an invalid pattern.
-
-## Temporary files
-
-- `File tempFile` -- Create a temp file. Returns Success with path.
-- `File tempFileWithPrefix: prefix` -- Create a temp file with a prefix.
+What may fail answers a Result: a Success with the answer, or a Failure with the
+reason. A path is a String.
 
 ```test
-File basename: '/home/user/file.txt' >>> 'file.txt'
-File basename: '/tmp/' >>> 'tmp'
-File basename: 'file.mag' >>> 'file.mag'
-```
-
-```test
-File dirname: '/home/user/file.txt' >>> '/home/user'
-File dirname: 'file.mag' >>> '.'
-```
-
-```test
-File extension: 'readme.md' >>> '.md'
-File extension: 'archive.tar.gz' >>> '.gz'
-File extension: 'Makefile' >>> ''
-```
-
-```test
-File join: '/home' with: 'user' >>> '/home/user'
-File join: '/tmp' with: 'file.txt' >>> '/tmp/file.txt'
-```
-
-```test
-(File absolutePath: '/tmp') >>> '/tmp'
-```
-
-```test
-(File workingDirectory) value class >>> String
-```
-
-```test
-(File homeDirectory) value class >>> String
-```
-
-```test
-File isDirectory: '/tmp' >>> true
-File isDirectory: '/nonexistent/xyzzy' >>> false
-```
-
-```test
-File exists: '/nonexistent/path/xyzzy' >>> false
-```
-
-```test
-ftResult := File tempFile.
-ftResult isSuccess >>> true
-File exists: ftResult value >>> true
-```
-
-```test
-ftPath1 := (File tempFile) value.
-File writeFileContents: ftPath1 contents: 'hello maggie'.
-(File readFileContents: ftPath1) value >>> 'hello maggie'
-```
-
-```test
-ftPath2 := (File tempFile) value.
-(File writeFileContents: ftPath2 contents: 'test data') isSuccess >>> true
-```
-
-```test
-ftPath3 := (File tempFile) value.
-File writeFileContents: ftPath3 contents: 'first'.
-File appendToFile: ftPath3 contents: ' second'.
-(File readFileContents: ftPath3) value >>> 'first second'
-```
-
-```test
-ftPath4 := (File tempFile) value.
-File exists: ftPath4 >>> true
-File isFile: ftPath4 >>> true
-File isFile: '/tmp' >>> false
-```
-
-```test
-ftPath5 := (File tempFile) value.
-File writeFileContents: ftPath5 contents: 'hello'.
-(File size: ftPath5) value >>> 5
-(File size: '/nonexistent/xyzzy') isFailure >>> true
-```
-
-```test
-ftPath6 := (File tempFile) value.
-(File modificationTime: ftPath6) value > 0 >>> true
-```
-
-```test
-ftPath7 := (File tempFile) value.
-File exists: ftPath7 >>> true
-(File delete: ftPath7) isSuccess >>> true
-File exists: ftPath7 >>> false
-```
-
-```test
-ftPathA := (File tempFile) value.
-ftPathB := ftPathA, '.renamed'.
-File writeFileContents: ftPathA contents: 'data'.
-(File rename: ftPathA to: ftPathB) isSuccess >>> true
-File exists: ftPathA >>> false
-(File readFileContents: ftPathB) value >>> 'data'
-```
-
-```test
-ftSrc := (File tempFile) value.
-ftDst := ftSrc, '.copy'.
-File writeFileContents: ftSrc contents: 'original'.
-(File copy: ftSrc to: ftDst) isSuccess >>> true
-(File readFileContents: ftDst) value >>> 'original'
-```
-
-```test
-ftDir1 := '/tmp/maggie-test-mkdir'.
-(File createDirectory: ftDir1) isSuccess >>> true
-File isDirectory: ftDir1 >>> true
-```
-
-```test
-ftDir2 := '/tmp/maggie-test-listdir-dt'.
-File createDirectory: ftDir2.
-File writeFileContents: (File join: ftDir2 with: 'a.txt') contents: 'a'.
-(File listDirectory: ftDir2) value class >>> Array
-(File listDirectory: '/nonexistent/xyzzy') isFailure >>> true
-```
-
-```test
-ftDir3 := '/tmp/maggie-test-deleteall-dt'.
-File createDirectory: (File join: ftDir3 with: 'sub').
-File writeFileContents: (File join: ftDir3 with: 'sub/f.txt') contents: 'x'.
-(File deleteAll: ftDir3) isSuccess >>> true
-File exists: ftDir3 >>> false
-```
-
-```test
-ftDir4 := '/tmp/maggie-test-glob-dt'.
-File createDirectory: ftDir4.
-File writeFileContents: (File join: ftDir4 with: 'a.txt') contents: 'a'.
-File writeFileContents: (File join: ftDir4 with: 'b.txt') contents: 'b'.
-(File glob: '*.txt' in: ftDir4) value size >>> 2
-```
-
-```test
-ftTail := (File tempFile) value.
-File writeFileContents: ftTail contents: 'one', String lf, 'two', String lf, 'part'.
-((File readFrom: ftTail offset: 0) value at: 2) >>> 8
-(File readFrom: '/nonexistent/xyzzy' offset: 0) isFailure >>> true
-```
-
-```test
-ftPfxResult := File tempFileWithPrefix: 'myapp'.
-ftPfxResult isSuccess >>> true
-(File basename: ftPfxResult value) includesSubstring: 'myapp' >>> true
+path := File tempFile value.
+(File writeFileContents: path contents: 'one') isSuccess >>> true
+File appendToFile: path contents: ' two'.
+(File readFileContents: path) value >>> 'one two'
+(File delete: path) isSuccess >>> true
+(File readFileContents: path) isFailure >>> true
 ```
 
 ```example
-"Read a file, transform it, write it back"
-(File readFileContents: '/tmp/example.txt') ifSuccess: [:contents |
-    File writeFileContents: '/tmp/example.txt' contents: contents, ' (updated)']
-```
-
-```example
-"Read with an explicit failure branch"
-(File readFileContents: '/tmp/myfile.txt')
+"With something to do in either case"
+(File readFileContents: 'notes.txt')
     onSuccess: [:contents | contents]
-    onFailure: [:reason | 'File not found']
-```
-
-```example
-"List .mag files in a directory"
-(File glob: '*.mag' in: 'lib/') value
+    onFailure: [:reason | 'no notes: ', reason]
 ```
 """
 File subclass: Object
+
+  # --- Reading and writing ---
+
+  """
+  Read a whole file. A Success has its contents, a String.
+
+  ```test
+  (File readFileContents: '/no/such/file') isFailure >>> true
+  ```
+  """
+  classMethod: readFileContents: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Read the lines that were added to a file, as `tail -f` does. A Success has an
+  Array: the complete lines after the first `offset` bytes, as one String, and the
+  offset to go on from. A line without its line end is left for the next time.
+
+  ```test
+  path := File tempFile value.
+  File writeFileContents: path contents: 'one', String lf, 'tw'.
+  (File readFrom: path offset: 0) value >>> {'one', String lf. 4}
+  File appendToFile: path contents: 'o', String lf.
+  (File readFrom: path offset: 4) value first >>> 'two', String lf
+  File delete: path
+  ```
+  """
+  classMethod: readFrom: path <String> offset: offset <Integer> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Make a String the contents of a file, whether there was one or not. A Success has
+  the path.
+
+  ```test
+  path := File tempFile value.
+  (File writeFileContents: path contents: 'hello') value = path >>> true
+  [File writeFileContents: path contents: 42] on: TypeError do: [:e | 'no'] >>> 'no'
+  (File readFileContents: path) value >>> 'hello'
+  File delete: path
+  ```
+  """
+  classMethod: writeFileContents: path <String> contents: aString <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Do the same, and set the permissions of the file, such as `8r600`.
+
+  ```test
+  path := File tempFile value.
+  (File writeFileContents: path contents: 'secret' mode: 8r600) isSuccess >>> true
+  File delete: path
+  ```
+  """
+  classMethod: writeFileContents: path <String> contents: aString <String> mode: mode <Integer> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Add a String to the end of a file, or to a new file. A Success has the path.
+
+  ```test
+  path := File tempFile value.
+  File appendToFile: path contents: 'a'; appendToFile: path contents: 'b'.
+  (File readFileContents: path) value >>> 'ab'
+  File delete: path
+  ```
+  """
+  classMethod: appendToFile: path <String> contents: aString <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Asking about files ---
+
+  """
+  Answer whether there is a file or directory at a path.
+
+  ```test
+  File exists: '/' >>> true
+  File exists: '/no/such/file' >>> false
+  ```
+  """
+  classMethod: exists: path <String> ^<Boolean> ! <IO> [ <primitive> ]
+
+  """
+  Answer whether there is a directory at a path.
+
+  ```test
+  File isDirectory: '/' >>> true
+  ```
+  """
+  classMethod: isDirectory: path <String> ^<Boolean> ! <IO> [ <primitive> ]
+
+  """
+  Answer whether there is an ordinary file at a path.
+
+  ```test
+  File isFile: '/' >>> false
+  ```
+  """
+  classMethod: isFile: path <String> ^<Boolean> ! <IO> [ <primitive> ]
+
+  """
+  A Success has the size of a file in bytes.
+
+  ```test
+  path := File tempFile value.
+  File writeFileContents: path contents: 'hello'.
+  (File size: path) value >>> 5
+  File delete: path
+  ```
+  """
+  classMethod: size: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has the time of the last change, in milliseconds since 1970.
+
+  ```test
+  (File modificationTime: '/') value > 0 >>> true
+  ```
+  """
+  classMethod: modificationTime: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Changing files ---
+
+  """
+  Copy a file. A Success has the new path.
+
+  ```test
+  path := File tempFile value.
+  File writeFileContents: path contents: 'hello'.
+  (File copy: path to: path, '.copy') isSuccess >>> true
+  (File readFileContents: path, '.copy') value >>> 'hello'
+  File delete: path; delete: path, '.copy'
+  ```
+  """
+  classMethod: copy: path <String> to: newPath <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Rename or move a file or directory. A Success has the new path.
+
+  ```test
+  path := File tempFile value.
+  (File rename: path to: path, '.new') isSuccess >>> true
+  File exists: path >>> false
+  File delete: path, '.new'
+  ```
+  """
+  classMethod: rename: path <String> to: newPath <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Delete a file or an empty directory. A Success has the path.
+
+  ```test
+  (File delete: File tempFile value) isSuccess >>> true
+  (File delete: '/no/such/file') isFailure >>> true
+  ```
+  """
+  classMethod: delete: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Delete a file, or a directory with all that is in it. It is a Success if there is
+  nothing to delete, but a Failure if the path is empty.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path, '/a/b'.
+  (File deleteAll: path) isSuccess >>> true
+  File exists: path >>> false
+  (File deleteAll: '') isFailure >>> true
+  ```
+  """
+  classMethod: deleteAll: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Directories ---
+
+  """
+  Create a directory, and those above it that are missing. A Success has the path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  (File createDirectory: path, '/a/b') isSuccess >>> true
+  File isDirectory: path, '/a/b' >>> true
+  File deleteAll: path
+  ```
+  """
+  classMethod: createDirectory: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has an Array of the names in a directory, in alphabetical order.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path, '/a'; createDirectory: path, '/b'.
+  (File listDirectory: path) value >>> #('a' 'b')
+  File deleteAll: path
+  ```
+  """
+  classMethod: listDirectory: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has an Array of the paths in a directory whose names match a pattern,
+  in which `*` stands for any characters and `?` for one.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path, '/a.txt'; createDirectory: path, '/b.md'.
+  (File glob: '*.txt' in: path) value = {path, '/a.txt'} >>> true
+  File deleteAll: path
+  ```
+  """
+  classMethod: glob: pattern <String> in: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Create an empty file for temporary use. A Success has its path.
+
+  ```test
+  (File delete: File tempFile value) isSuccess >>> true
+  ```
+  """
+  classMethod: tempFile ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Do the same, with a name that starts with a String.
+
+  ```test
+  path := (File tempFileWithPrefix: 'report') value.
+  ((File basename: path) beginsWith: 'report') >>> true
+  File delete: path
+  ```
+  """
+  classMethod: tempFileWithPrefix: aString <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has the path that relative paths start from.
+
+  ```test
+  (File isDirectory: File workingDirectory value) >>> true
+  ```
+  """
+  classMethod: workingDirectory ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has the path of the home directory of the user.
+
+  ```example
+  File homeDirectory value
+      "=> '/home/ada'"
+  ```
+  """
+  classMethod: homeDirectory ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Paths ---
+
+  """
+  Answer the last part of a path.
+
+  ```test
+  File basename: '/home/ada/notes.txt' >>> 'notes.txt'
+  ```
+  """
+  classMethod: basename: path <String> ^<String> [ <primitive> ]
+
+  """
+  Answer all but the last part of a path.
+
+  ```test
+  File dirname: '/home/ada/notes.txt' >>> '/home/ada'
+  File dirname: 'notes.txt' >>> '.'
+  ```
+  """
+  classMethod: dirname: path <String> ^<String> [ <primitive> ]
+
+  """
+  Answer the end of a path from its last dot, or an empty String.
+
+  ```test
+  File extension: 'archive.tar.gz' >>> '.gz'
+  File extension: 'Makefile' >>> ''
+  ```
+  """
+  classMethod: extension: path <String> ^<String> [ <primitive> ]
+
+  """
+  Join two paths with a slash, and simplify the result.
+
+  ```test
+  File join: '/home' with: 'ada' >>> '/home/ada'
+  File join: '/home/ada' with: '../bob' >>> '/home/bob'
+  ```
+  """
+  classMethod: join: path <String> with: another <String> ^<String> [ <primitive> ]
+
+  """
+  Answer a path that does not depend on the working directory.
+
+  ```test
+  File absolutePath: '/tmp/../etc' >>> '/etc'
+  ```
+  """
+  classMethod: absolutePath: path <String> ^<String> ! <IO> [ <primitive> ]

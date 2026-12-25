@@ -530,7 +530,7 @@ Object subclass: nil
   Association selectors includes: #key >>> true
   ```
   """
-  classMethod: selectors ^<Array> [ ^self allMethodNames ]
+  classMethod: selectors ^<Array> [ <primitive> ]
 
   """
   Answer whether the class itself defines a method.
@@ -542,10 +542,192 @@ Object subclass: nil
   classMethod: includesSelector: aSelector <Symbol> ^<Boolean> [ ^self selectors includes: aSelector ]
 
   """
+  Answer the name of the class, without its namespace.
+
+  ```test
+  Point name >>> #Point
+  ```
+  """
+  classMethod: name ^<Symbol> [ <primitive> ]
+
+  """
+  Answer the class that this one is a subclass of, or nil.
+
+  ```test
+  Integer superclass >>> Number
+  Object superclass >>> nil
+  ```
+  """
+  classMethod: superclass ^<Class> [ <primitive> ]
+
+  """
+  Answer the metaclass.
+
+  ```test
+  Point class printString >>> 'Point class'
+  ```
+  """
+  classMethod: class ^<Class> [ <primitive> ]
+
+  """
+  Answer the name as a String.
+
+  ```test
+  Point printString >>> 'Point'
+  ```
+  """
+  classMethod: printString ^<String> [ <primitive> ]
+
+  """
+  Answer a new instance without sending it `initialize`.
+
+  ```test
+  Association basicNew key >>> nil
+  ```
+  """
+  classMethod: basicNew ^<Self> [ <primitive> ]
+
+  """
   Answer the names of the instance variables that the class itself defines.
 
   ```test
-  Association instanceVariableNames >>> #(key value)
+  Association instVarNames >>> #(key value)
   ```
   """
-  classMethod: instanceVariableNames ^<Array> [ ^self instVarNames ]
+  classMethod: instVarNames ^<Array> [ <primitive> ]
+
+  """
+  Answer the names of all the instance variables, inherited ones first.
+
+  ```test
+  Association allInstVarNames >>> #(key value)
+  ```
+  """
+  classMethod: allInstVarNames ^<Array> [ <primitive> ]
+
+  """
+  Answer all classes, sorted by name. A process does not see those that are hidden
+  from it.
+
+  ```test
+  (Object allClasses includes: Point) >>> true
+  ```
+  """
+  classMethod: allClasses ^<Array> [ <primitive> ]
+
+  """
+  Answer the source of a method that the class itself defines for its instances, or
+  nil if there is none.
+
+  ```test
+  ((Association methodSourceFor: #key) includesSubstring: 'key') >>> true
+  (Association methodSourceFor: #zork) >>> nil
+  ```
+  """
+  classMethod: methodSourceFor: aSelector <Symbol> ^<String> [ <primitive> ]
+
+  """
+  Answer the source of a method that the class understands itself, or nil if there
+  is none.
+
+  ```test
+  (Association classMethodSourceFor: #zork) >>> nil
+  ```
+  """
+  classMethod: classMethodSourceFor: aSelector <Symbol> ^<String> [ <primitive> ]
+
+  """
+  Add a method for the instances of the class, or replace it. Answer the selector.
+  Signal a CompilationError if the source is not valid.
+
+  ```test
+  Point compileAndInstall: 'method: area [ ^x * y ]' >>> #area
+  (3 @ 4) area >>> 12
+  ```
+  """
+  classMethod: compileAndInstall: source <String> ^<Symbol> ! <State> [ <primitive> ]
+
+  """
+  Add a method for the class itself, or replace it. Answer the selector.
+
+  ```test
+  Point compileAndInstallClassMethod: 'classMethod: origin [ ^0 @ 0 ]' >>> #origin
+  Point origin >>> 0 @ 0
+  ```
+  """
+  classMethod: compileAndInstallClassMethod: source <String> ^<Symbol> ! <State> [ <primitive> ]
+
+  # --- Documentation ---
+
+  """
+  Answer the documentation of the class, or nil.
+
+  ```test
+  Object docString isEmpty >>> false
+  ```
+  """
+  classMethod: docString ^<String> [ <primitive> ]
+
+  """
+  Answer the documentation of a method, or nil. An inherited method will do, and so
+  will one of the class itself.
+
+  ```test
+  (Point methodDocFor: #yourself) isEmpty >>> false
+  ```
+  """
+  classMethod: methodDocFor: aSelector <Symbol> ^<String> [ <primitive> ]
+
+  """
+  Print what the class is for and what its instances understand.
+
+  ```example
+  Point help
+  ```
+  """
+  classMethod: help ^<Self> [ <primitive> ]
+
+  """
+  Print the documentation of a method.
+
+  ```example
+  Point help: #x
+  ```
+  """
+  classMethod: help: aSelector <Symbol> ^<Self> [ <primitive> ]
+
+  """
+  Answer the documentation of the receiver's class, or nil.
+
+  ```test
+  (1 @ 2) docString = Point docString >>> true
+  ```
+  """
+  method: docString ^<String> [ <primitive> ]
+
+  """
+  Print what the receiver's class is for and what its instances understand.
+
+  ```example
+  3 help
+  ```
+  """
+  method: help ^<Self> [ <primitive> ]
+
+  # --- Becoming another object ---
+
+  """
+  Exchange the receiver and another object: whatever refers to one of them refers to
+  the other from now on. Works for objects whose class is defined by instance
+  variables, and for Arrays; signals an Error for others.
+
+  ```test
+  a := 1 -> 'one'.
+  b := 2 -> 'two'.
+  also := a.
+  a become: b.
+  also key >>> 2
+  b key >>> 1
+  ```
+  """
+  method: become: anObject ^<Self> [ <primitive> ]

@@ -135,7 +135,7 @@ func TestJsonDecodeLargeIntegers(t *testing.T) {
 
 	jsonClass := v.classValue(v.Classes.Lookup("Json"))
 	decode := func(s string) Value {
-		return v.Send(jsonClass, "primDecode:", []Value{v.registry.NewStringValue(s)})
+		return successValue(t, v, v.Send(jsonClass, "primDecode:", []Value{v.registry.NewStringValue(s)}))
 	}
 
 	assertBigInt(t, v, decode("9007199254740993"), big.NewInt(9007199254740993))

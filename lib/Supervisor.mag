@@ -103,13 +103,13 @@ Supervisor subclass: Object
   method: setStrategy: aStrategy children: someSpecs maxRestarts: restarts maxSeconds: seconds [
       strategy := aStrategy.
       specs := OrderedCollection new.
-      someSpecs do: [:spec | self addSpec: spec].
+      someSpecs do: [:spec | self primAddSpec: spec].
       maxRestarts := restarts.
       maxSeconds := seconds.
       children := Dictionary new
   ]
 
-  method: addSpec: aSpec [
+  method: primAddSpec: aSpec [
       (specs anySatisfy: [:spec | spec id = aSpec id])
           ifTrue: [Error signal: 'there is already a child ', aSpec id printString].
       specs add: aSpec
@@ -139,12 +139,12 @@ Supervisor subclass: Object
       restartTimes := OrderedCollection new.
       ended := gate := Channel new.
       [
-          specs copy do: [:spec | self startSpec: spec].
+          specs copy do: [:spec | self primStartSpec: spec].
           ready notNil ifTrue: [ready close. ready := nil].
-          [gate isClosed] whileFalse: [self handle: Process receive]
+          [gate isClosed] whileFalse: [self primHandle: Process receive]
       ] ensure: [
           ready notNil ifTrue: [ready close. ready := nil].
-          self stopChildren: specs.
+          self primStopChildren: specs.
           gate isClosed ifFalse: [gate close]
       ]
   ]
@@ -157,7 +157,7 @@ Supervisor subclass: Object
       | supervising |
       self isRunning ifFalse: [^self].
       supervising := process.
-      self do: [self stopChildren: specs. ended close].
+      self primDo: [self primStopChildren: specs. ended close].
       supervising == Process current ifFalse: [supervising wait]
   ]
 
@@ -191,7 +191,7 @@ Supervisor subclass: Object
   ```
   """
   method: startChild: aSpec <ChildSpec> [
-      self do: [self addSpec: aSpec. self isRunning ifTrue: [self startSpec: aSpec]]
+      self primDo: [self primAddSpec: aSpec. self isRunning ifTrue: [self primStartSpec: aSpec]]
   ]
 
   """
@@ -206,10 +206,10 @@ Supervisor subclass: Object
   ```
   """
   method: terminateChild: anId [
-      self do: [
+      self primDo: [
           | spec |
           spec := specs detect: [:each | each id = anId].
-          self stopChildren: {spec}.
+          self primStopChildren: {spec}.
           specs remove: spec
       ]
   ]
@@ -231,7 +231,7 @@ Supervisor subclass: Object
 
   "Evaluate a block in the supervisor's process, and answer or signal what it
   does. Without such a process, evaluate it here."
-  method: do: aBlock [
+  method: primDo: aBlock [
       | reply |
       (self isRunning not or: [process == Process current]) ifTrue: [^aBlock value].
       reply := Channel new: 1.
@@ -242,17 +242,17 @@ Supervisor subclass: Object
       }) value
   ]
 
-  method: handle: message [
+  method: primHandle: message [
       | answer |
       message selector == #do ifTrue: [
           answer := [| value | value := message payload first value. [value]]
               on: Error do: [:e | [e signal]].
           ^message payload last send: answer
       ].
-      message selector == #processDown: ifTrue: [self childEnded: (message payload at: 2) reason: (message payload at: 3)]
+      message selector == #processDown: ifTrue: [self primChildEnded: (message payload at: 2) reason: (message payload at: 3)]
   ]
 
-  method: startSpec: aSpec [
+  method: primStartSpec: aSpec [
       | child |
       child := aSpec startBlock fork.
       children at: aSpec id put: child.
@@ -261,21 +261,21 @@ Supervisor subclass: Object
 
   "Children that were replaced or stopped on purpose are no longer in the
   dictionary when the news of their end arrives."
-  method: childEnded: child reason: reason [
+  method: primChildEnded: child reason: reason [
       | id spec |
       id := children keyAtValue: child ifAbsent: [^self].
       spec := specs detect: [:each | each id = id].
       children removeKey: id.
       (spec restartsAfter: reason) ifFalse: [^self].
-      self waitFor: child spec: spec.
-      self countRestart: spec reason: reason.
-      strategy == #oneForOne ifTrue: [^self startSpec: spec].
-      self restart: (strategy == #oneForAll
+      self primWaitFor: child spec: spec.
+      self primCountRestart: spec reason: reason.
+      strategy == #oneForOne ifTrue: [^self primStartSpec: spec].
+      self primRestart: (strategy == #oneForAll
           ifTrue: [specs]
           ifFalse: [specs copyFrom: (specs indexOf: spec) to: specs size])
   ]
 
-  method: countRestart: aSpec reason: reason [
+  method: primCountRestart: aSpec reason: reason [
       | now |
       now := DateTime now epochMillis.
       restartTimes add: now.
@@ -285,24 +285,24 @@ Supervisor subclass: Object
       ]
   ]
 
-  method: restart: someSpecs [
-      self stopChildren: someSpecs.
-      someSpecs do: [:spec | self startSpec: spec]
+  method: primRestart: someSpecs [
+      self primStopChildren: someSpecs.
+      someSpecs do: [:spec | self primStartSpec: spec]
   ]
 
-  method: stopChildren: someSpecs [
+  method: primStopChildren: someSpecs [
       someSpecs reverseDo: [:spec |
           | child |
           child := children removeKey: spec id ifAbsent: [nil].
           child notNil ifTrue: [
               child terminate.
-              self waitFor: child spec: spec
+              self primWaitFor: child spec: spec
           ]
       ]
   ]
 
   "Let the child's ensure: blocks finish."
-  method: waitFor: child spec: spec [
+  method: primWaitFor: child spec: spec [
       ^[child wait: spec shutdown ifTimeout: [nil]] on: Error do: [:e | nil]
   ]
 

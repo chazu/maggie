@@ -20,17 +20,18 @@ import (
 //     Go-registered method on that class. A stub without a primitive is
 //     phantom API: it parses, loads, and silently returns nil at runtime
 //     (that is exactly how `forkAt:` shipped broken).
-//  2. RATCHET — VM-registered selectors on lib classes that lib does not
-//     declare are invisible API (implemented but undocumented, like
-//     Channel>>onSend:do: was). The baseline may only shrink.
+//  2. HARD GATE — every selector that Go registers is declared in lib/.
 //  3. RATCHET — the number of lib methods without a ```example doctest may
 //     only shrink. New code ships with doctests.
 
-// libClassDefs parses every lib/*.mag (not guides) and returns class defs.
+// libClassDefs parses the library (not the guides) and returns its classes by full
+// name.
 func libClassDefs(t *testing.T) map[string]*compiler.ClassDef {
 	t.Helper()
 	pattern := filepath.Join("..", "..", "lib", "*.mag")
 	files, err := filepath.Glob(pattern)
+	cli, _ := filepath.Glob(filepath.Join("..", "..", "lib", "Cli", "*.mag"))
+	files = append(files, cli...)
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no lib files found at %s: %v", pattern, err)
 	}
@@ -45,13 +46,17 @@ func libClassDefs(t *testing.T) map[string]*compiler.ClassDef {
 			t.Fatalf("parse %s: %v", f, err)
 		}
 		for _, cd := range sf.Classes {
-			if existing, ok := defs[cd.Name]; ok {
+			name := cd.Name
+			if sf.Namespace != nil {
+				name = sf.Namespace.Name + "::" + name
+			}
+			if existing, ok := defs[name]; ok {
 				// Class extended across files: merge method lists.
 				existing.Methods = append(existing.Methods, cd.Methods...)
 				existing.ClassMethods = append(existing.ClassMethods, cd.ClassMethods...)
 				continue
 			}
-			defs[cd.Name] = cd
+			defs[name] = cd
 		}
 	}
 	return defs
@@ -208,80 +213,38 @@ func isPlumbing(selector string) bool {
 	return false
 }
 
-// TestConventions_UndeclaredSelectorRatchet: VM-registered selectors on lib
-// classes that the lib source never declares are invisible API. The
-// baseline file lists the current debt; it may only shrink.
-func TestConventions_UndeclaredSelectorRatchet(t *testing.T) {
+// TestConventions_EverySelectorIsDeclared: a selector that Go registers and lib
+// does not declare is invisible API: nobody can look it up, and mag typecheck does
+// not know it.
+func TestConventions_EverySelectorIsDeclared(t *testing.T) {
 	vmInst := vm.NewVM()
 	defs := libClassDefs(t)
 
 	var undeclared []string
-	for className, cd := range defs {
-		cls := vmInst.Classes.Lookup(className)
-		if cls == nil {
-			continue
+	for _, cls := range vmInst.Classes.All() {
+		var def compiler.ClassDef
+		if d := defs[cls.FullName()]; d != nil {
+			def = *d
+		} else {
+			undeclared = append(undeclared, cls.FullName()+" itself")
 		}
-		instDeclared := declaredSelectors(cd.Methods)
-		classDeclared := declaredSelectors(cd.ClassMethods)
-
+		instance, class := declaredSelectors(def.Methods), declaredSelectors(def.ClassMethods)
 		for name := range vtableSelectorNames(vmInst, cls.VTable) {
-			if _, ok := instDeclared[name]; !ok && !isPlumbing(name) {
-				undeclared = append(undeclared, fmt.Sprintf("%s>>%s", className, name))
+			if instance[name] == nil && !isPlumbing(name) {
+				undeclared = append(undeclared, fmt.Sprintf("%s>>%s", cls.FullName(), name))
 			}
 		}
 		for name := range vtableSelectorNames(vmInst, cls.ClassVTable) {
-			if _, ok := classDeclared[name]; !ok && !isPlumbing(name) {
-				undeclared = append(undeclared, fmt.Sprintf("%s class>>%s", className, name))
+			if class[name] == nil && !isPlumbing(name) {
+				undeclared = append(undeclared, fmt.Sprintf("%s class>>%s", cls.FullName(), name))
 			}
 		}
 	}
-	sort.Strings(undeclared)
-
-	baselinePath := filepath.Join("testdata", "undeclared_selectors_baseline.txt")
-	baselineData, err := os.ReadFile(baselinePath)
-	if os.IsNotExist(err) {
-		if mkErr := os.MkdirAll("testdata", 0o755); mkErr != nil {
-			t.Fatal(mkErr)
-		}
-		if wErr := os.WriteFile(baselinePath, []byte(strings.Join(undeclared, "\n")+"\n"), 0o644); wErr != nil {
-			t.Fatal(wErr)
-		}
-		t.Logf("created baseline with %d undeclared selectors: %s", len(undeclared), baselinePath)
-		return
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	baseline := make(map[string]bool)
-	for _, line := range strings.Split(strings.TrimSpace(string(baselineData)), "\n") {
-		if line != "" {
-			baseline[line] = true
-		}
-	}
-
-	var fresh []string
-	for _, u := range undeclared {
-		if !baseline[u] {
-			fresh = append(fresh, u)
-		}
-	}
-	if len(fresh) > 0 {
-		t.Fatalf("NEW invisible API: %d VM-registered selectors are not declared in lib/ "+
-			"(declare them in the class's .mag file — as a <primitive> stub or wrapper — "+
-			"with a docstring):\n  %s", len(fresh), strings.Join(fresh, "\n  "))
-	}
-	if len(undeclared) < len(baseline) {
-		if os.Getenv("MAGGIE_REGEN_RATCHET") == "1" {
-			sort.Strings(undeclared)
-			if wErr := os.WriteFile(baselinePath, []byte(strings.Join(undeclared, "\n")+"\n"), 0o644); wErr != nil {
-				t.Fatal(wErr)
-			}
-			t.Logf("undeclared-selector debt shrank: %d → %d — baseline regenerated", len(baseline), len(undeclared))
-		} else {
-			t.Logf("undeclared-selector debt shrank: %d → %d — run with MAGGIE_REGEN_RATCHET=1 to lock it in",
-				len(baseline), len(undeclared))
-		}
+	if len(undeclared) > 0 {
+		sort.Strings(undeclared)
+		t.Errorf("%d selectors have no declaration in lib/ (add method: ... [ <primitive> ] "+
+			"with a docstring, or name the primitive prim...):\n  %s",
+			len(undeclared), strings.Join(undeclared, "\n  "))
 	}
 }
 

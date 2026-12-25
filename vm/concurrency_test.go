@@ -2730,7 +2730,7 @@ func TestFork_InheritsCallerRestrictions(t *testing.T) {
 	}
 }
 
-func TestForkWithoutDo_HidesClasses(t *testing.T) {
+func TestForkRestricted_HidesGlobals(t *testing.T) {
 	vm := NewVM()
 
 	// Ensure HTTP global exists
@@ -2751,14 +2751,13 @@ func TestForkWithoutDo_HidesClasses(t *testing.T) {
 	}
 	blockVal := vm.interpreter.createBlockValue(block, nil)
 
-	// Fork using Process forkWithout:do:
 	restrictions := vm.NewArrayWithElements([]Value{vm.registry.NewStringValue("HTTP")})
-	proc := vm.Send(vm.classValue(vm.ProcessClass), "forkWithout:do:", []Value{restrictions, blockVal})
+	proc := vm.Send(blockVal, "forkRestricted:", []Value{restrictions})
 	vm.getProcess(proc).Wait()
 
 	reason := vm.getProcess(proc).ExitReason()
 	if reason.Error == nil || !strings.Contains(reason.Error.Error(), "RestrictedGlobal") {
-		t.Errorf("forkWithout:do:: touching HTTP should die with RestrictedGlobal, got %+v", reason)
+		t.Errorf("forkRestricted: touching HTTP should die with RestrictedGlobal, got %+v", reason)
 	}
 }
 

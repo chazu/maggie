@@ -153,17 +153,6 @@ Semaphore subclass: Object
   method: critical: aBlock ! <Process> [ <primitive> ]
 
   """
-  Alias for `critical:`. Evaluate `aBlock` while holding a permit.
-
-  ```example
-  Semaphore new withPermit: [42]  "=> 42"
-  ```
-  """
-  method: withPermit: aBlock ! <Process> [
-      ^self critical: aBlock
-  ]
-
-  """
   Execute `aBlock` only if a permit is immediately available.
   Returns the block's result if executed, or `nil` if no permit
   was available.

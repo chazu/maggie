@@ -1,0 +1,28 @@
+"""
+The SHA-256 hash function.
+
+```test
+Sha256 hash: 'abc' >>> 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+```
+"""
+Sha256 subclass: Object
+
+  """
+  Answer the hash of a ByteArray, or of the UTF-8 encoding of a String, as 64
+  hexadecimal digits.
+
+  ```test
+  (Sha256 hash: #[97 98 99]) = (Sha256 hash: 'abc') >>> true
+  [Sha256 hash: nil] on: TypeError do: [:e | 'no'] >>> 'no'
+  ```
+  """
+  classMethod: hash: bytes ^<String> [ <primitive> ]
+
+  """
+  Answer the hash as 32 bytes.
+
+  ```test
+  (Sha256 hashBytes: 'abc') asHex = (Sha256 hash: 'abc') >>> true
+  ```
+  """
+  classMethod: hashBytes: bytes ^<ByteArray> [ <primitive> ]

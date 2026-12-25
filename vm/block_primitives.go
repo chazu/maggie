@@ -15,6 +15,10 @@ import (
 func (vm *VM) registerBlockPrimitives() {
 	c := vm.BlockClass
 
+	c.AddMethod0(vm.Selectors, "fork", func(v *VM, recv Value) Value {
+		return v.fork(recv.blockPtr(), v.inheritedRestriction(), nil, nil)
+	})
+
 	// Primitive evaluation methods (called by Block.mag's value, value:, etc.)
 	c.AddMethod0(vm.Selectors, "primValue", func(v *VM, recv Value) Value {
 		return v.evaluateBlock(recv, nil)

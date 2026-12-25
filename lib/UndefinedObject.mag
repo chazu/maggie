@@ -1,6 +1,4 @@
-# UndefinedObject.mag
-# Note: ifNil:/ifNotNil: are implemented as primitives in vm/vm.go
-
+"""The class of `nil`."""
 UndefinedObject subclass: Object
 
   # Nil testing
@@ -11,6 +9,33 @@ UndefinedObject subclass: Object
   method: notNil ^<Boolean> [
       ^false
   ]
+
+  """
+  Evaluate the block, and answer its value.
+
+  ```test
+  nil ifNil: [3] >>> 3
+  ```
+  """
+  method: ifNil: aBlock [ <primitive> ]
+
+  """
+  Answer nil.
+
+  ```test
+  nil ifNotNil: [:x | x + 1] >>> nil
+  ```
+  """
+  method: ifNotNil: aBlock [ <primitive> ]
+
+  """
+  Evaluate the first block, and answer its value.
+
+  ```test
+  (nil ifNil: [3] ifNotNil: [:x | x + 1]) >>> 3
+  ```
+  """
+  method: ifNil: nilBlock ifNotNil: aBlock [ <primitive> ]
 
   # Printing
 

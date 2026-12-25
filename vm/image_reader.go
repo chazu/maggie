@@ -344,6 +344,9 @@ func (cr *ImageReader) readClasses(vm *VM) error {
 		}
 
 		if existing := vm.Classes.Lookup(lookupKey); existing != nil {
+			if def.HasDocString {
+				existing.DocString = cr.resolveString(def.DocString)
+			}
 			cr.classes[i] = existing
 			cr.decoder.AddClass(existing)
 			continue

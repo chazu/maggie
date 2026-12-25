@@ -19,83 +19,38 @@ func (vm *VM) registerTomlPrimitives() {
 	vm.globals["Toml"] = vm.classValue(tomlClass)
 
 	// Create TomlParseError exception class
-	tomlParseErrorClass := vm.createClass("TomlParseError", vm.ErrorClass)
-	vm.globals["TomlParseError"] = vm.classValue(tomlParseErrorClass)
 
-	// ---------------------------------------------------------------------------
-	// decode: aString - Parse a TOML string into a Dictionary
-	// ---------------------------------------------------------------------------
-	tomlClass.AddClassMethod1(vm.Selectors, "decode:", func(v *VM, recv Value, strVal Value) Value {
-
-		src := v.valueToString(strVal)
-		if src == "" && !IsStringValue(strVal) {
-			return v.signalException(tomlParseErrorClass,
-				v.registry.NewStringValue("decode: requires a string argument"))
-		}
-
+	decode := func(v *VM, source string) Value {
 		var data map[string]interface{}
-		_, err := toml.Decode(src, &data)
-		if err != nil {
-			return v.signalTomlParseError(tomlParseErrorClass, err)
+		if _, err := toml.Decode(source, &data); err != nil {
+			return v.newFailureResult(err.Error())
 		}
-
-		return v.goMapToMaggieDictionary(data)
+		return v.newSuccessResult(v.goMapToMaggieDictionary(data))
+	}
+	tomlClass.AddClassMethod1(vm.Selectors, "decode:", func(v *VM, _, source Value) Value {
+		return decode(v, v.stringArg("decode:", 1, source))
 	})
-
-	// ---------------------------------------------------------------------------
-	// decodeFile: aPath - Read and parse a TOML file into a Dictionary
-	// ---------------------------------------------------------------------------
-	tomlClass.AddClassMethod1(vm.Selectors, "decodeFile:", func(v *VM, recv Value, pathVal Value) Value {
-
-		path := v.valueToString(pathVal)
-		if path == "" {
-			return v.signalException(tomlParseErrorClass,
-				v.registry.NewStringValue("decodeFile: requires a path string"))
-		}
-
-		content, err := os.ReadFile(path)
+	tomlClass.AddClassMethod1(vm.Selectors, "decodeFile:", func(v *VM, _, path Value) Value {
+		content, err := os.ReadFile(v.stringArg("decodeFile:", 1, path))
 		if err != nil {
-			return v.signalException(tomlParseErrorClass,
-				v.registry.NewStringValue("Cannot read file: "+err.Error()))
+			return v.newFailureResult(err.Error())
 		}
-
-		var data map[string]interface{}
-		_, err = toml.Decode(string(content), &data)
-		if err != nil {
-			return v.signalTomlParseError(tomlParseErrorClass, err)
-		}
-
-		return v.goMapToMaggieDictionary(data)
+		return decode(v, string(content))
 	})
-
-	// ---------------------------------------------------------------------------
-	// encode: aDictionary - Encode a Dictionary as a TOML string
-	// ---------------------------------------------------------------------------
-	tomlClass.AddClassMethod1(vm.Selectors, "encode:", func(v *VM, recv Value, dictVal Value) Value {
-
-		if !IsDictionaryValue(dictVal) {
-			return v.signalException(tomlParseErrorClass,
-				v.registry.NewStringValue("encode: requires a Dictionary argument"))
+	tomlClass.AddClassMethod1(vm.Selectors, "encode:", func(v *VM, _, dict Value) Value {
+		if !IsDictionaryValue(dict) {
+			return v.SignalTypeError("encode:", 1, "a Dictionary", dict)
 		}
-
-		goMap := v.maggieDictionaryToGoMap(dictVal)
-
+		data, err := v.maggieValueToGoValue(dict, 0)
+		if err != nil {
+			return v.SignalPrimitiveError("encode:", err.Error())
+		}
 		var buf strings.Builder
-		enc := toml.NewEncoder(&buf)
-		err := enc.Encode(goMap)
-		if err != nil {
-			return v.signalException(tomlParseErrorClass,
-				v.registry.NewStringValue("TOML encode error: "+err.Error()))
+		if err := toml.NewEncoder(&buf).Encode(data); err != nil {
+			return v.SignalPrimitiveError("encode:", err.Error())
 		}
-
 		return v.registry.NewStringValue(buf.String())
 	})
-}
-
-// signalTomlParseError signals a TomlParseError with line/column info from the parse error.
-func (vm *VM) signalTomlParseError(tomlParseErrorClass *Class, err error) Value {
-	msg := fmt.Sprintf("TOML parse error: %s", err.Error())
-	return vm.signalException(tomlParseErrorClass, vm.registry.NewStringValue(msg))
 }
 
 // goMapToMaggieDictionary converts a Go map[string]interface{} to a Maggie Dictionary.
@@ -146,61 +101,50 @@ func (vm *VM) goValueToMaggieValue(v interface{}) Value {
 	}
 }
 
-// maggieDictionaryToGoMap converts a Maggie Dictionary to a Go map for TOML encoding.
-func (vm *VM) maggieDictionaryToGoMap(dictVal Value) map[string]interface{} {
-	dict := vm.registry.GetDictionaryObject(dictVal)
-	if dict == nil {
-		return map[string]interface{}{}
+// maggieValueToGoValue converts a value to one that the TOML encoder takes. TOML has
+// no null, and its keys are strings.
+func (vm *VM) maggieValueToGoValue(v Value, depth int) (interface{}, error) {
+	if depth > maxJSONDepth {
+		return nil, fmt.Errorf("nesting deeper than %d (cyclic structure?)", maxJSONDepth)
 	}
-
-	result := make(map[string]interface{})
-	for _, e := range dict.Entries() {
-		keyStr := vm.valueToString(e.Key)
-		if keyStr == "" {
-			// Convert non-string keys to string representation
-			keyStr = fmt.Sprintf("%v", e.Key)
+	switch {
+	case v == True, v == False:
+		return v == True, nil
+	case v.IsSmallInt():
+		return v.SmallInt(), nil
+	case v.IsFloat():
+		return v.Float64(), nil
+	case isTextValue(v):
+		return vm.getStringLike(v), nil
+	case IsBigIntValue(v):
+		if n := vm.registry.GetBigInt(v).Value; n.IsInt64() {
+			return n.Int64(), nil
 		}
-		result[keyStr] = vm.maggieValueToGoValue(e.Value)
-	}
-	return result
-}
-
-// maggieValueToGoValue converts a Maggie Value to a Go value for TOML encoding.
-func (vm *VM) maggieValueToGoValue(v Value) interface{} {
-	if v == Nil {
-		return nil
-	}
-	if v == True {
-		return true
-	}
-	if v == False {
-		return false
-	}
-	if v.IsSmallInt() {
-		return v.SmallInt()
-	}
-	if v.IsFloat() {
-		return v.Float64()
-	}
-	if IsStringValue(v) {
-		return vm.registry.GetStringContent(v)
-	}
-	if IsDictionaryValue(v) {
-		return vm.maggieDictionaryToGoMap(v)
-	}
-	if v.IsSymbol() {
-		return vm.Symbols.Name(v.SymbolID())
-	}
-	// Check for array (object with slots)
-	if obj := ObjectFromValue(v); obj != nil {
-		if vt := obj.VTablePtr(); vt != nil && vt == vm.ArrayClass.VTable {
-			size := obj.NumSlots()
-			elements := make([]interface{}, size)
-			for i := 0; i < size; i++ {
-				elements[i] = vm.maggieValueToGoValue(obj.GetSlot(i))
+		return nil, fmt.Errorf("an integer is outside TOML's 64 bits")
+	case IsDictionaryValue(v):
+		result := make(map[string]interface{})
+		for _, e := range vm.registry.GetDictionaryObject(v).Entries() {
+			if !isTextValue(e.Key) {
+				return nil, fmt.Errorf("a key must be a String or a Symbol, not %s", withArticle(vm.valueTypeName(e.Key)))
 			}
-			return elements
+			value, err := vm.maggieValueToGoValue(e.Value, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			result[vm.getStringLike(e.Key)] = value
 		}
+		return result, nil
+	case vm.ClassFor(v).IsSubclassOf(vm.ArrayClass):
+		elements := vm.getArrayValue(v)
+		result := make([]interface{}, len(elements))
+		for i, element := range elements {
+			value, err := vm.maggieValueToGoValue(element, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			result[i] = value
+		}
+		return result, nil
 	}
-	return nil
+	return nil, fmt.Errorf("TOML cannot hold %s", withArticle(vm.valueTypeName(v)))
 }

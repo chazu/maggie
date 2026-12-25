@@ -1,8 +1,10 @@
 """
-A reference that does not keep its target from being garbage collected.
+A reference that does not keep its target from being garbage collected. The
+target is an object whose class is defined by instance variables, or an Array.
 
 ```test
-(WeakReference on: Object) get >>> Object
+target := 1 -> 'one'.
+(WeakReference on: target) get == target >>> true
 ```
 """
 WeakReference subclass: Object

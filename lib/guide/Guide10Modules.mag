@@ -262,6 +262,8 @@ Guide10Modules subclass: Object
   Maggie provides primitives for loading source files into a running
   VM and writing classes back out to files.
 
+  Each answers a Result: a Success, or a Failure with the reason.
+
   `Compiler fileIn:` loads a single `.mag` file (single-pass).
   `Compiler fileInAll:` loads all `.mag` files from a directory using
   the two-pass batch pipeline, so cross-file references just work.

@@ -19,11 +19,6 @@ type Object struct {
 
 	vtable *VTable // Pointer to method dispatch table
 
-	// forward supports become: — when non-nil, this object has been forwarded
-	// to another object. All accesses should follow this pointer.
-	// Atomic to prevent data races when goroutines hold *Object refs.
-	forward atomic.Pointer[Object]
-
 	// size tracks the actual number of slots for variable-sized objects (arrays).
 	// For regular objects, this is 0 and NumSlots() returns NumInlineSlots + len(overflow).
 	// For arrays, this is set to the actual array size.
@@ -263,40 +258,6 @@ func (obj *Object) SetVTable(vt *VTable) {
 }
 
 // ---------------------------------------------------------------------------
-// Forwarding (become: support)
-// ---------------------------------------------------------------------------
-
-// Resolve follows the forwarding chain to get the actual object.
-// If this object has not been forwarded, returns itself.
-// This is used by become: to redirect all accesses to a new object.
-func (obj *Object) Resolve() *Object {
-	current := obj
-	for {
-		next := current.forward.Load()
-		if next == nil {
-			break
-		}
-		current = next
-	}
-	// Path compression: shortcut long chains so future resolves are O(1).
-	if current != obj {
-		obj.forward.Store(current)
-	}
-	return current
-}
-
-// IsForwarded returns true if this object has been forwarded to another object.
-func (obj *Object) IsForwarded() bool {
-	return obj.forward.Load() != nil
-}
-
-// ForwardTo sets up a forwarding pointer from this object to another.
-// After this call, all accesses through ObjectFromValue will resolve to target.
-func (obj *Object) ForwardTo(target *Object) {
-	obj.forward.Store(target)
-}
-
-// ---------------------------------------------------------------------------
 // Value conversion helpers
 // ---------------------------------------------------------------------------
 
@@ -307,19 +268,7 @@ func (obj *Object) ToValue() Value {
 
 // ObjectFromValue extracts an Object pointer from a NaN-boxed Value.
 // Returns nil if the value is not an object.
-// Automatically follows forwarding pointers from become:.
 func ObjectFromValue(v Value) *Object {
-	if !v.IsObject() {
-		return nil
-	}
-	obj := (*Object)(v.ObjectPtr())
-	// Follow forwarding chain
-	return obj.Resolve()
-}
-
-// ObjectFromValueRaw extracts an Object pointer without following forwarding.
-// Use this only when you need the original object (e.g., for GC or become: itself).
-func ObjectFromValueRaw(v Value) *Object {
 	if !v.IsObject() {
 		return nil
 	}
@@ -328,13 +277,11 @@ func ObjectFromValueRaw(v Value) *Object {
 
 // MustObjectFromValue extracts an Object pointer from a NaN-boxed Value.
 // Panics if the value is not an object.
-// Automatically follows forwarding pointers from become:.
 func MustObjectFromValue(v Value) *Object {
 	if !v.IsObject() {
 		panic("MustObjectFromValue: not an object")
 	}
-	obj := (*Object)(v.ObjectPtr())
-	return obj.Resolve()
+	return (*Object)(v.ObjectPtr())
 }
 
 // ---------------------------------------------------------------------------
@@ -381,15 +328,9 @@ func (obj *Object) ClassName() string {
 // become: implementation
 // ---------------------------------------------------------------------------
 
-// Become performs a two-way identity swap with another object.
-// After this call, all references to obj will see other's contents and vice versa.
-// Both objects must have the same number of slots, or an error is returned.
-// This swaps vtable, size, and all slot contents between the two objects.
-func (obj *Object) Become(other *Object) error {
-	if obj == other {
-		return nil // No-op: becoming yourself
-	}
-
+// Become swaps the class and all slots of two objects, so that whatever refers to
+// one of them sees the other.
+func (obj *Object) Become(other *Object) {
 	// Swap vtables
 	obj.vtable, other.vtable = other.vtable, obj.vtable
 
@@ -404,18 +345,4 @@ func (obj *Object) Become(other *Object) error {
 
 	// Swap overflow slices
 	obj.overflow, other.overflow = other.overflow, obj.overflow
-
-	// Note: we don't swap forwarding pointers - those are identity, not content
-
-	return nil
-}
-
-// BecomeForward performs a one-way become: all accesses to obj will be
-// redirected to other. The other object is unchanged.
-// This is useful for proxies and lazy loading.
-func (obj *Object) BecomeForward(other *Object) {
-	if obj == other {
-		return // No-op
-	}
-	obj.forward.Store(other.Resolve()) // Follow any existing chain
 }

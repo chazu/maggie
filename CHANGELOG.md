@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.14.0 (2026-12-25) — The protocol for 1.0
+
+Every message of the library was looked at once more: is it needed, does its name
+fit, and what does it do when it fails? What is left is declared and documented in
+`lib/`, and `mag api` shows it all. Maggie now has the MIT license.
+
+**Failures**
+- Passing the wrong kind of argument to anything built in signals `TypeError`.
+  Before, `File writeFileContents: path contents: 42` left an empty file and
+  answered a Success, `Sha256 hash: nil` answered the hash of nothing, and others
+  answered nil.
+- `Json decode:`, `JsonReader>>next`, `Toml decode:`, `Toml decodeFile:`,
+  `ExternalProcess run:args:`, `Proquint decode:`, `Compiler fileIn:`,
+  `fileInAll:`, `fileOut:to:`, `fileOutNamespace:to:` and `saveImage:` answer a
+  Result. `JsonParseError` and `TomlParseError` are gone.
+- `Compiler evaluate:` and `compileAndInstall:` signal the new `CompilationError`
+  if the source is not valid.
+- `value` of a Failure signals an Error with the reason, and `error` of a Success
+  signals too. Both answered nil.
+- `System env:` and `Compiler getGlobal:` signal `KeyNotFound`; there are
+  `env:ifAbsent:` and `getGlobal:ifAbsent:`. `HttpRequest>>header:` and
+  `queryParam:` answer nil if there is none, not an empty String.
+- `Error signal: 42` and `self error: 42` keep the 42; it got lost.
+
+**Removed because something else does the same**
+
+| Gone | Use |
+| --- | --- |
+| `reverse`, `startsWith:`, `subStrings:`, `Character>>codePoint` | `reversed`, `beginsWith:`, `substrings:`, `value` |
+| `printStringBase:`, `ByteArray>>hex`, `Transcript nl` | `printString:`, `asHex`, `cr` |
+| `Mutex>>withLock:`, `Semaphore>>withPermit:` | `critical:` |
+| `Channel>>next`, `nextPut:` | `receive`, `send:` |
+| `Process fork:`, `Process forkWithout:do:` | `[...] fork`, `[...] forkRestricted:` |
+| `Process>>result` (nil for a process that failed) | `wait` |
+| `Result success:`, `Result failure:`, `flatMap:`, `reason` | `Success with:`, `Failure with:`, `then:`, `error` |
+| `allMethodNames`, `className`, `superclassName`, `instanceVariableNames` | `selectors`, `class name`, `superclass name`, `instVarNames` |
+| `System epochSeconds`, `System pidString` | `DateTime now epochSeconds`, `System pid printString` |
+| `Signal trapAll:toChannel:` | `trap:toChannel:` for each |
+| `saveImageAtomic:` | `saveImage:`, which now replaces the file in one step |
+| `Cli::Command new:`, `registerSubcommand:`, `stringFlag:` and its kind | `named:`, `addSubcommand:`, `flagValue:` |
+
+**Removed altogether**: the `Debugger` class, whose breakpoints had no front end;
+the `DocServer` class, which let anyone on the network evaluate code (`mag doc
+--serve` does not); method categories; `becomeForward:`, which did not work;
+`Compiler updateMethodInFile:...`, `compileMethod:` and `captureCallStack`;
+`HttpServer>>asyncRoute...`; `Proquint random` and `encodeHex:`.
+
+**Fixed**
+- `docString` of the classes in the core of the library answered nil, and so did
+  `methodSourceFor:` for every method of the library.
+- `Proquint` used an alphabet of its own. Its words are now those of the standard,
+  so `Identity>>proquint` answers another one than before.
+- `Signal trap:toChannel:` sends `#SIGTERM`, not `#SIGTERMINATED`.
+- `Compiler fileOut:to:` takes the name of a class, as documented.
+- Trapping signals of the operating system is no longer possible in a sandbox.
+
 ## 0.13.0 (2026-12-25) — A small, solid Smalltalk
 
 The project is cut back to the language, and the language now behaves like

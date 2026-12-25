@@ -58,3 +58,8 @@ InsufficientFunds new amount: 3; amount ==> 3
 [Error signal: 'x'] on: Error do: [:e | e signalerContext class] ==> Context
 "Runaway recursion is an ordinary error"
 | b | b := nil. b := [:x | (b value: x) + 1]. [b value: 1] on: StackOverflow do: [:e | #deep] ==> #deep
+"A text that is not a String is not lost"
+[Error signal: 42] on: Error do: [:e | e messageText] ==> '42'
+[Error signal: #oops] on: Error do: [:e | e messageText] ==> 'oops'
+[Error signal: nil] on: Error do: [:e | e messageText] ==> 'Error'
+[self error: 3 @ 4] on: Error do: [:e | e messageText] ==> '3@4'

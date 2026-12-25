@@ -54,7 +54,7 @@ Guide20Cli subclass: Object
   forms and chain -- `Cli::Command named: 'greet'` or
   `Cli::Command named: 'greet' doc: 'Say hello'` both return a
   handle you can extend with `run:`, `flag:type:default:doc:`, and
-  `registerSubcommand:`.
+  `addSubcommand:`.
 
   ```test
   cmd := Cli::Command named: 'greet' doc: 'Say hello'.
@@ -111,7 +111,7 @@ Guide20Cli subclass: Object
 
   ```test
   cmd := Cli::Command named: 'demo-flags'.
-  cmd flagValue: 'nonexistent' >>> nil
+  [cmd flagValue: 'nonexistent'] on: NotFound do: [:e | 'no such flag'] >>> 'no such flag'
   ```
   """
   method: s02_flags [
@@ -124,7 +124,7 @@ Guide20Cli subclass: Object
   """
   ## Subcommands
 
-  Build a multi-command tool by calling `registerSubcommand:` on the
+  Build a multi-command tool by calling `addSubcommand:` on the
   parent. The tree can be arbitrarily deep; cobra takes care of
   routing `mytool build`, `mytool test --verbose`, and so on.
 
@@ -132,14 +132,14 @@ Guide20Cli subclass: Object
   root  := Cli::Command named: 'mytool' doc: 'My multi-command tool'.
   build := Cli::Command named: 'build' doc: 'Build the project' run: [:args | 0].
   test  := Cli::Command named: 'test'  doc: 'Run tests'          run: [:args | 0].
-  root registerSubcommand: build.
-  root registerSubcommand: test.
+  root addSubcommand: build.
+  root addSubcommand: test.
   ```
 
   ```test
   root := Cli::Command named: 'guide-root' doc: 'Tree demo'.
   leaf := Cli::Command named: 'guide-leaf' doc: 'Child command' run: [:args | 0].
-  root registerSubcommand: leaf.
+  root addSubcommand: leaf.
   root class name >>> #Command
   ```
   """
@@ -147,7 +147,7 @@ Guide20Cli subclass: Object
       | root build |
       root := Cli::Command named: 'mytool' doc: 'Multi-command tool'.
       build := Cli::Command named: 'build' doc: 'Build the project' run: [:args | 0].
-      ^root registerSubcommand: build
+      ^root addSubcommand: build
   ]
 
   """
@@ -385,7 +385,7 @@ Guide20Cli subclass: Object
       0
   ].
 
-  root registerSubcommand: greet.
+  root addSubcommand: greet.
 
   "root execute reads System args; in this guide we stop at wiring."
   root
@@ -410,6 +410,6 @@ Guide20Cli subclass: Object
       greet := Cli::Command named: 'greet' doc: 'Say hello'.
       greet flag: 'name' type: #string default: 'world' doc: 'Who to greet'.
       greet run: [:args | 0].
-      root registerSubcommand: greet.
+      root addSubcommand: greet.
       ^root
   ]

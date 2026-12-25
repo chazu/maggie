@@ -36,10 +36,9 @@ Main subclass: Object
     greet flag: 'loud' type: #bool default: false doc: 'Shout it in upper case'.
     greet run: [:args |
       | name greeting line |
-      greeting := System env: 'PP_DEMO_GREETING'.
-      (greeting isNil or: [greeting isEmpty]) ifTrue: [greeting := 'Hello'].
-      name := greet stringFlag: 'name'.
-      (greet boolFlag: 'loud')
+      greeting := System env: 'PP_DEMO_GREETING' ifAbsent: ['Hello'].
+      name := greet flagValue: 'name'.
+      (greet flagValue: 'loud')
         ifTrue:  [line := greeting asUppercase , ', ' , name asUppercase]
         ifFalse: [line := greeting , ', ' , name].
       line println.
@@ -51,7 +50,7 @@ Main subclass: Object
     greetStrict flag: 'name' type: #string default: '' doc: 'Who to greet (required)'.
     greetStrict run: [:args |
       | name |
-      name := greetStrict stringFlag: 'name'.
+      name := greetStrict flagValue: 'name'.
       name isEmpty ifTrue: [
         Error signal: 'required flag(s) "name" not set'
       ].
@@ -64,14 +63,14 @@ Main subclass: Object
     count flag: 'n' type: #int default: 1 doc: 'How many lines to print'.
     count run: [:args |
       | n |
-      n := count intFlag: 'n'.
+      n := count flagValue: 'n'.
       1 to: n do: [:i | ('line ' , i printString) println].
       0
     ].
 
-    root registerSubcommand: greet.
-    root registerSubcommand: greetStrict.
-    root registerSubcommand: count.
+    root addSubcommand: greet.
+    root addSubcommand: greetStrict.
+    root addSubcommand: count.
     ^root
   ]
 

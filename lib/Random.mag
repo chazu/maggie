@@ -1,34 +1,84 @@
 """
-Random number generation with both class-level and instance-level APIs.
-
-Class methods use a global auto-seeded source — convenient for general use.
-Instance methods use a per-instance generator, optionally seeded for
-reproducible sequences.
+Random numbers, not for secrets. Send the messages to the class, or to an
+instance that was made with a seed if the numbers have to be the same each time.
 
 ```test
-(Random next) < 1.0 >>> true
-(Random next) > -1.0 >>> true
-(Random nextInt: 1) = 0 >>> true
-(Random nextBetween: 5 and: 5) >>> 5
-(Random new: 42) nextInt: 1000 >>> (Random new: 42) nextInt: 1000
-(Random new: 99) next < 1.0 >>> true
-```
-
-```example
-"Roll a six-sided die"
-Random nextInt: 6
-```
-
-```example
-"Reproducible sequence"
-| r <Random> |
-r := Random new: 42.
-r nextInt: 100
+(Random nextBetween: 1 and: 6) between: 1 and: 6 >>> true
+(Random new: 42) next = (Random new: 42) next >>> true
 ```
 """
 Random subclass: Object
 
   """
-  Return a human-readable string representation.
+  Answer a generator with a seed of its own.
+
+  ```test
+  Random new next < 1 >>> true
+  ```
   """
+  classMethod: new ^<Random> [ <primitive> ]
+
+  """
+  Answer a generator whose numbers depend on the seed alone.
+
+  ```test
+  ((Random new: 7) nextInt: 1000) = ((Random new: 7) nextInt: 1000) >>> true
+  ```
+  """
+  classMethod: new: seed <Integer> ^<Random> [ <primitive> ]
+
+  """
+  Answer a number from 0 up to, but without, 1.
+
+  ```test
+  Random next between: 0 and: 1 >>> true
+  ```
+  """
+  classMethod: next ^<Float> [ <primitive> ]
+
+  """
+  Answer an Integer from 0 to n - 1.
+
+  ```test
+  Random nextInt: 1 >>> 0
+  ```
+  """
+  classMethod: nextInt: n <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Answer an Integer from low to high.
+
+  ```test
+  (Random nextBetween: 5 and: 5) >>> 5
+  ```
+  """
+  classMethod: nextBetween: low <Integer> and: high <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Answer a number from 0 up to, but without, 1.
+
+  ```test
+  Random new next between: 0 and: 1 >>> true
+  ```
+  """
+  method: next ^<Float> [ <primitive> ]
+
+  """
+  Answer an Integer from 0 to n - 1.
+
+  ```test
+  Random new nextInt: 1 >>> 0
+  ```
+  """
+  method: nextInt: n <Integer> ^<Integer> [ <primitive> ]
+
+  """
+  Answer an Integer from low to high.
+
+  ```test
+  (Random new nextBetween: 5 and: 5) >>> 5
+  ```
+  """
+  method: nextBetween: low <Integer> and: high <Integer> ^<Integer> [ <primitive> ]
+
   method: printOn: aStream [ aStream nextPutAll: 'a Random' ]

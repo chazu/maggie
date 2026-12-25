@@ -154,10 +154,6 @@ func (vm *VM) registerSemaphorePrimitives() {
 		return v.valueOf(block, nil)
 	}
 	s.AddMethod1(vm.Selectors, "critical:", semCriticalFn)
-
-	// Semaphore>>withPermit: aBlock — same behavior as critical:, registered to
-	// the same function rather than a verbatim copy.
-	s.AddMethod1(vm.Selectors, "withPermit:", semCriticalFn)
 }
 
 // waitPermit takes a permit from sem, unwinding early if the calling process

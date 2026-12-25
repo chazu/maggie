@@ -1,224 +1,142 @@
 """
-Encode and decode JSON data.
+Reads and writes JSON.
 
-`Json` converts between Maggie objects and JSON strings.
-Dictionaries map to JSON objects, Arrays to JSON arrays,
-Strings/Numbers/Booleans/nil map directly.
+An object is a Dictionary with Strings as keys, an array is an Array, and null is
+nil. Strings, numbers and Booleans are what they are in Maggie.
 
-```example
-Json encode: #{'name' -> 'Alice'. 'age' -> 30}
-  "=> '{\"age\":30,\"name\":\"Alice\"}'"
-
-Json decode: '{"x": 1, "y": [2, 3]}'
-  "=> a Dictionary"
-
-Json encodePretty: #{'key' -> 'value'}
-  "=> '{\n  \"key\": \"value\"\n}'"
+```test
+Json encode: #(1 'two' nil true) >>> '[1,"two",null,true]'
+(Json decode: '{"x": [1, 2.5]}') value at: 'x' >>> #(1 2.5)
 ```
 """
 Json subclass: Object
 
   """
-  Encode a Maggie object as a compact JSON string.
+  Answer an object in JSON. Signal an Error if something in it has no place there,
+  such as a Point. The keys of a Dictionary come out in alphabetical order.
 
-  Supported types: Dictionary, Array, String, SmallInteger, Float,
-  true, false, nil.
-
-  ```example
-  Json encode: 42                    "=> '42'"
-  Json encode: 'hello'              "=> '\"hello\"'"
-  Json encode: true                 "=> 'true'"
-  Json encode: nil                  "=> 'null'"
-  Json encode: #(1 2 3)            "=> '[1,2,3]'"
+  ```test
+  Json encode: (Dictionary new at: 'b' put: 1; at: #a put: 2; yourself) >>> '{"a":2,"b":1}'
+  [Json encode: 1 @ 2] on: Error do: [:e | 'no'] >>> 'no'
   ```
   """
-  classMethod: encode: anObject ^<String> [
-      ^self primEncode: anObject
-  ]
+  classMethod: encode: anObject ^<String> [ ^self primEncode: anObject ]
 
   """
-  Encode a Maggie object as a pretty-printed JSON string with
-  two-space indentation.
+  The same, on several lines that are indented by two spaces.
 
-  ```example
-  Json encodePretty: #{'a' -> 1}
+  ```test
+  (Json encodePretty: #(1 2)) lines size >>> 4
   ```
   """
-  classMethod: encodePretty: anObject ^<String> [
-      ^self primEncodePretty: anObject
-  ]
+  classMethod: encodePretty: anObject ^<String> [ ^self primEncodePretty: anObject ]
 
   """
-  Decode a JSON string into Maggie objects.
+  Answer a Success with what a String of JSON stands for, or a Failure that says
+  what is wrong with it.
 
-  JSON objects become Dictionaries, arrays become Arrays,
-  strings become Strings, integers become SmallIntegers,
-  decimals become Floats, booleans become true/false,
-  and null becomes nil.
-
-  Raises `JsonParseError` on malformed input.
-
-  ```example
-  Json decode: '42'                "=> 42"
-  Json decode: '"hello"'           "=> 'hello'"
-  Json decode: '[1, 2, 3]'        "=> #(1 2 3)"
-  Json decode: 'null'             "=> nil"
+  ```test
+  (Json decode: '42') value >>> 42
+  (Json decode: 'null') value >>> nil
+  (Json decode: '{oops}') isFailure >>> true
+  (Json decode: '1 2') isFailure >>> true
   ```
   """
-  classMethod: decode: aString <String> [
-      ^self primDecode: aString
-  ]
+  classMethod: decode: aString <String> ^<Result> [ ^self primDecode: aString ]
 
 
 """
-JsonParseError is raised when JSON input is malformed or cannot
-be encoded.
+Reads JSON values that follow each other in a String, such as the lines of a log.
 
-```example
-[Json decode: '{invalid}']
-    on: JsonParseError
-    do: [:e | e messageText]
-```
-"""
-JsonParseError subclass: Error
-
-
-"""
-Incremental JSON reader for streaming decode of multiple values.
-
-```example
-| reader <JsonReader> |
+```test
 reader := JsonReader new: '[1,2] {"a":3}'.
-reader next        "=> #(1 2)"
-reader next        "=> a Dictionary"
-reader next        "=> nil (EOF)"
+reader next value >>> #(1 2)
+reader next value at: 'a' >>> 3
+reader hasMore >>> false
 ```
 """
 JsonReader subclass: Object
 
   """
-  Create a new JsonReader from a string containing one or more
-  JSON values.
+  Answer a reader of the values in a String.
 
-  ```example
-  | reader <JsonReader> |
-  reader := JsonReader new: '1 2 3'.
-  reader next   "=> 1"
+  ```test
+  (JsonReader new: '1 2') next value >>> 1
   ```
   """
-  classMethod: new: aString <String> ^<JsonReader> [
-      ^self primNew: aString
-  ]
+  classMethod: new: aString <String> ^<JsonReader> [ ^self primNew: aString ]
 
   """
-  Read and decode the next JSON value from the stream.
-  Returns nil at end-of-input.
+  Answer a Success with the next value, or a Failure if there is none or it is not
+  valid. After a mistake there is no going on.
 
-  ```example
-  | reader <JsonReader> |
-  reader := JsonReader new: '42'.
-  reader next   "=> 42"
-  reader next   "=> nil"
+  ```test
+  (JsonReader new: '1 oops') next; next isFailure >>> true
+  (JsonReader new: '') next isFailure >>> true
   ```
   """
-  method: next [
-      ^self primNext
-  ]
+  method: next ^<Result> [ ^self primNext ]
 
   """
-  Return true if more values can be read.
+  Answer whether there is something left to read.
 
-  ```example
-  | reader <JsonReader> |
-  reader := JsonReader new: '1 2'.
-  reader hasMore   "=> true"
-  reader next.
-  reader next.
-  reader hasMore   "=> false"
+  ```test
+  (JsonReader new: ' ') hasMore >>> false
   ```
   """
-  method: hasMore ^<Boolean> [
-      ^self primHasMore
-  ]
+  method: hasMore ^<Boolean> [ ^self primHasMore ]
 
 
 """
-Incremental JSON writer for streaming encode of multiple values.
+Writes JSON values below each other.
 
-```example
-| writer <JsonWriter> |
-writer := JsonWriter new.
-writer write: 42.
-writer write: 'hello'.
-writer contents   "=> '42\n\"hello\"'"
+```test
+(JsonWriter new write: 42; write: 'hello'; contents) >>> '42', String lf, '"hello"'
 ```
 """
 JsonWriter subclass: Object
 
   """
-  Create a new compact JsonWriter.
+  Answer a writer that puts each value on one line.
 
-  ```example
-  JsonWriter new contents   "=> ''"
+  ```test
+  JsonWriter new contents >>> ''
   ```
   """
-  classMethod: new ^<JsonWriter> [
-      ^self primNew
-  ]
+  classMethod: new ^<JsonWriter> [ ^self primNew ]
 
   """
-  Create a new pretty-printing JsonWriter with two-space indent.
+  Answer a writer that indents what is inside a value by two spaces.
 
-  ```example
-  | writer <JsonWriter> |
-  writer := JsonWriter newPretty.
-  writer write: #{'a' -> 1}.
-  writer contents
+  ```test
+  (JsonWriter newPretty write: #(1); contents) lines size >>> 3
   ```
   """
-  classMethod: newPretty ^<JsonWriter> [
-      ^self primNewPretty
-  ]
+  classMethod: newPretty ^<JsonWriter> [ ^self primNewPretty ]
 
   """
-  Encode and append a value to the output buffer.
+  Write a value. Signal an Error if it has no place in JSON.
 
-  ```example
-  | writer <JsonWriter> |
-  writer := JsonWriter new.
-  writer write: #(1 2 3).
-  writer contents   "=> '[1,2,3]'"
+  ```test
+  (JsonWriter new write: #(1 2 3); contents) >>> '[1,2,3]'
   ```
   """
-  method: write: anObject [
-      ^self primWrite: anObject
-  ]
+  method: write: anObject ^<Self> [ ^self primWrite: anObject ]
 
   """
-  Return the accumulated JSON output as a string.
+  Answer all that was written.
 
-  ```example
-  | writer <JsonWriter> |
-  writer := JsonWriter new.
-  writer write: true.
-  writer contents   "=> 'true'"
+  ```test
+  (JsonWriter new write: true; contents) >>> 'true'
   ```
   """
-  method: contents ^<String> [
-      ^self primContents
-  ]
+  method: contents ^<String> [ ^self primContents ]
 
   """
-  Clear the output buffer.
+  Forget all that was written.
 
-  ```example
-  | writer <JsonWriter> |
-  writer := JsonWriter new.
-  writer write: 1.
-  writer reset.
-  writer contents   "=> ''"
+  ```test
+  (JsonWriter new write: 1; reset; contents) >>> ''
   ```
   """
-  method: reset [
-      ^self primReset
-  ]
+  method: reset ^<Self> [ ^self primReset ]

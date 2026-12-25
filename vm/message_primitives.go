@@ -56,8 +56,8 @@ func (vm *VM) registerMessagePrimitives() {
 		return v.Send(target, selectorName, args)
 	})
 
-	// printString - "a Message(selectorName)"
-	c.AddMethod0(vm.Selectors, "printString", func(v *VM, recv Value) Value {
+	// primPrintString - "a Message(selectorName)"
+	c.AddMethod0(vm.Selectors, "primPrintString", func(v *VM, recv Value) Value {
 		obj := ObjectFromValue(recv)
 		if obj == nil {
 			return v.registry.NewStringValue("a Message")

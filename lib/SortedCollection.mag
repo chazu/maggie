@@ -50,13 +50,13 @@ SortedCollection subclass: OrderedCollection
       high := self size.
       [low <= high] whileTrue: [ | middle |
           middle := low + high // 2.
-          (self is: (self at: middle) before: anObject)
+          (self primIs: (self at: middle) before: anObject)
               ifTrue: [low := middle + 1]
               ifFalse: [high := middle - 1]].
       ^super add: anObject beforeIndex: low
   ]
 
-  method: is: a before: b ^<Boolean> [
+  method: primIs: a before: b ^<Boolean> [
       | answer |
       sortBlock isNil ifTrue: [^a <= b].
       answer := sortBlock value: a value: b.

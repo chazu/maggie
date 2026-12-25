@@ -558,14 +558,6 @@ func (vm *VM) registerProcessPrimitives() {
 
 	c := vm.ProcessClass
 
-	c.AddClassMethod1(vm.Selectors, "fork:", func(v *VM, recv Value, block Value) Value {
-		bv, ok := v.blockArgument("fork:", 1, block)
-		if !ok {
-			return Nil
-		}
-		return v.fork(bv, v.inheritedRestriction(), nil, nil)
-	})
-
 	c.AddMethod0(vm.Selectors, "wait", func(v *VM, recv Value) Value {
 		proc := v.getProcess(recv)
 		if proc == nil {
@@ -610,19 +602,6 @@ func (vm *VM) registerProcessPrimitives() {
 		return True
 	})
 
-	c.AddMethod0(vm.Selectors, "primResult", func(v *VM, recv Value) Value {
-		proc := v.getProcess(recv)
-		if proc == nil {
-			return Nil
-		}
-		if !proc.isDone() {
-			return Nil
-		}
-		proc.mu.Lock()
-		defer proc.mu.Unlock()
-		return proc.result
-	})
-
 	// Process>>primTerminate - terminate process with shutdown signal
 	c.AddMethod0(vm.Selectors, "primTerminate", func(v *VM, recv Value) Value {
 		proc := v.getProcess(recv)
@@ -660,15 +639,6 @@ func (vm *VM) registerProcessPrimitives() {
 		return recv
 	})
 
-	// Process class>>forkWithout:do: - fork a block with restrictions (class method)
-	// restrictions is an Array of class name strings/symbols to hide
-	c.AddClassMethod2(vm.Selectors, "forkWithout:do:", func(v *VM, recv Value, restrictionsVal, blockVal Value) Value {
-		bv, ok := v.blockArgument("forkWithout:do:", 2, blockVal)
-		if !ok {
-			return Nil
-		}
-		return v.fork(bv, v.restrict(v.restrictionNames("forkWithout:do:", restrictionsVal), false), nil, nil)
-	})
 }
 
 // ---------------------------------------------------------------------------
@@ -682,8 +652,8 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 	c.AddMethod1(vm.Selectors, "primLink:", func(v *VM, recv Value, other Value) Value {
 		procA := v.getProcess(recv)
 		procB := v.getProcess(other)
-		if procA == nil || procB == nil {
-			return False
+		if procB == nil {
+			return v.SignalTypeError("link:", 1, "a Process", other)
 		}
 		v.LinkProcesses(procA, procB)
 		return True
@@ -693,8 +663,8 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 	c.AddMethod1(vm.Selectors, "primUnlink:", func(v *VM, recv Value, other Value) Value {
 		procA := v.getProcess(recv)
 		procB := v.getProcess(other)
-		if procA == nil || procB == nil {
-			return False
+		if procB == nil {
+			return v.SignalTypeError("unlink:", 1, "a Process", other)
 		}
 		v.UnlinkProcesses(procA, procB)
 		return True
@@ -723,10 +693,7 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 	// Process>>primDemonitor: refID
 	c.AddMethod1(vm.Selectors, "primDemonitor:", func(v *VM, recv Value, refIDVal Value) Value {
 		watcher := v.getProcess(recv)
-		if watcher == nil || !refIDVal.IsSmallInt() {
-			return False
-		}
-		refID := uint64(refIDVal.SmallInt())
+		refID := uint64(v.intArg("demonitor:", 1, refIDVal))
 		watcher.mu.Lock()
 		ref, ok := watcher.myMonitors[refID]
 		watcher.mu.Unlock()
@@ -740,8 +707,8 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 	// Process>>primTrapExit: aBoolean
 	c.AddMethod1(vm.Selectors, "primTrapExit:", func(v *VM, recv Value, flag Value) Value {
 		proc := v.getProcess(recv)
-		if proc == nil {
-			return False
+		if flag != True && flag != False {
+			return v.SignalTypeError("trapExit:", 1, "a Boolean", flag)
 		}
 		proc.mu.Lock()
 		proc.trapExit = (flag == True)
@@ -835,15 +802,10 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process>>primSend:with: selector payload — selector-based message
 	c.AddMethod2(vm.Selectors, "primSend:with:", func(v *VM, recv Value, selectorVal, payload Value) Value {
+		sel := v.stringArg("send:with:", 1, selectorVal)
 		proc := v.getProcess(recv)
 		if proc == nil || proc.mailbox == nil {
 			return False
-		}
-		sel := ""
-		if selectorVal.IsSymbol() {
-			sel = v.Symbols.Name(selectorVal.SymbolID())
-		} else if IsStringValue(selectorVal) {
-			sel = v.registry.GetStringContent(selectorVal)
 		}
 		senderProc := v.currentProcessValue()
 		msg := v.CreateMailboxMessage(senderProc, sel, payload)
@@ -856,7 +818,7 @@ func (vm *VM) registerMailboxPrimitives() {
 	// Process>>primAsyncSend:with: selector payload — a message that asks for a reply
 	c.AddMethod2(vm.Selectors, "primAsyncSend:with:", func(v *VM, recv Value, selector, payload Value) Value {
 		f := NewFuture(v)
-		v.request(v.getProcess(recv), v.currentProcessValue(), v.getStringLike(selector), payload, f)
+		v.request(v.getProcess(recv), v.currentProcessValue(), v.stringArg("asyncSend:with:", 1, selector), payload, f)
 		return futureToValue(f)
 	})
 
@@ -912,14 +874,9 @@ func (vm *VM) registerMailboxPrimitives() {
 		if proc == nil {
 			return False
 		}
-		name := ""
-		if IsStringValue(nameVal) {
-			name = v.registry.GetStringContent(nameVal)
-		} else if nameVal.IsSymbol() {
-			name = v.Symbols.Name(nameVal.SymbolID())
-		}
+		name := v.stringArg("registerAs:", 1, nameVal)
 		if name == "" {
-			return False
+			return v.SignalPrimitiveError("registerAs:", "the name is empty")
 		}
 		if v.RegisterProcessName(name, proc.id) {
 			return True
@@ -930,15 +887,7 @@ func (vm *VM) registerMailboxPrimitives() {
 	// Process class>>primNamed: name — look up process by registered name
 	c.AddClassMethod1(vm.Selectors, "primNamed:", func(v *VM, recv Value, nameVal Value) Value {
 		v.refuseRestricted("the registry of processes")
-		name := ""
-		if IsStringValue(nameVal) {
-			name = v.registry.GetStringContent(nameVal)
-		} else if nameVal.IsSymbol() {
-			name = v.Symbols.Name(nameVal.SymbolID())
-		}
-		if name == "" {
-			return Nil
-		}
+		name := v.stringArg("named:", 1, nameVal)
 		return v.LookupProcessName(name)
 	})
 

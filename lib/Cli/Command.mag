@@ -42,8 +42,8 @@ cmd execute
 root := Cli::Command named: 'mytool' doc: 'My multi-command tool'.
 build := Cli::Command named: 'build' doc: 'Build the project' run: [:args | 0].
 test := Cli::Command named: 'test' doc: 'Run tests' run: [:args | 0].
-root registerSubcommand: build.
-root registerSubcommand: test.
+root addSubcommand: build.
+root addSubcommand: test.
 root execute
 ```
 
@@ -58,31 +58,14 @@ Command subclass: Object
   # --- Class-side constructors ---------------------------------------------
 
   """
-  Primitive constructor: build a bare command whose cobra `Use` field is
-  `aString`. Returns a `Cli::Command` handle ready for configuration via
-  the instance-side selectors. Prefer `named:`/`named:doc:`/`named:doc:run:`
-  below for idiomatic call-sites.
-
-  ```test
-  (Cli::Command new: 'demo') class name >>> #Command
-  ```
-  """
-  classMethod: new: aString <String> ^<Cli::Command> [ <primitive> ]
-
-  """
-  Create a command with the given name and no documentation. The spec
-  called for `^self new initWithName: aString`; the Go wrapper is created
-  in the primitive `new:` call itself, so there is no separate init step
-  and this method simply delegates to `self new: aString`.
-  `initWithName:` is kept below as a no-op for API symmetry.
+  Create a command with the given name. What follows the first space only shows
+  up in the usage line, as in `'greet [name]'`.
 
   ```test
   (Cli::Command named: 'greet') class name >>> #Command
   ```
   """
-  classMethod: named: aString <String> ^<Cli::Command> [
-      ^(self new: aString) initWithName: aString
-  ]
+  classMethod: named: aString <String> ^<Cli::Command> [ <primitive> ]
 
   """
   Create a command with the given name and short documentation.
@@ -147,8 +130,8 @@ Command subclass: Object
   method: run: aBlock ^<Cli::Command> [ <primitive> ]
 
   """
-  Primitive hook for adding a subcommand. Prefer `registerSubcommand:`
-  below — it reads more naturally from Maggie code.
+  Add a subcommand, which the user calls by its name after that of the
+  receiver.
 
   ```test
   root := Cli::Command named: 'root'.
@@ -159,104 +142,11 @@ Command subclass: Object
   method: addSubcommand: aCommand <Cli::Command> ^<Cli::Command> [ <primitive> ]
 
   """
-  Register a string flag with a default and doc.
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addStringFlag: 'host' default: 'localhost' doc: 'Hostname'.
-  cmd flagTypeOf: 'host' >>> #string
-  ```
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addStringFlag: 'host' default: 'localhost' doc: 'Hostname'.
-  cmd stringFlag: 'host' >>> 'localhost'
-  ```
-  """
-  method: addStringFlag: aName <String> default: aDefault <String> doc: aDoc <String> ^<Cli::Command> [ <primitive> ]
-
-  """
-  Register a boolean flag with a default and doc.
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addBoolFlag: 'verbose' default: false doc: 'Chatty'.
-  cmd flagTypeOf: 'verbose' >>> #bool
-  ```
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addBoolFlag: 'verbose' default: false doc: 'Chatty'.
-  cmd boolFlag: 'verbose' >>> false
-  ```
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addBoolFlag: 'on' default: true doc: 'Default on'.
-  cmd boolFlag: 'on' >>> true
-  ```
-  """
-  method: addBoolFlag: aName <String> default: aDefault <Boolean> doc: aDoc <String> ^<Cli::Command> [ <primitive> ]
-
-  """
-  Register an integer flag with a default and doc.
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addIntFlag: 'port' default: 8080 doc: 'Listen port'.
-  cmd flagTypeOf: 'port' >>> #int
-  ```
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addIntFlag: 'port' default: 8080 doc: 'Listen port'.
-  cmd intFlag: 'port' >>> 8080
-  ```
-  """
-  method: addIntFlag: aName <String> default: aDefault <Integer> doc: aDoc <String> ^<Cli::Command> [ <primitive> ]
-
-  """
   Return the registered type of a previously declared flag
   (`#string`, `#bool`, or `#int`), or `nil` if the flag was never
   declared. Used by `flagValue:` to dispatch to the correct accessor.
   """
   method: flagTypeOf: aName <String> [ <primitive> ]
-
-  """
-  Read a declared string flag's parsed value. Intended to be called
-  inside the run block.
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addStringFlag: 'host' default: 'example.com' doc: 'h'.
-  cmd stringFlag: 'host' >>> 'example.com'
-  ```
-  """
-  method: stringFlag: aName <String> ^<String> [ <primitive> ]
-
-  """
-  Read a declared bool flag's parsed value. Intended to be called
-  inside the run block.
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addBoolFlag: 'verbose' default: true doc: 'v'.
-  cmd boolFlag: 'verbose' >>> true
-  ```
-  """
-  method: boolFlag: aName <String> ^<Boolean> [ <primitive> ]
-
-  """
-  Read a declared int flag's parsed value. Intended to be called
-  inside the run block.
-
-  ```test
-  cmd := Cli::Command named: 'demo'.
-  cmd addIntFlag: 'count' default: 7 doc: 'n'.
-  cmd intFlag: 'count' >>> 7
-  ```
-  """
-  method: intFlag: aName <String> ^<Integer> [ <primitive> ]
 
   """
   Invoke the command. Parses the arguments from `System args` (unless
@@ -321,24 +211,8 @@ Command subclass: Object
   # --- Instance-side pure-Maggie helpers -----------------------------------
 
   """
-  No-op initializer kept for API symmetry with the story spec. The
-  cobra wrapper is fully built by the primitive `new:`, so there is
-  no separate init step to do. Returns `self` so chained call-sites
-  still work.
-
-  ```test
-  cmd := Cli::Command new: 'demo'.
-  (cmd initWithName: 'demo') class name >>> #Command
-  ```
-  """
-  method: initWithName: aString <String> ^<Cli::Command> [
-      ^self
-  ]
-
-  """
   Register a flag by name, type (`#string`, `#bool`, or `#int`), default
-  value, and doc string. Dispatches to the correct primitive
-  `add*Flag:default:doc:` based on the type symbol.
+  value, and doc string.
 
   ```test
   cmd := Cli::Command named: 'demo'.
@@ -359,9 +233,9 @@ Command subclass: Object
   ```
   """
   method: flag: aName <String> type: aType <Symbol> default: aDefault doc: aDoc <String> ^<Cli::Command> [
-      aType = #string ifTrue: [^self addStringFlag: aName default: aDefault doc: aDoc].
-      aType = #bool ifTrue: [^self addBoolFlag: aName default: aDefault doc: aDoc].
-      (aType = #int or: [aType = #integer]) ifTrue: [^self addIntFlag: aName default: aDefault doc: aDoc].
+      aType = #string ifTrue: [^self primAddStringFlag: aName default: aDefault doc: aDoc].
+      aType = #bool ifTrue: [^self primAddBoolFlag: aName default: aDefault doc: aDoc].
+      (aType = #int or: [aType = #integer]) ifTrue: [^self primAddIntFlag: aName default: aDefault doc: aDoc].
       ^self error: 'Cli::Command flag: unknown flag type ', aType printString
   ]
 
@@ -387,9 +261,8 @@ Command subclass: Object
   ]
 
   """
-  Return the parsed value of a declared flag, dispatching to
-  `stringFlag:`, `boolFlag:`, or `intFlag:` based on how the flag was
-  registered. Returns `nil` if the flag was never declared.
+  Return the parsed value of a declared flag: a String, a Boolean or an
+  Integer, whichever it was declared with. Signals NotFound if the flag was never declared.
 
   ```test
   cmd := Cli::Command named: 'demo'.
@@ -411,30 +284,26 @@ Command subclass: Object
 
   ```test
   cmd := Cli::Command named: 'demo'.
-  cmd flagValue: 'nonexistent' >>> nil
+  [cmd flagValue: 'nonexistent'] on: NotFound do: [:e | 'no such flag'] >>> 'no such flag'
   ```
   """
   method: flagValue: aName <String> [
       | kind |
       kind := self flagTypeOf: aName.
-      kind isNil ifTrue: [^nil].
-      kind = #string ifTrue: [^self stringFlag: aName].
-      kind = #bool ifTrue: [^self boolFlag: aName].
-      kind = #int ifTrue: [^self intFlag: aName].
+      kind isNil ifTrue: [^NotFound signal: 'there is no flag ', aName].
+      kind = #string ifTrue: [^self primStringFlag: aName].
+      kind = #bool ifTrue: [^self primBoolFlag: aName].
+      kind = #int ifTrue: [^self primIntFlag: aName].
       ^self error: 'Cli::Command flagValue: unknown flag type ', kind printString
   ]
 
-  """
-  Attach `aCommand` as a subcommand of the receiver. Idiomatic alias
-  for the primitive `addSubcommand:`.
 
-  ```test
-  root := Cli::Command named: 'root'.
-  leaf := Cli::Command named: 'leaf'.
-  root registerSubcommand: leaf.
-  root class name >>> #Command
-  ```
-  """
-  method: registerSubcommand: aCommand <Cli::Command> ^<Cli::Command> [
-      ^self addSubcommand: aCommand
-  ]
+"""
+Signalled by `execute` when the command line is not valid, and by commands that
+are put together wrongly.
+
+```test
+CliError inheritsFrom: Error >>> true
+```
+"""
+CliError subclass: Error

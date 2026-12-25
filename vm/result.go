@@ -53,51 +53,26 @@ func (vm *VM) registerResultPrimitives() {
 		return v.registry.RegisterResultValue(r)
 	})
 
-	// Success>>value - return the wrapped value
+	// Which of the two it is does not depend on the object, so subclasses inherit it.
+	answer := func(c *Class, selector string, value Value) {
+		c.AddMethod0(vm.Selectors, selector, func(*VM, Value) Value { return value })
+	}
+	answer(vm.SuccessClass, "isSuccess", True)
+	answer(vm.SuccessClass, "isFailure", False)
+	answer(vm.FailureClass, "isSuccess", False)
+	answer(vm.FailureClass, "isFailure", True)
+
+	s.AddMethod0(vm.Selectors, "error", func(v *VM, _ Value) Value {
+		return v.signalException(v.ErrorClass, v.registry.NewStringValue("a Success has no error"))
+	})
+
+	// Success>>value - the wrapped value
 	s.AddMethod0(vm.Selectors, "value", func(v *VM, recv Value) Value {
 		r := v.registry.GetResultFromValue(recv)
 		if r == nil || r.resultType != ResultSuccess {
 			return Nil
 		}
 		return r.value
-	})
-
-	// Success>>primValue - primitive for value (same as value)
-	s.AddMethod0(vm.Selectors, "primValue", func(v *VM, recv Value) Value {
-		r := v.registry.GetResultFromValue(recv)
-		if r == nil || r.resultType != ResultSuccess {
-			return Nil
-		}
-		return r.value
-	})
-
-	// Success>>error - return nil (Success has no error)
-	s.AddMethod0(vm.Selectors, "error", func(_ *VM, recv Value) Value {
-		return Nil
-	})
-
-	// Success>>isSuccess - return true
-	s.AddMethod0(vm.Selectors, "isSuccess", func(v *VM, recv Value) Value {
-		r := v.registry.GetResultFromValue(recv)
-		if r == nil {
-			return False
-		}
-		if r.resultType == ResultSuccess {
-			return True
-		}
-		return False
-	})
-
-	// Success>>isFailure - return false
-	s.AddMethod0(vm.Selectors, "isFailure", func(v *VM, recv Value) Value {
-		r := v.registry.GetResultFromValue(recv)
-		if r == nil {
-			return True
-		}
-		if r.resultType == ResultFailure {
-			return True
-		}
-		return False
 	})
 
 	// Success>>ifSuccess: block - evaluate block with value
@@ -149,15 +124,6 @@ func (vm *VM) registerResultPrimitives() {
 		return v.registry.RegisterResultValue(newR)
 	})
 
-	// Success>>flatMap: block - transform value, block must return Result
-	s.AddMethod1(vm.Selectors, "flatMap:", func(v *VM, recv Value, block Value) Value {
-		r := v.registry.GetResultFromValue(recv)
-		if r == nil || r.resultType != ResultSuccess {
-			return recv
-		}
-		return v.evaluateBlock(block, []Value{r.value})
-	})
-
 	// Failure class
 	f := vm.FailureClass
 
@@ -167,55 +133,26 @@ func (vm *VM) registerResultPrimitives() {
 		return v.registry.RegisterResultValue(r)
 	}
 	f.AddClassMethod1(vm.Selectors, "with:", failureWithFn)
-	f.AddClassMethod1(vm.Selectors, "reason:", failureWithFn)
 
-	// Failure>>value - return nil (Failure has no value)
-	f.AddMethod0(vm.Selectors, "value", func(_ *VM, recv Value) Value {
-		return Nil
+	// Failure>>value - there is none: signal the reason
+	f.AddMethod0(vm.Selectors, "value", func(v *VM, recv Value) Value {
+		reason := Nil
+		if r := v.registry.GetResultFromValue(recv); r != nil {
+			reason = r.value
+		}
+		if text := v.getStringLike(reason); text != "" {
+			return v.signalException(v.ErrorClass, v.registry.NewStringValue(text))
+		}
+		return v.signalException(v.ErrorClass, v.Send(reason, "displayString", nil))
 	})
 
-	// Failure>>error / Failure>>reason - return the error/reason
-	failureErrorFn := func(v *VM, recv Value) Value {
+	// Failure>>error - the wrapped reason
+	f.AddMethod0(vm.Selectors, "error", func(v *VM, recv Value) Value {
 		r := v.registry.GetResultFromValue(recv)
 		if r == nil || r.resultType != ResultFailure {
 			return Nil
 		}
 		return r.value
-	}
-	f.AddMethod0(vm.Selectors, "error", failureErrorFn)
-	f.AddMethod0(vm.Selectors, "reason", failureErrorFn)
-
-	// Failure>>primError - primitive for error (same as error)
-	f.AddMethod0(vm.Selectors, "primError", func(v *VM, recv Value) Value {
-		r := v.registry.GetResultFromValue(recv)
-		if r == nil || r.resultType != ResultFailure {
-			return Nil
-		}
-		return r.value
-	})
-
-	// Failure>>isSuccess - return false
-	f.AddMethod0(vm.Selectors, "isSuccess", func(v *VM, recv Value) Value {
-		r := v.registry.GetResultFromValue(recv)
-		if r == nil {
-			return False
-		}
-		if r.resultType == ResultSuccess {
-			return True
-		}
-		return False
-	})
-
-	// Failure>>isFailure - return true
-	f.AddMethod0(vm.Selectors, "isFailure", func(v *VM, recv Value) Value {
-		r := v.registry.GetResultFromValue(recv)
-		if r == nil {
-			return True
-		}
-		if r.resultType == ResultFailure {
-			return True
-		}
-		return False
 	})
 
 	// Failure>>ifSuccess: block - don't evaluate (we're Failure)
@@ -249,26 +186,6 @@ func (vm *VM) registerResultPrimitives() {
 	// Failure>>map: block - don't evaluate (propagate failure)
 	f.AddMethod1(vm.Selectors, "map:", func(_ *VM, recv Value, block Value) Value {
 		return recv
-	})
-
-	// Failure>>flatMap: block - don't evaluate (propagate failure)
-	f.AddMethod1(vm.Selectors, "flatMap:", func(_ *VM, recv Value, block Value) Value {
-		return recv
-	})
-
-	// Result base class (abstract)
-	r := vm.ResultClass
-
-	// Result class>>success: value - create a Success (class method)
-	r.AddClassMethod1(vm.Selectors, "success:", func(v *VM, recv Value, val Value) Value {
-		result := createResult(ResultSuccess, val)
-		return v.registry.RegisterResultValue(result)
-	})
-
-	// Result class>>failure: reason - create a Failure (class method)
-	r.AddClassMethod1(vm.Selectors, "failure:", func(v *VM, recv Value, reason Value) Value {
-		result := createResult(ResultFailure, reason)
-		return v.registry.RegisterResultValue(result)
 	})
 }
 

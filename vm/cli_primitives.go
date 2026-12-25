@@ -85,8 +85,8 @@ func (vm *VM) registerCliPrimitives() {
 	// ---------------------------------------------------------------------
 	// Class-side constructor: Cli::Command new: useString
 	// ---------------------------------------------------------------------
-	cliCommandClass.AddClassMethod1(vm.Selectors, "new:", func(v *VM, recv Value, useVal Value) Value {
-		use := v.valueToString(useVal)
+	cliCommandClass.AddClassMethod1(vm.Selectors, "named:", func(v *VM, recv Value, useVal Value) Value {
+		use := v.stringArg("named:", 1, useVal)
 		w := &CliCommandWrapper{
 			Cobra:    &cobra.Command{Use: use},
 			RunBlock: Nil,
@@ -103,7 +103,7 @@ func (vm *VM) registerCliPrimitives() {
 		if w == nil {
 			return Nil
 		}
-		w.Cobra.Short = v.valueToString(sVal)
+		w.Cobra.Short = v.stringArg("shortDoc:", 1, sVal)
 		return recv
 	})
 
@@ -112,7 +112,7 @@ func (vm *VM) registerCliPrimitives() {
 		if w == nil {
 			return Nil
 		}
-		w.Cobra.Long = v.valueToString(sVal)
+		w.Cobra.Long = v.stringArg("longDoc:", 1, sVal)
 		return recv
 	})
 
@@ -140,8 +140,11 @@ func (vm *VM) registerCliPrimitives() {
 	cliCommandClass.AddMethod1(vm.Selectors, "addSubcommand:", func(v *VM, recv Value, childVal Value) Value {
 		parent := v.vmGetCliCommand(recv)
 		child := v.vmGetCliCommand(childVal)
-		if parent == nil || child == nil {
+		if parent == nil {
 			return Nil
+		}
+		if child == nil {
+			return v.SignalTypeError("addSubcommand:", 1, "a Command", childVal)
 		}
 		parent.Cobra.AddCommand(child.Cobra)
 		return recv
@@ -151,49 +154,49 @@ func (vm *VM) registerCliPrimitives() {
 	// Flag declarations: addStringFlag:default:doc:, addBoolFlag:default:doc:,
 	// addIntFlag:default:doc:
 	// ---------------------------------------------------------------------
-	cliCommandClass.AddMethod3(vm.Selectors, "addStringFlag:default:doc:", func(v *VM, recv Value, nameVal, defVal, docVal Value) Value {
+	cliCommandClass.AddMethod3(vm.Selectors, "primAddStringFlag:default:doc:", func(v *VM, recv Value, nameVal, defVal, docVal Value) Value {
 		w := v.vmGetCliCommand(recv)
 		if w == nil {
 			return Nil
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("flag:type:default:doc:", 1, nameVal)
 		if name == "" {
 			return v.signalException(cliErrorClass, v.registry.NewStringValue("addStringFlag: requires a non-empty name"))
 		}
-		w.Cobra.Flags().String(name, v.valueToString(defVal), v.valueToString(docVal))
+		w.Cobra.Flags().String(name, v.stringArg("flag:type:default:doc:", 3, defVal), v.stringArg("flag:type:default:doc:", 4, docVal))
 		w.recordFlagType(name, "string")
 		return recv
 	})
 
-	cliCommandClass.AddMethod3(vm.Selectors, "addBoolFlag:default:doc:", func(v *VM, recv Value, nameVal, defVal, docVal Value) Value {
+	cliCommandClass.AddMethod3(vm.Selectors, "primAddBoolFlag:default:doc:", func(v *VM, recv Value, nameVal, defVal, docVal Value) Value {
 		w := v.vmGetCliCommand(recv)
 		if w == nil {
 			return Nil
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("flag:type:default:doc:", 1, nameVal)
 		if name == "" {
 			return v.signalException(cliErrorClass, v.registry.NewStringValue("addBoolFlag: requires a non-empty name"))
 		}
+		if defVal != True && defVal != False {
+			return v.SignalTypeError("flag:type:default:doc:", 3, "a Boolean", defVal)
+		}
 		def := defVal == True
-		w.Cobra.Flags().Bool(name, def, v.valueToString(docVal))
+		w.Cobra.Flags().Bool(name, def, v.stringArg("flag:type:default:doc:", 4, docVal))
 		w.recordFlagType(name, "bool")
 		return recv
 	})
 
-	cliCommandClass.AddMethod3(vm.Selectors, "addIntFlag:default:doc:", func(v *VM, recv Value, nameVal, defVal, docVal Value) Value {
+	cliCommandClass.AddMethod3(vm.Selectors, "primAddIntFlag:default:doc:", func(v *VM, recv Value, nameVal, defVal, docVal Value) Value {
 		w := v.vmGetCliCommand(recv)
 		if w == nil {
 			return Nil
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("flag:type:default:doc:", 1, nameVal)
 		if name == "" {
 			return v.signalException(cliErrorClass, v.registry.NewStringValue("addIntFlag: requires a non-empty name"))
 		}
-		def := 0
-		if defVal.IsSmallInt() {
-			def = int(defVal.SmallInt())
-		}
-		w.Cobra.Flags().Int(name, def, v.valueToString(docVal))
+		def := int(v.intArg("flag:type:default:doc:", 3, defVal))
+		w.Cobra.Flags().Int(name, def, v.stringArg("flag:type:default:doc:", 4, docVal))
 		w.recordFlagType(name, "int")
 		return recv
 	})
@@ -209,7 +212,7 @@ func (vm *VM) registerCliPrimitives() {
 		if w == nil {
 			return Nil
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("flagTypeOf:", 1, nameVal)
 		if w.flagTypes == nil {
 			return Nil
 		}
@@ -224,12 +227,12 @@ func (vm *VM) registerCliPrimitives() {
 	// Flag accessors: stringFlag:, boolFlag:, intFlag:
 	// Intended to be called from within the run block.
 	// ---------------------------------------------------------------------
-	cliCommandClass.AddMethod1(vm.Selectors, "stringFlag:", func(v *VM, recv Value, nameVal Value) Value {
+	cliCommandClass.AddMethod1(vm.Selectors, "primStringFlag:", func(v *VM, recv Value, nameVal Value) Value {
 		w := v.vmGetCliCommand(recv)
 		if w == nil {
 			return Nil
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("flagValue:", 1, nameVal)
 		val, err := w.Cobra.Flags().GetString(name)
 		if err != nil {
 			return v.signalException(cliErrorClass, v.registry.NewStringValue("stringFlag: "+err.Error()))
@@ -237,12 +240,12 @@ func (vm *VM) registerCliPrimitives() {
 		return v.registry.NewStringValue(val)
 	})
 
-	cliCommandClass.AddMethod1(vm.Selectors, "boolFlag:", func(v *VM, recv Value, nameVal Value) Value {
+	cliCommandClass.AddMethod1(vm.Selectors, "primBoolFlag:", func(v *VM, recv Value, nameVal Value) Value {
 		w := v.vmGetCliCommand(recv)
 		if w == nil {
 			return Nil
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("flagValue:", 1, nameVal)
 		val, err := w.Cobra.Flags().GetBool(name)
 		if err != nil {
 			return v.signalException(cliErrorClass, v.registry.NewStringValue("boolFlag: "+err.Error()))
@@ -253,12 +256,12 @@ func (vm *VM) registerCliPrimitives() {
 		return False
 	})
 
-	cliCommandClass.AddMethod1(vm.Selectors, "intFlag:", func(v *VM, recv Value, nameVal Value) Value {
+	cliCommandClass.AddMethod1(vm.Selectors, "primIntFlag:", func(v *VM, recv Value, nameVal Value) Value {
 		w := v.vmGetCliCommand(recv)
 		if w == nil {
 			return Nil
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("flagValue:", 1, nameVal)
 		val, err := w.Cobra.Flags().GetInt(name)
 		if err != nil {
 			return v.signalException(cliErrorClass, v.registry.NewStringValue("intFlag: "+err.Error()))
@@ -317,7 +320,7 @@ func (vm *VM) registerCliPrimitives() {
 		if w == nil {
 			return Nil
 		}
-		w.Cobra.SetArgs(v.valueToStringArray(arrVal))
+		w.Cobra.SetArgs(v.stringsArg("setArgs:", 1, arrVal))
 		return recv
 	})
 }

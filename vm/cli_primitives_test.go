@@ -66,7 +66,7 @@ func TestCliCommandNew(t *testing.T) {
 	}
 
 	useVal := vm.registry.NewStringValue("demo")
-	cmdVal := vm.Send(cls, "new:", []Value{useVal})
+	cmdVal := vm.Send(cls, "named:", []Value{useVal})
 
 	if cmdVal == Nil {
 		t.Fatal("Cli::Command new: returned Nil")
@@ -106,7 +106,7 @@ func TestCliRunBlockInvoked(t *testing.T) {
 	vm := NewVM()
 
 	cls := vm.globals["Cli::Command"]
-	cmdVal := vm.Send(cls, "new:", []Value{vm.registry.NewStringValue("echo")})
+	cmdVal := vm.Send(cls, "named:", []Value{vm.registry.NewStringValue("echo")})
 
 	// Block: [:args | 7] — returns 7, expected as the exit code.
 	block := &BlockMethod{
@@ -144,7 +144,7 @@ func TestCliRunBlockInvoked(t *testing.T) {
 func TestCliRunBlockNonIntReturnsZero(t *testing.T) {
 	vm := NewVM()
 	cls := vm.globals["Cli::Command"]
-	cmdVal := vm.Send(cls, "new:", []Value{vm.registry.NewStringValue("noop")})
+	cmdVal := vm.Send(cls, "named:", []Value{vm.registry.NewStringValue("noop")})
 
 	// Block: [:args | nil]
 	block := &BlockMethod{
@@ -171,20 +171,20 @@ func TestCliRunBlockNonIntReturnsZero(t *testing.T) {
 func TestCliFlagsRoundTrip(t *testing.T) {
 	vm := NewVM()
 	cls := vm.globals["Cli::Command"]
-	cmdVal := vm.Send(cls, "new:", []Value{vm.registry.NewStringValue("cfg")})
+	cmdVal := vm.Send(cls, "named:", []Value{vm.registry.NewStringValue("cfg")})
 
 	// addStringFlag: host default: 'localhost' doc: 'hostname'
-	vm.Send(cmdVal, "addStringFlag:default:doc:", []Value{
+	vm.Send(cmdVal, "primAddStringFlag:default:doc:", []Value{
 		vm.registry.NewStringValue("host"),
 		vm.registry.NewStringValue("localhost"),
 		vm.registry.NewStringValue("hostname"),
 	})
-	vm.Send(cmdVal, "addBoolFlag:default:doc:", []Value{
+	vm.Send(cmdVal, "primAddBoolFlag:default:doc:", []Value{
 		vm.registry.NewStringValue("verbose"),
 		False,
 		vm.registry.NewStringValue("verbose output"),
 	})
-	vm.Send(cmdVal, "addIntFlag:default:doc:", []Value{
+	vm.Send(cmdVal, "primAddIntFlag:default:doc:", []Value{
 		vm.registry.NewStringValue("port"),
 		FromSmallInt(8080),
 		vm.registry.NewStringValue("listen port"),
@@ -192,15 +192,15 @@ func TestCliFlagsRoundTrip(t *testing.T) {
 
 	// Read defaults before parsing — cobra returns default values without
 	// parsing when Flags().GetX is called on a freshly-declared flag.
-	host := vm.Send(cmdVal, "stringFlag:", []Value{vm.registry.NewStringValue("host")})
+	host := vm.Send(cmdVal, "primStringFlag:", []Value{vm.registry.NewStringValue("host")})
 	if !IsStringValue(host) || vm.registry.GetStringContent(host) != "localhost" {
 		t.Errorf("default host = %v, want 'localhost'", host)
 	}
-	verbose := vm.Send(cmdVal, "boolFlag:", []Value{vm.registry.NewStringValue("verbose")})
+	verbose := vm.Send(cmdVal, "primBoolFlag:", []Value{vm.registry.NewStringValue("verbose")})
 	if verbose != False {
 		t.Errorf("default verbose = %v, want False", verbose)
 	}
-	port := vm.Send(cmdVal, "intFlag:", []Value{vm.registry.NewStringValue("port")})
+	port := vm.Send(cmdVal, "primIntFlag:", []Value{vm.registry.NewStringValue("port")})
 	if !port.IsSmallInt() || port.SmallInt() != 8080 {
 		t.Errorf("default port = %v, want 8080", port)
 	}
@@ -243,15 +243,15 @@ func TestCliFlagsRoundTrip(t *testing.T) {
 	}
 
 	// Now read flags back — cobra has parsed them during Execute.
-	host = vm.Send(cmdVal, "stringFlag:", []Value{vm.registry.NewStringValue("host")})
+	host = vm.Send(cmdVal, "primStringFlag:", []Value{vm.registry.NewStringValue("host")})
 	if !IsStringValue(host) || vm.registry.GetStringContent(host) != "example.com" {
 		t.Errorf("parsed host = %v, want 'example.com'", host)
 	}
-	verbose = vm.Send(cmdVal, "boolFlag:", []Value{vm.registry.NewStringValue("verbose")})
+	verbose = vm.Send(cmdVal, "primBoolFlag:", []Value{vm.registry.NewStringValue("verbose")})
 	if verbose != True {
 		t.Errorf("parsed verbose = %v, want True", verbose)
 	}
-	port = vm.Send(cmdVal, "intFlag:", []Value{vm.registry.NewStringValue("port")})
+	port = vm.Send(cmdVal, "primIntFlag:", []Value{vm.registry.NewStringValue("port")})
 	if !port.IsSmallInt() || port.SmallInt() != 9000 {
 		t.Errorf("parsed port = %v, want 9000", port)
 	}
@@ -267,10 +267,10 @@ func TestCliSubcommandDispatch(t *testing.T) {
 	cls := vm.globals["Cli::Command"]
 
 	// Parent: root
-	rootVal := vm.Send(cls, "new:", []Value{vm.registry.NewStringValue("root")})
+	rootVal := vm.Send(cls, "named:", []Value{vm.registry.NewStringValue("root")})
 
 	// Child: greet — returns exit code 3 when invoked.
-	childVal := vm.Send(cls, "new:", []Value{vm.registry.NewStringValue("greet")})
+	childVal := vm.Send(cls, "named:", []Value{vm.registry.NewStringValue("greet")})
 	childBlock := &BlockMethod{
 		Arity:    1,
 		NumTemps: 0,
@@ -319,7 +319,7 @@ func TestCliSubcommandDispatch(t *testing.T) {
 func TestCliUnhandledExceptionExitsOne(t *testing.T) {
 	vm := NewVM()
 	cls := vm.globals["Cli::Command"]
-	cmdVal := vm.Send(cls, "new:", []Value{vm.registry.NewStringValue("boom")})
+	cmdVal := vm.Send(cls, "named:", []Value{vm.registry.NewStringValue("boom")})
 
 	// Build a block that raises an unhandled error by calling a non-existent
 	// method on Nil — that panics with SignaledException (MessageNotUnderstood)
@@ -384,7 +384,7 @@ func TestCliUnhandledExceptionExitsOne(t *testing.T) {
 func TestCliSetOutputRejectsBadValue(t *testing.T) {
 	vm := NewVM()
 	cls := vm.globals["Cli::Command"]
-	cmdVal := vm.Send(cls, "new:", []Value{vm.registry.NewStringValue("bad")})
+	cmdVal := vm.Send(cls, "named:", []Value{vm.registry.NewStringValue("bad")})
 
 	// We expect a SignaledException panic. Wrap in defer/recover.
 	func() {

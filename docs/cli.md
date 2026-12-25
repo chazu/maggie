@@ -63,7 +63,7 @@ greet run: [:args |
     0
 ].
 
-root registerSubcommand: greet.
+root addSubcommand: greet.
 root execute
 ```
 
@@ -119,7 +119,7 @@ progressively:
 | `Cli::Command named: 'foo' doc: 'bar'` | name + short doc                  |
 
 Both return a `Cli::Command` handle you can extend with `run:`,
-`flag:type:default:doc:`, `registerSubcommand:`, etc.
+`flag:type:default:doc:`, `addSubcommand:`, etc.
 
 ## 4. Adding flags
 
@@ -132,8 +132,7 @@ the accessor cobra will use on the command line:
 | `#bool`    | `BoolVar`           | `--verbose` / `--verbose=false`      |
 | `#integer` | `IntVar`            | `--count 10`                         |
 
-> `#int` is accepted as a synonym for `#integer`; the underlying primitive
-> is called `addIntFlag:`.
+> `#int` is accepted as a synonym for `#integer`.
 
 ```smalltalk
 cmd flag: 'name'    type: #string  default: 'world' doc: 'Who to greet'.
@@ -153,9 +152,8 @@ cmd run: [:args |
 ].
 ```
 
-`flagValue:` dispatches on the registered type; it returns `nil` for a
-flag that was never declared, so checking the return value is the
-safest way to detect a typo in the flag name.
+`flagValue:` answers a String, a Boolean or an Integer, whichever the flag
+was declared with. It signals `NotFound` for a flag that was never declared.
 
 ### Flag value objects
 
@@ -175,7 +173,7 @@ code but is not enforced by the primitive.
 
 ## 5. Subcommand registration
 
-Nest commands by calling `registerSubcommand:` on the parent:
+Nest commands by calling `addSubcommand:` on the parent:
 
 ```smalltalk
 root  := Cli::Command named: 'mytool' doc: 'Multi-command tool'.
@@ -191,17 +189,14 @@ test  run: [:args |
     0
 ].
 
-root registerSubcommand: build.
-root registerSubcommand: test.
+root addSubcommand: build.
+root addSubcommand: test.
 root execute
 ```
 
 Subcommands can themselves have subcommands — the underlying cobra tree
 is arbitrarily deep. `mytool build help`, `mytool help test`, and
 `mytool test --help` are all generated for free.
-
-`registerSubcommand:` is a thin alias for the lower-level primitive
-`addSubcommand:`.
 
 ## 6. Env-var binding
 
@@ -420,7 +415,7 @@ follow-up story; open an issue if you hit one.
 - **Persistent flags.** Cobra distinguishes local flags (declared on
   one command) from persistent flags (declared on a parent, inherited
   by every child). `Cli::Command` currently only exposes local flags
-  via `addStringFlag:default:doc:` and siblings. If you need a
+  via `flag:type:default:doc:`. If you need a
   `--verbose` that applies to every subcommand, duplicate the flag
   on each child for now.
 - **Shell completion script generation primitive.** Cobra's

@@ -76,12 +76,12 @@ Soak subclass: Object
       | response job |
       response := (http post: service url, '/jobs' body: source) value.
       response status = 503 ifTrue: [^Process sleep: 5].
-      job := Json decode: response body.
+      job := (Json decode: response body) value.
       lock critical: [tally add: kind].
       [#('done' 'failed') includes: (job at: 'state')] whileFalse: [
           response := (http get: service url, '/jobs/', (job at: 'id') printString, '?wait=1000') value.
           response status = 200 ifFalse: [^self check: false or: 'job got lost: ', response body].
-          job := Json decode: response body
+          job := (Json decode: response body) value
       ].
       self
           check: ((job at: 'state') = state and: [(job at: 'result') = result and: [(job at: 'source') = source]])

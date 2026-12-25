@@ -114,3 +114,7 @@ Maggie, run `make` to compile it into the image that `mag` embeds.
 - `vm/`: values, interpreter, processes and primitives
 - `lib/`: the class library and, in `lib/guide/`, the guide
 - `cmd/mag/`: the program; `server/` the language server
+
+## License
+
+[MIT](LICENSE)

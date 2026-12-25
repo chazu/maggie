@@ -181,7 +181,7 @@ Flag subclass: Object
   # --- Equality -----------------------------------------------------------
 
   """
-  Value-object equality. Two `Cli::Flag` specs are `equals:`-equal when
+  Value-object equality. Two `Cli::Flag` specs are `=`-equal when
   every ivar — name, type, default, doc, required — matches.
 
   The binary `=` selector is reserved by the VM's optimized dispatch
@@ -194,22 +194,22 @@ Flag subclass: Object
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
   b := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
-  (a equals: b) >>> true
+  (a = b) >>> true
   ```
 
   Reflexive — an instance is equal to itself:
 
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
-  (a equals: a) >>> true
+  (a = a) >>> true
   ```
 
-  Symmetric — if `a equals: b` then `b equals: a`:
+  Symmetric — if `a = b` then `b = a`:
 
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
   b := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
-  (a equals: b) = (b equals: a) >>> true
+  (a = b) = (b = a) >>> true
   ```
 
   Unequal when names differ:
@@ -217,7 +217,7 @@ Flag subclass: Object
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
   b := Cli::Flag name: 'FOO' type: #string default: 'bar' doc: 'd'.
-  (a equals: b) >>> false
+  (a = b) >>> false
   ```
 
   Unequal when types differ:
@@ -225,7 +225,7 @@ Flag subclass: Object
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
   b := Cli::Flag name: 'foo' type: #bool default: 'bar' doc: 'd'.
-  (a equals: b) >>> false
+  (a = b) >>> false
   ```
 
   Unequal when defaults differ:
@@ -233,7 +233,7 @@ Flag subclass: Object
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
   b := Cli::Flag name: 'foo' type: #string default: 'baz' doc: 'd'.
-  (a equals: b) >>> false
+  (a = b) >>> false
   ```
 
   Unequal when docs differ:
@@ -241,7 +241,7 @@ Flag subclass: Object
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd1'.
   b := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd2'.
-  (a equals: b) >>> false
+  (a = b) >>> false
   ```
 
   Unequal when required bits differ:
@@ -249,22 +249,22 @@ Flag subclass: Object
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
   b := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd' required: true.
-  (a equals: b) >>> false
+  (a = b) >>> false
   ```
 
   Comparing to non-`Cli::Flag` values answers false rather than raising:
 
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
-  (a equals: 'foo') >>> false
+  (a = 'foo') >>> false
   ```
 
   ```test
   a := Cli::Flag name: 'foo' type: #string default: 'bar' doc: 'd'.
-  (a equals: nil) >>> false
+  (a = nil) >>> false
   ```
   """
-  method: equals: other ^<Boolean> [
+  method: = other ^<Boolean> [
       other isNil ifTrue: [^false].
       (other class name = self class name) ifFalse: [^false].
       name = other name ifFalse: [^false].
@@ -276,7 +276,7 @@ Flag subclass: Object
   ]
 
   """
-  Hash consistent with `equals:`: derived from the flag's name.
+  Hash consistent with `=`: derived from the flag's name.
   Equal flags hash equal; unequal flags may also hash equal (the
   standard Smalltalk convention — weaker than equality).
 

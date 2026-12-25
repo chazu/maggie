@@ -19,9 +19,9 @@ func TestTomlDecodeString(t *testing.T) {
 	vm := NewVM()
 	tc := tomlClass(vm)
 
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(`name = "Alice"`),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -38,9 +38,9 @@ func TestTomlDecodeInteger(t *testing.T) {
 	vm := NewVM()
 	tc := tomlClass(vm)
 
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue("port = 8080"),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -57,9 +57,9 @@ func TestTomlDecodeFloat(t *testing.T) {
 	vm := NewVM()
 	tc := tomlClass(vm)
 
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue("pi = 3.14"),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -76,9 +76,9 @@ func TestTomlDecodeBoolean(t *testing.T) {
 	vm := NewVM()
 	tc := tomlClass(vm)
 
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue("enabled = true\ndisabled = false"),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -98,9 +98,9 @@ func TestTomlDecodeDatetime(t *testing.T) {
 	vm := NewVM()
 	tc := tomlClass(vm)
 
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(`created = 2024-01-15T10:30:00Z`),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -130,9 +130,9 @@ port = 8080
 [server.tls]
 enabled = true
 `
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(tomlStr),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -171,9 +171,9 @@ func TestTomlDecodeArray(t *testing.T) {
 	vm := NewVM()
 	tc := tomlClass(vm)
 
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(`tags = ["web", "api", "go"]`),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -204,9 +204,9 @@ price = 10
 name = "Nail"
 price = 1
 `
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(tomlStr),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -249,9 +249,9 @@ created = 2024-01-15T10:30:00Z
 [metadata]
 version = "1.0"
 `
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(tomlStr),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode: did not return a Dictionary")
 	}
@@ -305,47 +305,9 @@ version = "1.0"
 
 func TestTomlDecodeMalformed(t *testing.T) {
 	vm := NewVM()
-	tc := tomlClass(vm)
-
-	var caught *SignaledException
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				if sigEx, ok := r.(SignaledException); ok {
-					caught = &sigEx
-				} else {
-					t.Errorf("expected SignaledException, got %T: %v", r, r)
-				}
-			}
-		}()
-		vm.Send(tc, "decode:", []Value{
-			vm.registry.NewStringValue("this is not valid [[[toml"),
-		})
-	}()
-
-	if caught == nil {
-		t.Fatal("expected TomlParseError to be raised")
-	}
-	if caught.Object == nil {
-		t.Fatal("SignaledException.Object is nil")
-	}
-
-	// Verify the exception class name
-	tomlParseErrorClass := vm.globals["TomlParseError"]
-	exClass := vm.classFromValue(tomlParseErrorClass)
-	if caught.Object.ExceptionClass != exClass {
-		t.Errorf("exception class = %v, want TomlParseError", caught.Object.ExceptionClass.Name)
-	}
-
-	// Verify error message contains parse error info
-	if caught.Object.MessageText == Nil {
-		t.Error("error message should not be nil")
-	}
-	if IsStringValue(caught.Object.MessageText) {
-		msg := vm.registry.GetStringContent(caught.Object.MessageText)
-		if msg == "" {
-			t.Error("error message should not be empty")
-		}
+	result := vm.Send(tomlClass(vm), "decode:", []Value{vm.registry.NewStringValue("this is not valid [[[toml")})
+	if s := failureText(t, vm, result); s == "" {
+		t.Error("the Failure does not say why")
 	}
 }
 
@@ -368,9 +330,9 @@ version = "1.0.0"
 		t.Fatal(err)
 	}
 
-	result := vm.Send(tc, "decodeFile:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decodeFile:", []Value{
 		vm.registry.NewStringValue(testFile),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decodeFile: did not return a Dictionary")
 	}
@@ -387,25 +349,7 @@ version = "1.0.0"
 
 func TestTomlDecodeFileNotFound(t *testing.T) {
 	vm := NewVM()
-	tc := tomlClass(vm)
-
-	var caught *SignaledException
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				if sigEx, ok := r.(SignaledException); ok {
-					caught = &sigEx
-				}
-			}
-		}()
-		vm.Send(tc, "decodeFile:", []Value{
-			vm.registry.NewStringValue("/nonexistent/path/file.toml"),
-		})
-	}()
-
-	if caught == nil {
-		t.Fatal("expected TomlParseError for nonexistent file")
-	}
+	failureText(t, vm, vm.Send(tomlClass(vm), "decodeFile:", []Value{vm.registry.NewStringValue("/nonexistent/path/file.toml")}))
 }
 
 // ---------------------------------------------------------------------------
@@ -432,7 +376,7 @@ func TestTomlEncode(t *testing.T) {
 	}
 
 	// Verify round-trip by decoding the result
-	decoded := vm.Send(tc, "decode:", []Value{result})
+	decoded := successValue(t, vm, vm.Send(tc, "decode:", []Value{result}))
 	if !IsDictionaryValue(decoded) {
 		t.Fatalf("round-trip decode failed")
 	}
@@ -470,7 +414,7 @@ func TestTomlEncodeNestedDict(t *testing.T) {
 	}
 
 	// Round-trip
-	decoded := vm.Send(tc, "decode:", []Value{result})
+	decoded := successValue(t, vm, vm.Send(tc, "decode:", []Value{result}))
 	server := vm.DictionaryAt(decoded, vm.registry.NewStringValue("server"))
 	if !IsDictionaryValue(server) {
 		t.Fatalf("round-trip: server should be a Dictionary")
@@ -522,9 +466,9 @@ tags = ["go", "toml"]
 host = "db.example.com"
 port = 5432
 `
-	original := vm.Send(tc, "decode:", []Value{
+	original := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(tomlStr),
-	})
+	}))
 	if !IsDictionaryValue(original) {
 		t.Fatalf("decode failed")
 	}
@@ -536,7 +480,7 @@ port = 5432
 	}
 
 	// Decode again
-	roundTripped := vm.Send(tc, "decode:", []Value{encoded})
+	roundTripped := successValue(t, vm, vm.Send(tc, "decode:", []Value{encoded}))
 	if !IsDictionaryValue(roundTripped) {
 		t.Fatalf("round-trip decode failed")
 	}
@@ -570,9 +514,9 @@ func TestTomlDecodeEmpty(t *testing.T) {
 	vm := NewVM()
 	tc := tomlClass(vm)
 
-	result := vm.Send(tc, "decode:", []Value{
+	result := successValue(t, vm, vm.Send(tc, "decode:", []Value{
 		vm.registry.NewStringValue(""),
-	})
+	}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("decode of empty string should return empty Dictionary")
 	}

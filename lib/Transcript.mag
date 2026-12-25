@@ -25,9 +25,6 @@ Transcript subclass: Object
   """Write a line break."""
   classMethod: cr ^<Self> [ String lf print ]
 
-  """Write a line break."""
-  classMethod: nl ^<Self> [ String lf print ]
-
   """Write a tab."""
   classMethod: tab ^<Self> [ String tab print ]
 

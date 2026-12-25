@@ -1,78 +1,107 @@
 """
-A Result representing a failed outcome wrapping an error reason.
-
-Create with `Failure with: reason` or `Result failure: reason`. The error
-is accessible via `error`; `value` always returns nil. Chaining methods
-(`then:`, `map:`, `flatMap:`) propagate the failure without evaluating the
-block; branching methods (`ifSuccess:`, `ifFailure:`,
-`onSuccess:onFailure:`) evaluate only the failure path.
+The Result of something that did not work. See `Result`.
 
 ```test
-(Failure with: 'oops') error >>> 'oops'
-(Failure with: 'oops') isFailure >>> true
-(Failure with: 'oops') isSuccess >>> false
-(Failure with: 'oops') value >>> nil
-```
-
-```example
-"Failures propagate through chains untouched"
-((Failure with: 'bad input')
-    map: [:v | v * 2])
-    then: [:v | Success with: v + 1]
+(Failure with: 'no such file') printString >>> 'Failure(''no such file'')'
 ```
 """
 Failure subclass: Result
 
   """
-  Answer false -- the receiver is not a success.
-
-  ```test
-  (Failure with: 'err') isSuccess >>> false
-  ```
-  """
-  method: isSuccess ^<Boolean> [
-      ^false
-  ]
-
-  """
-  Answer true -- the receiver represents a failed outcome.
-
-  ```test
-  (Failure with: 'err') isFailure >>> true
-  ```
-  """
-  method: isFailure ^<Boolean> [
-      ^true
-  ]
-
-  """
-  Return nil -- a Failure carries no success value.
-
-  ```test
-  (Failure with: 'err') value >>> nil
-  ```
-  """
-  method: value [
-      ^nil
-  ]
-
-  """
-  Return the wrapped error reason.
+  Answer a Failure with an error, usually a String that says why.
 
   ```test
   (Failure with: 'oops') error >>> 'oops'
   (Failure with: 404) error >>> 404
   ```
   """
-  method: error [
-      ^self primError
-  ]
+  classMethod: with: anError ^<Failure> [ <primitive> ]
 
   """
-  Return a human-readable representation including the error reason.
+  Answer false.
 
   ```test
-  (Failure with: 'oops') printString >>> 'Failure(''oops'')'
+  (Failure with: 'oops') isSuccess >>> false
+  ```
+  """
+  method: isSuccess ^<Boolean> [ <primitive> ]
+
+  """
+  Answer true.
+
+  ```test
+  (Failure with: 1) isFailure >>> true
+  ```
+  """
+  method: isFailure ^<Boolean> [ <primitive> ]
+
+  """
+  Signal an Error with the error: there is no value.
+
+  ```test
+  [(Failure with: 'oops') value] on: Error do: [:e | e messageText] >>> 'oops'
+  ```
+  """
+  method: value [ <primitive> ]
+
+  """
+  Answer the error.
+
+  ```test
+  (Failure with: 'oops') error >>> 'oops'
+  ```
+  """
+  method: error [ <primitive> ]
+
+  """
+  Answer the receiver.
+
+  ```test
+  ((Failure with: 'no') ifSuccess: [:v | v + 1]) error >>> 'no'
+  ```
+  """
+  method: ifSuccess: aBlock [ <primitive> ]
+
+  """
+  Evaluate the block with the error, and answer what it answers.
+
+  ```test
+  ((Failure with: 'no') ifFailure: [:e | e size]) >>> 2
+  ```
+  """
+  method: ifFailure: aBlock [ <primitive> ]
+
+  """
+  Evaluate the second block with the error, and answer what it answers.
+
+  ```test
+  ((Failure with: 'no') onSuccess: [:v | v] onFailure: [:e | 0]) >>> 0
+  ```
+  """
+  method: onSuccess: aBlock onFailure: anotherBlock [ <primitive> ]
+
+  """
+  Answer the receiver.
+
+  ```test
+  ((Failure with: 'no') map: [:v | v * 2]) error >>> 'no'
+  ```
+  """
+  method: map: aBlock ^<Result> [ <primitive> ]
+
+  """
+  Answer the receiver.
+
+  ```test
+  ((Failure with: 'no') then: [:v | Success with: 1]) error >>> 'no'
+  ```
+  """
+  method: then: aBlock ^<Result> [ <primitive> ]
+
+  """
+  Append the receiver with its error.
+
+  ```test
   (Failure with: 404) printString >>> 'Failure(404)'
   ```
   """

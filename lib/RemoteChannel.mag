@@ -91,30 +91,6 @@ RemoteChannel subclass: Object
   method: tryReceiveIfEmpty: aBlock <Block> ! <Network> [ <primitive> ]
 
   """
-  Send a value: this makes a channel usable like a Stream.
-
-  ```test
-  ch := ([Channel new: 2] forkOn: Node loopback) await.
-  (ch nextPut: 5) >>> 5
-  ```
-  """
-  method: nextPut: value ! <Network, Process> [
-      self send: value.
-      ^value
-  ]
-
-  """
-  Receive a value: this makes a channel usable like a Stream.
-
-  ```test
-  ch := ([Channel new: 2] forkOn: Node loopback) await.
-  ch nextPut: 5.
-  ch next >>> 5
-  ```
-  """
-  method: next ! <Network, Process> [ ^self receive ]
-
-  """
   Close the channel.
 
   ```test

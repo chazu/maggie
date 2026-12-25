@@ -538,13 +538,13 @@ Guide07Classes subclass: Object
   side. Lines without `>>>` are setup lines executed for side effects.
 
   ```test
-  (Result success: 42) isSuccess >>> true
-  (Result failure: 'oops') isFailure >>> true
+  (Success with: 42) isSuccess >>> true
+  (Failure with: 'oops') isFailure >>> true
   ```
   """
   method: s12_docstrings [
-      (Result success: 42) isSuccess.
-      ^(Result failure: 'oops') isFailure
+      (Success with: 42) isSuccess.
+      ^(Failure with: 'oops') isFailure
   ]
 
   """
@@ -588,10 +588,10 @@ Guide07Classes subclass: Object
   Client code creates Results via factory methods and branches on type:
 
   ```test
-  (Result success: 42) value >>> 42
-  (Result success: 42) isSuccess >>> true
-  (Result failure: 'oops') error >>> 'oops'
-  (Result failure: 'oops') isFailure >>> true
+  (Success with: 42) value >>> 42
+  (Success with: 42) isSuccess >>> true
+  (Failure with: 'oops') error >>> 'oops'
+  (Failure with: 'oops') isFailure >>> true
   (Success with: 42) printString >>> 'Success(42)'
   (Failure with: 'oops') printString >>> 'Failure(''oops'')'
   ```
@@ -603,7 +603,7 @@ Guide07Classes subclass: Object
   """
   method: s13_completeExample [
       | r |
-      r := Result success: 42.
+      r := Success with: 42.
       r isSuccess.
       r value.
       ^r printString

@@ -14,7 +14,7 @@ func TestEvaluateWithLocalsRestoresOnSignal(t *testing.T) {
 	_, eval := newEvalVM(t)
 	r := eval(`| d | d := Dictionary new. d at: #zork put: 42.
 		[Compiler evaluate: 'zork foo' withLocals: d] on: Error do: [:e | nil].
-		Compiler getGlobal: #zork`)
+		Compiler getGlobal: #zork ifAbsent: [nil]`)
 	if r != vm.Nil {
 		t.Fatalf("local leaked into globals after a signal: getGlobal: #zork = %v", r)
 	}
@@ -48,7 +48,7 @@ func TestEvaluateWithLocalsMainInterpreter(t *testing.T) {
 	r := eval(`| d | d := Dictionary new. d at: #aa put: 2.
 		Compiler setGlobal: #aa to: 1.
 		Compiler evaluate: 'aa := aa + 10. bb := 7' withLocals: d.
-		{ d at: #aa. d at: #bb. Compiler getGlobal: #aa. Compiler getGlobal: #bb }`)
+		{ d at: #aa. d at: #bb. Compiler getGlobal: #aa. Compiler getGlobal: #bb ifAbsent: [nil] }`)
 	got := vm.ObjectFromValue(r)
 	if got == nil || got.NumSlots() != 4 {
 		t.Fatalf("unexpected result %v", r)

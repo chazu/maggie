@@ -171,36 +171,6 @@ Channel subclass: Object
   method: isClosed ^<Boolean> [ <primitive> ]
 
   """
-  Stream-compatible alias for `send:`. Sends a value on the channel.
-
-  ```example
-  | ch <Channel> |
-  ch := Channel new: 1.
-  ch nextPut: 'hello'.
-  ch next
-  ```
-  """
-  method: nextPut: value ! <Process> [
-      self send: value.
-      ^value
-  ]
-
-  """
-  Stream-compatible alias for `receive`. Receives a value from
-  the channel.
-
-  ```example
-  | ch <Channel> |
-  ch := Channel new: 1.
-  ch nextPut: 42.
-  ch next
-  ```
-  """
-  method: next ! <Process> [
-      ^self receive
-  ]
-
-  """
   Return a string representation of the channel.
 
   ```test

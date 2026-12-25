@@ -52,7 +52,7 @@ Fraction subclass: Number
   ```
   """
   method: + other ^<Number> [
-      (self isExact: other) ifFalse: [^self retry: #+ with: other].
+      (self primIsExact: other) ifFalse: [^self primRetry: #+ with: other].
       ^(numerator * other denominator) + (other numerator * denominator)
           / (denominator * other denominator)
   ]
@@ -65,7 +65,7 @@ Fraction subclass: Number
   ```
   """
   method: - other ^<Number> [
-      (self isExact: other) ifFalse: [^self retry: #- with: other].
+      (self primIsExact: other) ifFalse: [^self primRetry: #- with: other].
       ^(numerator * other denominator) - (other numerator * denominator)
           / (denominator * other denominator)
   ]
@@ -78,7 +78,7 @@ Fraction subclass: Number
   ```
   """
   method: * other ^<Number> [
-      (self isExact: other) ifFalse: [^self retry: #* with: other].
+      (self primIsExact: other) ifFalse: [^self primRetry: #* with: other].
       ^(numerator * other numerator) / (denominator * other denominator)
   ]
 
@@ -90,7 +90,7 @@ Fraction subclass: Number
   ```
   """
   method: / other ^<Number> [
-      (self isExact: other) ifFalse: [^self retry: #/ with: other].
+      (self primIsExact: other) ifFalse: [^self primRetry: #/ with: other].
       ^(numerator * other denominator) / (denominator * other numerator)
   ]
 
@@ -102,7 +102,7 @@ Fraction subclass: Number
   ```
   """
   method: // other ^<Integer> [
-      (self isExact: other) ifFalse: [^self retry: #// with: other].
+      (self primIsExact: other) ifFalse: [^self primRetry: #// with: other].
       ^(numerator * other denominator) // (denominator * other numerator)
   ]
 
@@ -123,7 +123,7 @@ Fraction subclass: Number
   ```
   """
   method: quo: other ^<Integer> [
-      (self isExact: other) ifFalse: [^self retry: #quo: with: other].
+      (self primIsExact: other) ifFalse: [^self primRetry: #quo: with: other].
       ^(numerator * other denominator) quo: (denominator * other numerator)
   ]
 
@@ -150,7 +150,7 @@ Fraction subclass: Number
   ```
   """
   method: < other ^<Boolean> [
-      (self isExact: other) ifFalse: [^self retry: #< with: other].
+      (self primIsExact: other) ifFalse: [^self primRetry: #< with: other].
       ^(numerator * other denominator) < (other numerator * denominator)
   ]
 
@@ -202,10 +202,10 @@ Fraction subclass: Number
 
   # --- Private ---
 
-  method: isExact: other ^<Boolean> [ ^other isInteger or: [other isFraction] ]
+  method: primIsExact: other ^<Boolean> [ ^other isInteger or: [other isFraction] ]
 
   # Finish an operation whose argument is no exact number.
-  method: retry: selector <Symbol> with: other [
+  method: primRetry: selector <Symbol> with: other [
       other isFloat ifTrue: [^self asFloat perform: selector with: other].
       (other respondsTo: #adaptToNumber:andSend:)
           ifTrue: [^other adaptToNumber: self andSend: selector].

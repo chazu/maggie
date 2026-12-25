@@ -56,15 +56,6 @@ Character subclass: Magnitude
   """
   classMethod: lf ^<Character> [ <primitive> ]
 
-  """
-  The same as lf.
-
-  ```test
-  Character newline value >>> 10
-  ```
-  """
-  classMethod: newline ^<Character> [ <primitive> ]
-
   # --- Comparing ---
 
   """
@@ -180,15 +171,6 @@ Character subclass: Magnitude
   ```
   """
   method: value ^<Integer> [ <primitive> ]
-
-  """
-  The same as value.
-
-  ```test
-  $a codePoint >>> 97
-  ```
-  """
-  method: codePoint ^<Integer> [ ^self value ]
 
   """
   The same as value.

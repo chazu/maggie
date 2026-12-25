@@ -64,8 +64,8 @@ HttpRequest subclass: Object
   ]
 
   """
-  Return the value of the named HTTP header, or an empty string
-  if the header is not present.
+  Return the value of the named HTTP header, or nil if the request
+  has none.
 
   ```example
   | contentType <String> |
@@ -77,8 +77,8 @@ HttpRequest subclass: Object
   ]
 
   """
-  Return the value of the named URL query parameter, or an empty
-  string if the parameter is not present.
+  Return the value of the named URL query parameter, or nil if the
+  URL has none.
 
   ```example
   "For URL '/search?q=hello'"
@@ -88,3 +88,12 @@ HttpRequest subclass: Object
   method: queryParam: name <String> ^<String> [
       <primitive>
   ]
+
+  """
+  Return the host that the request was made to, as the client wrote it.
+
+  ```example
+  request host   "=> 'localhost:8080'"
+  ```
+  """
+  method: host ^<String> [ <primitive> ]

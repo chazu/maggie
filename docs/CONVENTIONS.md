@@ -21,6 +21,15 @@ CI enforcement lives in `cmd/bootstrap/conventions_test.go`.
   garbage.
 - **nil is never a failure signal.** An API that returns nil on error
   discards the reason and moves the crash to a distant nil-DNU.
+- **The wrong kind of argument is a programmer error.** A primitive checks all of
+  its arguments before it does anything, and signals `TypeError`; it neither
+  answers nil nor makes do with a default. Go code uses the helpers in
+  `vm/arguments.go`. An argument that is a block may be anything that understands
+  `value`.
+- `Failure>>value` signals an Error with the reason, so `value` is how a caller
+  says that a failure would be a surprise after all.
+- An exception never hides what it is about: a text that is not a String shows by
+  its `displayString`.
 - Conversions vs parsing: an `as*` conversion asserts
   its receiver is well-formed and signals when it is not
   (`'oops' asInteger`, `asFloat`); parsing untrusted text is an expected
@@ -28,13 +37,16 @@ CI enforcement lives in `cmd/bootstrap/conventions_test.go`.
 
 ## 2. nil semantics
 
-nil is a value, not a signal. Absence, closure, and timeout get explicit
-variants or exceptions:
+nil is a value, not a signal. What is there or not as a matter of course answers
+nil if it is not: `Regex>>findIn:`, `HttpRequest>>header:`,
+`CancellationContext>>deadline`, `Dictionary>>keyAtValue:` (as in the Blue Book).
+Otherwise absence, closure, and timeout get explicit variants or exceptions:
 
 - absence: `at:ifAbsent:`, `detect:ifNone:`, `remove:ifAbsent:`,
   `removeKey:ifAbsent:`. The plain forms signal: `remove:`, `detect:`, `max`
   and `removeFirst` raise `NotFound`, `Dictionary>>at:` and `removeKey:`
-  raise `KeyNotFound` (a `NotFound`), and `at:` on a sequence raises
+  raise `KeyNotFound` (a `NotFound`), as do `System env:` and
+  `Compiler getGlobal:`, and `at:` on a sequence raises
   `SubscriptOutOfBounds`.
 - channels: `receiveIfClosed:`, `tryReceiveIfEmpty:` (plain `receive`/`tryReceive` still answer nil for closed/empty, so use
   the variants whenever a legitimately-sent nil must be distinguishable)
@@ -67,8 +79,9 @@ exempt from documentation. An honest surface beats a familiar one: there is no
 Enforcement (`cmd/bootstrap/conventions_test.go`):
 - **Hard gate:** every `<primitive>` stub in `lib/` resolves to a
   Go-registered method on that class.
-- **Ratchet:** VM-registered selectors NOT declared in lib
-  (`testdata/undeclared_selectors_baseline.txt`) may only shrink.
+- **Hard gate:** every selector and class that Go registers is declared in lib.
+- **Hard gate:** a primitive whose declaration gives an argument a type signals
+  when it gets something else. The test (`arguments_test.go`) calls them all.
 - **Ratchet:** the count of lib methods without a doctest
   (a ```test or ```example block) may only shrink
   (`testdata/doctest_ratchet.txt`). New code ships with doctests.

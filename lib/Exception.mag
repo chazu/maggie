@@ -27,7 +27,7 @@ Exception subclass: Object
   [Error signal: 'no'] on: Error do: [:e | e messageText] >>> 'no'
   ```
   """
-  classMethod: signal: aString <String> [ <primitive> ]
+  classMethod: signal: aString <Object> [ <primitive> ]
 
   """
   Signal the receiver.
@@ -45,7 +45,7 @@ Exception subclass: Object
   [Error new signal: 'no'] on: Error do: [:e | e messageText] >>> 'no'
   ```
   """
-  method: signal: aString <String> [ <primitive> ]
+  method: signal: aString <Object> [ <primitive> ]
 
   """
   What happens when nothing handles the exception; its value is the value
@@ -82,13 +82,14 @@ Exception subclass: Object
   method: messageText ^<String> [ <primitive> ]
 
   """
-  Set the description.
+  Set the description: a String, or the `displayString` of any other object.
 
   ```test
   (Error new messageText: 'no'; messageText) >>> 'no'
+  (Error new messageText: 42; messageText) >>> '42'
   ```
   """
-  method: messageText: aString <String> ^<Self> [ <primitive> ]
+  method: messageText: aString <Object> ^<Self> [ <primitive> ]
 
   """
   Answer the class name and the description.
@@ -248,9 +249,9 @@ Exception subclass: Object
   [1 / 0] on: KeyNotFound, ZeroDivide do: [:e | 0] >>> 0
   ```
   """
-  classMethod: , another ^<ExceptionSet> [ ^ExceptionSet withAll: {self}, another asExceptionArray ]
+  classMethod: , another ^<ExceptionSet> [ ^ExceptionSet withAll: {self}, another primExceptionArray ]
 
-  classMethod: asExceptionArray ^<Array> [ ^{self} ]
+  classMethod: primExceptionArray ^<Array> [ ^{self} ]
 
   """
   Answer whether a handler for the receiver handles an exception. on:do:
@@ -282,9 +283,9 @@ ExceptionSet subclass: Object
   [nil foo] on: ZeroDivide, KeyNotFound, MessageNotUnderstood do: [:e | 1] >>> 1
   ```
   """
-  method: , another ^<ExceptionSet> [ ^ExceptionSet withAll: classes, another asExceptionArray ]
+  method: , another ^<ExceptionSet> [ ^ExceptionSet withAll: classes, another primExceptionArray ]
 
-  method: asExceptionArray ^<Array> [ ^classes ]
+  method: primExceptionArray ^<Array> [ ^classes ]
 
   """
   Answer whether a handler for the receiver handles an exception.
@@ -294,3 +295,251 @@ ExceptionSet subclass: Object
   ```
   """
   method: handles: anException ^<Boolean> [ ^classes anySatisfy: [:each | each handles: anException] ]
+
+
+# --- Errors ---
+
+
+"""
+Something went wrong. An Error ends the process unless a handler takes it, and a
+handler cannot resume it.
+
+```test
+[Error signal: 'no'] on: Error do: [:e | e messageText] >>> 'no'
+```
+"""
+Error subclass: Exception
+
+
+"""
+A number was divided by zero.
+
+```test
+[1 / 0] on: ZeroDivide do: [:e | 0] >>> 0
+```
+"""
+ZeroDivide subclass: Error
+
+
+"""
+An object got a message that it does not understand. A handler may resume it with
+an answer.
+
+```test
+[3 zork] on: MessageNotUnderstood do: [:e | e message selector] >>> #zork
+[3 zork + 1] on: MessageNotUnderstood do: [:e | e resume: 5] >>> 6
+```
+"""
+MessageNotUnderstood subclass: Error
+
+  """
+  Answer the message.
+
+  ```test
+  [3 zork: 4] on: MessageNotUnderstood do: [:e | e message arguments] >>> #(4)
+  ```
+  """
+  method: message ^<Message> [ <primitive> ]
+
+  """
+  Answer the object that got the message.
+
+  ```test
+  [3 zork] on: MessageNotUnderstood do: [:e | e receiver] >>> 3
+  ```
+  """
+  method: receiver [ <primitive> ]
+
+
+"""
+A collection has no element at a position.
+
+```test
+[#(1 2) at: 3] on: SubscriptOutOfBounds do: [:e | 0] >>> 0
+```
+"""
+SubscriptOutOfBounds subclass: Error
+
+
+"""
+A collection does not have an element that it was asked for.
+
+```test
+[#(1 2) detect: [:x | x > 2]] on: NotFound do: [:e | 0] >>> 0
+```
+"""
+NotFound subclass: Error
+
+
+"""
+A Dictionary, or something like one, does not have a key.
+
+```test
+[Dictionary new at: #a] on: KeyNotFound do: [:e | 0] >>> 0
+```
+"""
+KeyNotFound subclass: NotFound
+
+
+"""
+Something built in was used in a way that makes no sense.
+
+```test
+[Object new become: 3] on: PrimitiveError do: [:e | 'no'] >>> 'no'
+```
+"""
+PrimitiveError subclass: Error
+
+
+"""
+Something built in got an argument of the wrong kind.
+
+```test
+[3 + nil] on: TypeError do: [:e | 'no'] >>> 'no'
+```
+"""
+TypeError subclass: PrimitiveError
+
+
+"""
+A block was evaluated with too many or too few arguments.
+
+```test
+[[:x | x] value] on: WrongArgumentCount do: [:e | 'no'] >>> 'no'
+```
+"""
+WrongArgumentCount subclass: Error
+
+
+"""
+A message was sent that a subclass should have defined.
+
+```test
+[Object new subclassResponsibility] on: SubclassResponsibility do: [:e | 'no'] >>> 'no'
+```
+"""
+SubclassResponsibility subclass: Error
+
+
+"""
+A name was used that nothing defines.
+
+```test
+[Compiler evaluate: 'Zork'] on: UndefinedVariable do: [:e | 'no'] >>> 'no'
+```
+"""
+UndefinedVariable subclass: Error
+
+
+"""
+Source code that was to be compiled is not valid.
+
+```test
+[Compiler evaluate: '3 +'] on: CompilationError do: [:e | 'no'] >>> 'no'
+```
+"""
+CompilationError subclass: Error
+
+
+"""
+Too many methods were waiting for each other, usually because one keeps sending
+itself.
+
+```example
+[(block := [:n | block value: n + 1]) value: 0] on: StackOverflow do: [:e | 'too deep']
+```
+"""
+StackOverflow subclass: Error
+
+
+"""
+A block did `^` after the method that it is in had already returned.
+
+```example
+[blockFromElsewhere value] on: BlockCannotReturn do: [:e | 'too late']
+```
+"""
+BlockCannotReturn subclass: Error
+
+
+"""
+A handler tried to resume an exception that cannot be resumed.
+
+```test
+[[1 / 0] on: ZeroDivide do: [:e | e resume: 1]] on: IllegalResumeAttempt do: [:e | 'no'] >>> 'no'
+```
+"""
+IllegalResumeAttempt subclass: Error
+
+
+"""
+A process used a name that it was forked without. See `Block>>forkSandboxed`.
+
+```test
+[[File] forkSandboxed wait] on: RestrictedGlobal do: [:e | 'no'] >>> 'no'
+```
+"""
+RestrictedGlobal subclass: Error
+
+
+"""
+Another node could not do what it was asked, or the connection to it was lost.
+
+```test
+[([1 / 0] forkOn: Node loopback) await] on: Error do: [:e | 'no'] >>> 'no'
+```
+"""
+RemoteError subclass: Error
+
+
+# --- Others ---
+
+
+"""
+News that a handler may want. Without one, the program goes on.
+
+```test
+Notification signal >>> nil
+[Notification signal: 'x'] on: Notification do: [:e | e messageText] >>> 'x'
+```
+"""
+Notification subclass: Exception
+
+  """
+  Answer nil, which is then the value of the signal.
+
+  ```test
+  Notification new defaultAction >>> nil
+  ```
+  """
+  method: defaultAction [ <primitive> ]
+
+
+"""
+A problem that need not stop the program. Without a handler, it is printed to the
+standard error output and the program goes on.
+
+```test
+[Warning signal: 'low disk space'] on: Warning do: [:e | e resume: 7] >>> 7
+```
+"""
+Warning subclass: Exception
+
+  """
+  Print the receiver to the standard error output, and answer nil.
+
+  ```example
+  Warning signal: 'low disk space'
+  ```
+  """
+  method: defaultAction [ <primitive> ]
+
+
+"""
+Signalled by `halt`, to stop a program at a place of interest.
+
+```test
+[self halt] on: Halt do: [:e | 'here'] >>> 'here'
+```
+"""
+Halt subclass: Exception

@@ -4,17 +4,17 @@ import "testing"
 
 // Same-named classes in different namespaces must each appear once — the
 // sort used to key a map by short name, duplicating one and dropping the other.
-func TestAllClassesSortedKeepsSameNamedClasses(t *testing.T) {
+func TestAllClassesKeepsSameNamedClasses(t *testing.T) {
 	vm := NewVM()
 	a := NewClassInNamespace("Alpha", "Widget", vm.ObjectClass)
 	b := NewClassInNamespace("Beta", "Widget", vm.ObjectClass)
 	vm.Classes.Register(a)
 	vm.Classes.Register(b)
 
-	result := vm.Send(vm.classValue(vm.ObjectClass), "allClassesSorted", nil)
+	result := vm.Send(vm.classValue(vm.ObjectClass), "allClasses", nil)
 	arr := ObjectFromValue(result)
 	if arr == nil {
-		t.Fatal("allClassesSorted did not return an Array")
+		t.Fatal("allClasses did not return an Array")
 	}
 	seen := map[*Class]int{}
 	var prev string

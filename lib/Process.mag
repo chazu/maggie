@@ -99,21 +99,6 @@ Process subclass: Object
   ]
 
   """
-  Return the result of the process, or `nil` if it has not
-  yet completed.
-
-  ```example
-  | p <Process> |
-  p := ['hello'] fork.
-  p wait.
-  p result  "=> 'hello'"
-  ```
-  """
-  method: result [
-      ^self primResult
-  ]
-
-  """
   Return a string representation of the process.
   """
   method: printOn: aStream [ aStream nextPutAll: 'a Process' ]
@@ -360,17 +345,11 @@ Process subclass: Object
   """Return the current process."""
   classMethod: current ^<Process> [ <primitive> ]
 
-  """Fork block as a new process."""
-  classMethod: fork: block ^<Process> ! <Process> [ <primitive> ]
-
   """Suspend the current process for ms milliseconds."""
   classMethod: sleep: ms <Integer> ! <Process> [ <primitive> ]
 
   """Yield the current process's time slice."""
   classMethod: yield ! <Process> [ <primitive> ]
-
-  """Fork block with restricted global access."""
-  classMethod: forkWithout: restrictions <Array> do: block ^<Process> ! <Process> [ <primitive> ]
 
   """Return true if the process has finished. One blessed pair: `isAlive`
   and its negation `isTerminated` (the old `isDone` duplicate is gone)."""

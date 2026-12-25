@@ -36,7 +36,7 @@ SequenceableCollection subclass: Collection
   method: species ^<Class> [ ^self class ]
 
   # Answer a collection like the receiver with the elements of a new Array.
-  method: withElements: anArray <Array> [ ^self species withAll: anArray ]
+  method: primWithElements: anArray <Array> [ ^self species withAll: anArray ]
 
   # --- Accessing ---
 
@@ -160,19 +160,10 @@ SequenceableCollection subclass: Collection
   Answer whether the receiver begins with the elements of another collection.
 
   ```test
-  #(1 2 3) startsWith: #(1 2) >>> true
+  #(1 2 3) beginsWith: #(1 2) >>> true
   ```
   """
-  method: startsWith: aCollection ^<Boolean> [ ^self hasElementsOf: aCollection at: 1 ]
-
-  """
-  The same as startsWith:.
-
-  ```test
-  'hello' beginsWith: 'he' >>> true
-  ```
-  """
-  method: beginsWith: aCollection ^<Boolean> [ ^self startsWith: aCollection ]
+  method: beginsWith: aCollection ^<Boolean> [ ^self primHasElementsOf: aCollection at: 1 ]
 
   """
   Answer whether the receiver ends with the elements of another collection.
@@ -182,10 +173,10 @@ SequenceableCollection subclass: Collection
   ```
   """
   method: endsWith: aCollection ^<Boolean> [
-      ^self hasElementsOf: aCollection at: self size - aCollection size + 1
+      ^self primHasElementsOf: aCollection at: self size - aCollection size + 1
   ]
 
-  method: hasElementsOf: aCollection at: index ^<Boolean> [
+  method: primHasElementsOf: aCollection at: index ^<Boolean> [
       (index < 1 or: [index + aCollection size - 1 > self size]) ifTrue: [^false].
       1 to: aCollection size do: [:i |
           (self at: index + i - 1) = (aCollection at: i) ifFalse: [^false]].
@@ -205,7 +196,7 @@ SequenceableCollection subclass: Collection
   method: = other <Object> ^<Boolean> [
       self == other ifTrue: [^true].
       ^self class == other class
-          and: [self size = other size and: [self hasElementsOf: other at: 1]]
+          and: [self size = other size and: [self primHasElementsOf: other at: 1]]
   ]
 
   """
@@ -229,7 +220,7 @@ SequenceableCollection subclass: Collection
   #(5 6 7 8) copyFrom: 2 to: 3 >>> #(6 7)
   ```
   """
-  method: copyFrom: start <Integer> to: stop <Integer> [ ^self withElements: (self primCopyFrom: start to: stop) ]
+  method: copyFrom: start <Integer> to: stop <Integer> [ ^self primWithElements: (self primCopyFrom: start to: stop) ]
 
   """
   Answer the elements from a position to the end.
@@ -247,7 +238,7 @@ SequenceableCollection subclass: Collection
   #(1 2), #(3) >>> #(1 2 3)
   ```
   """
-  method: , aCollection [ ^self withElements: (self primConcat: aCollection) ]
+  method: , aCollection [ ^self primWithElements: (self primConcat: aCollection) ]
 
   """
   Answer a copy with one more element at the end.
@@ -281,10 +272,10 @@ SequenceableCollection subclass: Collection
       result := OrderedCollection new.
       i := 1.
       [i <= self size] whileTrue: [
-          (self hasElementsOf: old at: i)
+          (self primHasElementsOf: old at: i)
               ifTrue: [result addAll: new. i := i + old size]
               ifFalse: [result add: (self at: i). i := i + 1]].
-      ^self withElements: result asArray
+      ^self primWithElements: result asArray
   ]
 
   """
@@ -294,16 +285,7 @@ SequenceableCollection subclass: Collection
   #(1 2 3) reversed >>> #(3 2 1)
   ```
   """
-  method: reversed [ ^self withElements: self primReversed ]
-
-  """
-  The same as reversed.
-
-  ```test
-  'abc' reverse >>> 'cba'
-  ```
-  """
-  method: reverse [ ^self reversed ]
+  method: reversed [ ^self primWithElements: self primReversed ]
 
   """
   Answer a copy in ascending order.
@@ -324,7 +306,7 @@ SequenceableCollection subclass: Collection
   #('ccc' 'a' 'bb') sorted: [:a :b | a size - b size] >>> #('a' 'bb' 'ccc')
   ```
   """
-  method: sorted: sortBlock [ ^self withElements: (self primSortedBy: sortBlock) ]
+  method: sorted: sortBlock [ ^self primWithElements: (self primSortedBy: sortBlock) ]
 
   # --- Enumerating ---
 
@@ -337,13 +319,13 @@ SequenceableCollection subclass: Collection
   """
   method: do: block [ 1 to: self size do: [:i | block value: (self at: i)] ]
 
-  method: collect: block [ ^self withElements: (self primCollect: block) ]
+  method: collect: block [ ^self primWithElements: (self primCollect: block) ]
 
   method: select: block [
       | result |
       result := OrderedCollection new.
       self do: [:each | (block value: each) ifTrue: [result add: each]].
-      ^self withElements: result asArray
+      ^self primWithElements: result asArray
   ]
 
   """

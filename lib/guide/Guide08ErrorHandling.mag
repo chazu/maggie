@@ -194,21 +194,17 @@ Guide08ErrorHandling subclass: Object
 
   - `Success with: value` -- wrap a success value
   - `Failure with: reason` -- wrap an error reason
-  - `Result success: value` -- same as `Success with:`
-  - `Result failure: reason` -- same as `Failure with:`
 
   ```test
   (Success with: 42) value >>> 42
   (Success with: 42) isSuccess >>> true
   (Success with: 42) isFailure >>> false
-  (Success with: 42) error >>> nil
   ```
 
   ```test
   (Failure with: 'oops') error >>> 'oops'
   (Failure with: 'oops') isFailure >>> true
   (Failure with: 'oops') isSuccess >>> false
-  (Failure with: 'oops') value >>> nil
   ```
 
   The `printString` method gives a readable representation:
@@ -218,17 +214,17 @@ Guide08ErrorHandling subclass: Object
   (Failure with: 'oops') printString >>> 'Failure(''oops'')'
   ```
 
-  You can also use the `Result` base class factories:
+  Asking a Failure for its value is a mistake, and signals an Error with
+  the reason. So `value` is the way to insist on success:
 
   ```test
-  (Result success: 10) value >>> 10
-  (Result failure: 'bad') error >>> 'bad'
+  [(Failure with: 'oops') value] on: Error do: [:e | e messageText] >>> 'oops'
   ```
   """
   method: s05_resultPattern [
       (Success with: 42) value.
       (Failure with: 'oops') error.
-      ^(Result success: 10) value
+      ^(Success with: 10) value
   ]
 
   """
@@ -334,43 +330,14 @@ Guide08ErrorHandling subclass: Object
   ```example
   (Failure with: 'x') then: [:v | v + 1]
   ```
+
+  In short: with `map:` the block answers a plain value, and with `then:`
+  it may answer a Result.
   """
   method: s08_then [
       (Success with: 10) then: [:v | Success with: v * 2].
       (Success with: 10) then: [:v | Failure with: 'nope'].
       ^(Failure with: 'x') then: [:v | v + 1]
-  ]
-
-  """
-  ## Chaining with flatMap:
-
-  The `flatMap:` message is for blocks that always return a Result. It
-  evaluates the block with the success value and returns whatever Result
-  the block produces. Unlike `then:`, `flatMap:` does not wrap plain
-  values -- the block is expected to return a Result.
-
-  On a Failure, `flatMap:` propagates the failure without evaluating
-  the block, just like `map:` and `then:`.
-
-  Use `flatMap:` when you have a sequence of operations that each
-  return a Result and you want to short-circuit on the first failure.
-
-  ```example
-  (Success with: 10) flatMap: [:v | Success with: v + 1]
-  (Success with: 10) flatMap: [:v | Failure with: 'fail']
-  (Failure with: 'x') flatMap: [:v | Success with: 99]
-  ```
-
-  The difference between `map:`, `then:`, and `flatMap:`:
-
-  - `map:` -- block returns a plain value, always wrapped in Success
-  - `then:` -- block returns either a Result or a plain value (auto-wrapped)
-  - `flatMap:` -- block must return a Result (not auto-wrapped)
-  """
-  method: s09_flatMap [
-      (Success with: 10) flatMap: [:v | Success with: v + 1].
-      (Success with: 10) flatMap: [:v | Failure with: 'fail'].
-      ^(Failure with: 'x') flatMap: [:v | Success with: 99]
   ]
 
   """
@@ -584,7 +551,6 @@ Guide08ErrorHandling subclass: Object
   - `value` / `error` -- extract the wrapped value or reason
   - `map:` -- transform the value (Failures pass through)
   - `then:` -- chain with auto-wrapping (Failures pass through)
-  - `flatMap:` -- chain without wrapping (Failures pass through)
   - `ifSuccess:` / `ifFailure:` -- branch on outcome
   - `onSuccess:onFailure:` -- handle both branches
 

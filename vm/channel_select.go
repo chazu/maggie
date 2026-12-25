@@ -177,9 +177,12 @@ func (vm *VM) registerChannelSelectPrimitives() {
 
 // executeSelect parses the cases array and calls primitiveSelect.
 func (vm *VM) executeSelect(casesArray Value, defaultBlock Value) Value {
+	if !vm.ClassFor(casesArray).IsSubclassOf(vm.ArrayClass) {
+		return vm.SignalTypeError("select:", 1, "an Array of cases", casesArray)
+	}
 	arr := vm.getArrayValue(casesArray)
-	if arr == nil {
-		return Nil
+	if len(arr) == 0 && defaultBlock == Nil {
+		return vm.SignalPrimitiveError("select:", "there are no cases to wait for")
 	}
 
 	cases := make([]SelectCase, 0, len(arr))

@@ -1,107 +1,81 @@
 package vm
 
 import (
+	"fmt"
+	"math"
 	"math/big"
-
-	"github.com/chazu/goquint"
+	"strings"
 )
 
-// registerProquintPrimitives registers the Proquint class and its primitives.
-// Proquint is a utility class with only class-side methods (no instances).
 func (vm *VM) registerProquintPrimitives() {
 	c := vm.createClass("Proquint", vm.ObjectClass)
 	vm.globals["Proquint"] = vm.classValue(c)
 
-	// Proquint encode: anInteger — encode a 32-bit integer as proquint string
-	c.AddClassMethod1(vm.Selectors, "encode:", func(v *VM, recv Value, arg Value) Value {
-		if !arg.IsSmallInt() {
-			return Nil
+	c.AddClassMethod1(vm.Selectors, "encode:", func(v *VM, _, arg Value) Value {
+		n := v.uint64Arg("encode:", 1, arg)
+		if n > math.MaxUint32 {
+			return v.SignalPrimitiveError("encode:", "the argument needs more than 32 bits: use encode64:")
 		}
-		n := arg.SmallInt()
-		if n < 0 || n > 0xFFFFFFFF {
-			return Nil
-		}
-		result := goquint.Encode(uint32(n))
-		return v.registry.NewStringValue(result)
+		return v.registry.NewStringValue(proquint(n, 2))
 	})
-
-	// Proquint encode64: anInteger — encode a 64-bit integer as proquint string.
-	// Accepts BigIntegers up to 2^64-1 so decode64: results round-trip.
-	c.AddClassMethod1(vm.Selectors, "encode64:", func(v *VM, recv Value, arg Value) Value {
-		var n uint64
-		switch {
-		case arg.IsSmallInt():
-			if arg.SmallInt() < 0 {
-				return Nil
+	c.AddClassMethod1(vm.Selectors, "encode64:", func(v *VM, _, arg Value) Value {
+		return v.registry.NewStringValue(proquint(v.uint64Arg("encode64:", 1, arg), 4))
+	})
+	decode := func(selector string, words int) {
+		c.AddClassMethod1(vm.Selectors, selector, func(v *VM, _, arg Value) Value {
+			n, err := parseProquint(v.stringArg(selector, 1, arg), words)
+			if err != nil {
+				return v.newFailureResult(err.Error())
 			}
-			n = uint64(arg.SmallInt())
-		case IsBigIntValue(arg):
-			b := v.registry.GetBigInt(arg)
-			if b == nil || b.Value.Sign() < 0 || !b.Value.IsUint64() {
-				return Nil
-			}
-			n = b.Value.Uint64()
-		default:
-			return Nil
-		}
-		result := goquint.Encode64(n)
-		return v.registry.NewStringValue(result)
-	})
+			return v.newSuccessResult(v.registry.NewBigIntValue(new(big.Int).SetUint64(n)))
+		})
+	}
+	decode("decode:", 2)
+	decode("decode64:", 4)
+}
 
-	// Proquint decode: aString — decode a proquint string to a 32-bit integer
-	c.AddClassMethod1(vm.Selectors, "decode:", func(v *VM, recv Value, arg Value) Value {
-		s := v.registry.GetStringContent(arg)
-		if s == "" {
-			return Nil
-		}
-		n, err := goquint.Decode(s)
-		if err != nil {
-			return Nil
-		}
-		return FromSmallInt(int64(n))
-	})
+// The letters that stand for four bits and for two.
+const (
+	proquintConsonants = "bdfghjklmnprstvz"
+	proquintVowels     = "aiou"
+)
 
-	// Proquint decode64: aString — decode a 4-quintuplet proquint to a 64-bit integer
-	c.AddClassMethod1(vm.Selectors, "decode64:", func(v *VM, recv Value, arg Value) Value {
-		s := v.registry.GetStringContent(arg)
-		if s == "" {
-			return Nil
+// proquint writes n as the given number of words of 16 bits.
+// See https://arxiv.org/html/0901.4016.
+func proquint(n uint64, words int) string {
+	var b strings.Builder
+	for i := words - 1; i >= 0; i-- {
+		w := n >> (16 * i)
+		b.WriteByte(proquintConsonants[w>>12&15])
+		b.WriteByte(proquintVowels[w>>10&3])
+		b.WriteByte(proquintConsonants[w>>6&15])
+		b.WriteByte(proquintVowels[w>>4&3])
+		b.WriteByte(proquintConsonants[w&15])
+		if i > 0 {
+			b.WriteByte('-')
 		}
-		n, err := goquint.Decode64(s)
-		if err != nil {
-			return Nil
+	}
+	return b.String()
+}
+
+func parseProquint(s string, words int) (uint64, error) {
+	if len(s) != 6*words-1 {
+		return 0, fmt.Errorf("%q does not consist of %d words of five letters", s, words)
+	}
+	var n uint64
+	for i := range len(s) {
+		letters, bits := proquintConsonants, 4
+		switch i % 6 {
+		case 1, 3:
+			letters, bits = proquintVowels, 2
+		case 5:
+			letters, bits = "-", 0
 		}
-		// Up to 2^64-1: promote beyond the SmallInteger range.
-		return v.registry.NewBigIntValue(new(big.Int).SetUint64(n))
-	})
-
-	// Proquint random — generate a random 32-bit proquint
-	c.AddClassMethod0(vm.Selectors, "random", func(v *VM, recv Value) Value {
-		return v.registry.NewStringValue(goquint.Random())
-	})
-
-	// Proquint random64 — generate a random 64-bit proquint
-	c.AddClassMethod0(vm.Selectors, "random64", func(v *VM, recv Value) Value {
-		return v.registry.NewStringValue(goquint.Random64())
-	})
-
-	// Proquint encodeHex: aHexString — encode a hex string as proquint
-	c.AddClassMethod1(vm.Selectors, "encodeHex:", func(v *VM, recv Value, arg Value) Value {
-		s := v.registry.GetStringContent(arg)
-		if s == "" {
-			return Nil
+		digit := strings.IndexByte(letters, s[i])
+		if digit < 0 {
+			return 0, fmt.Errorf("%q cannot have %q at position %d", s, s[i], i+1)
 		}
-		result := goquint.EncodeHex(s)
-		return v.registry.NewStringValue(result)
-	})
-
-	// Proquint encodeHex64: aHexString — encode 64-bit hex as proquint
-	c.AddClassMethod1(vm.Selectors, "encodeHex64:", func(v *VM, recv Value, arg Value) Value {
-		s := v.registry.GetStringContent(arg)
-		if s == "" {
-			return Nil
-		}
-		result := goquint.EncodeHex64(s)
-		return v.registry.NewStringValue(result)
-	})
+		n = n<<bits | uint64(digit)
+	}
+	return n, nil
 }

@@ -222,7 +222,7 @@ EnvBinding subclass: Object
       bindings := self bindingsFor: aCommand.
       bindings do: [:b |
           result := b applyTo: aTarget.
-          (result notNil and: [result isFailure]) ifTrue: [^result]
+          (result isKindOf: Failure) ifTrue: [^result]
       ].
       ^aTarget
   ]
@@ -298,7 +298,7 @@ EnvBinding subclass: Object
   ```
   """
   method: applyTo: aTarget [
-      ^self applyRawValue: (System env: envName) to: aTarget
+      ^self applyRawValue: (System env: envName ifAbsent: ['']) to: aTarget
   ]
 
   """
@@ -387,7 +387,7 @@ EnvBinding subclass: Object
 # from a custom `execute` wrapper before the run block fires. In practice a
 # CLI application writes:
 #
-#     cmd := Cli::Command new: 'mycmd'.
+#     cmd := Cli::Command named: 'mycmd'.
 #     cmd envBinding: (Cli::EnvBinding envName: 'PP_DEMO' setter: #demo: type: #integer).
 #     cmd run: [:args | cmd applyEnvBindings to: cfg. ... ].
 #
@@ -404,7 +404,7 @@ Command subclass: Object
   Answers the command so calls chain.
 
   ```test
-  cmd := Cli::Command new: 'envbind-demo-1'.
+  cmd := Cli::Command named: 'envbind-demo-1'.
   binding := Cli::EnvBinding envName: 'PP_FOO' setter: #add: type: #string default: 'hi'.
   cmd envBinding: binding.
   (Cli::EnvBinding bindingsFor: cmd) size >>> 1
@@ -422,7 +422,7 @@ Command subclass: Object
   or `aTarget` on success.
 
   ```test
-  cmd := Cli::Command new: 'envbind-demo-2'.
+  cmd := Cli::Command named: 'envbind-demo-2'.
   target := OrderedCollection new.
   cmd envBinding: (Cli::EnvBinding envName: 'PP_ENVBINDING_MISSING_ABCDE_123' setter: #add: type: #string default: 'fallback').
   cmd applyEnvBindings: target.

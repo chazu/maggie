@@ -2,8 +2,6 @@ package vm
 
 import (
 	"os"
-	"strconv"
-	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -24,13 +22,19 @@ func (vm *VM) registerSystemPrimitives() {
 		return FromSmallInt(int64(os.Getpid()))
 	})
 
-	// System env: key — returns os.Getenv(key) as String (empty string if unset)
 	sysClass.AddClassMethod1(vm.Selectors, "env:", func(v *VM, recv Value, keyVal Value) Value {
-		key := v.valueToString(keyVal)
-		if key == "" {
-			return v.newFailureResult("System env: requires a non-empty key string")
+		value, ok := os.LookupEnv(v.stringArg("env:", 1, keyVal))
+		if !ok {
+			return v.SignalKeyNotFound("env:", keyVal)
 		}
-		return v.registry.NewStringValue(os.Getenv(key))
+		return v.registry.NewStringValue(value)
+	})
+	sysClass.AddClassMethod2(vm.Selectors, "env:ifAbsent:", func(v *VM, recv, keyVal, block Value) Value {
+		value, ok := os.LookupEnv(v.stringArg("env:ifAbsent:", 1, keyVal))
+		if !ok {
+			return v.evaluateBlock(block, nil)
+		}
+		return v.registry.NewStringValue(value)
 	})
 
 	// System args: the program's arguments as an Array of Strings.
@@ -56,26 +60,13 @@ func (vm *VM) registerSystemPrimitives() {
 	sysClass.AddClassMethod0(vm.Selectors, "hostname", func(v *VM, recv Value) Value {
 		name, err := os.Hostname()
 		if err != nil {
-			return v.newFailureResult("System hostname: " + err.Error())
+			return v.SignalPrimitiveError("hostname", err.Error())
 		}
 		return v.registry.NewStringValue(name)
 	})
 
-	// System pidString — returns pid as a String (useful for file writing)
-	sysClass.AddClassMethod0(vm.Selectors, "pidString", func(v *VM, recv Value) Value {
-		return v.registry.NewStringValue(strconv.Itoa(os.Getpid()))
-	})
-
 	// System executable — returns os.Args[0] (the binary path)
 	sysClass.AddClassMethod0(vm.Selectors, "executable", func(v *VM, recv Value) Value {
-		if len(os.Args) > 0 {
-			return v.registry.NewStringValue(os.Args[0])
-		}
-		return v.registry.NewStringValue("pp")
-	})
-
-	// System epochSeconds — returns current Unix timestamp as SmallInt
-	sysClass.AddClassMethod0(vm.Selectors, "epochSeconds", func(v *VM, recv Value) Value {
-		return FromSmallInt(time.Now().Unix())
+		return v.registry.NewStringValue(os.Args[0])
 	})
 }

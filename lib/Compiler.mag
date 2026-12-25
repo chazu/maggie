@@ -1,0 +1,184 @@
+"""
+Compiles and runs source code, and loads and saves programs, while the program
+runs.
+
+```test
+Compiler evaluate: '3 + 4' >>> 7
+[Compiler evaluate: '3 +'] on: CompilationError do: [:e | 'no'] >>> 'no'
+```
+
+Code from somebody else belongs in a sandbox. There, only the methods that
+evaluate and the globals of the process itself are of use:
+
+```test
+[[Compiler evaluate: 'File exists: ''/'''] forkSandboxed wait] on: RestrictedGlobal do: [:e | 'no'] >>> 'no'
+```
+"""
+Compiler subclass: Object
+
+  # --- Evaluating ---
+
+  """
+  Evaluate statements, and answer the value of the last one. Signal a
+  CompilationError if they do not compile. What they signal themselves, this
+  signals too.
+
+  ```test
+  Compiler evaluate: '| x | x := 5. x factorial' >>> 120
+  ```
+  """
+  classMethod: evaluate: source <String> ! <State> [ <primitive> ]
+
+  """
+  Evaluate statements in which `self` is the given object.
+
+  ```test
+  Compiler evaluate: 'self size' in: #(1 2 3) >>> 3
+  ```
+  """
+  classMethod: evaluate: source <String> in: anObject ! <State> [ <primitive> ]
+
+  """
+  Evaluate statements that may use the variables in a Dictionary. Assignments go
+  to the Dictionary, those to other variables included.
+
+  ```test
+  vars := Dictionary new at: #x put: 3; yourself.
+  Compiler evaluate: 'y := x * 2. x := 10' withLocals: vars.
+  vars at: #x >>> 10
+  vars at: #y >>> 6
+  ```
+  """
+  classMethod: evaluate: source <String> withLocals: aDictionary <Dictionary> ! <State> [ <primitive> ]
+
+  # --- Globals ---
+
+  """
+  Answer the value of a global. Signal KeyNotFound if there is none.
+
+  ```test
+  Compiler getGlobal: #Array >>> Array
+  ```
+  """
+  classMethod: getGlobal: name <Symbol> [ <primitive> ]
+
+  """
+  Answer the value of a global, or that of a block if there is none.
+
+  ```test
+  (Compiler getGlobal: #NoSuchGlobal ifAbsent: ['none']) >>> 'none'
+  ```
+  """
+  classMethod: getGlobal: name <Symbol> ifAbsent: aBlock [ <primitive> ]
+
+  """
+  Give a global a value, and answer that. A process that was forked changes it
+  for itself only.
+
+  ```test
+  Compiler setGlobal: #GuideAnswer to: 42 >>> 42
+  Compiler getGlobal: #GuideAnswer >>> 42
+  ```
+  """
+  classMethod: setGlobal: name <Symbol> to: value ! <State> [ <primitive> ]
+
+  # --- Files ---
+
+  """
+  Load a source file. Answer a Success with the number of methods in it, or a
+  Failure.
+
+  ```test
+  (Compiler fileIn: '/no/such/file.mag') isFailure >>> true
+  ```
+  """
+  classMethod: fileIn: path <String> ^<Result> ! <IO, State> [ <primitive> ]
+
+  """
+  Load the source files in a directory and those below it, in whatever order
+  their classes need. Answer a Success with the number of methods, or a Failure.
+
+  ```test
+  (Compiler fileInAll: '/no/such/directory') isFailure >>> true
+  ```
+  """
+  classMethod: fileInAll: path <String> ^<Result> ! <IO, State> [ <primitive> ]
+
+  """
+  Write the source of a class, given as itself or by name, to a file. Answer a
+  Success with the path, or a Failure.
+
+  ```test
+  path := File tempFile value.
+  (Compiler fileOut: Point to: path) isSuccess >>> true
+  ((File readFileContents: path) value includesSubstring: 'Point subclass: Object') >>> true
+  (Compiler fileOut: 'Association' to: path) isSuccess >>> true
+  ((File readFileContents: path) value includesSubstring: 'Association subclass: Object') >>> true
+  File delete: path
+  ```
+  """
+  classMethod: fileOut: aClass to: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Write each class of a namespace to a file in a directory, which is created if
+  need be. Answer a Success with the number of files, or a Failure.
+
+  ```example
+  Compiler fileOutNamespace: 'MyApp::Models' to: 'out/models'
+  ```
+  """
+  classMethod: fileOutNamespace: name <String> to: directory <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Save the program, with all that its globals refer to, for `mag -i` to go on
+  from. Answer a Success with the path, or a Failure. The file is replaced only
+  once the new one is complete.
+
+  ```example
+  Compiler saveImage: 'backup.image'
+  ```
+  """
+  classMethod: saveImage: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Profiling ---
+
+  """
+  Start to record what the program is doing, 1000 times a second.
+
+  ```example
+  Compiler startProfiling.
+  30 benchFib.
+  File writeFileContents: 'profile.folded' contents: Compiler stopProfiling
+  ```
+  """
+  classMethod: startProfiling ^<Self> [ <primitive> ]
+
+  """
+  Start to record what the program is doing, so many times a second.
+
+  ```test
+  Compiler startProfiling: 100; isProfiling >>> true
+  Compiler stopProfiling class >>> String
+  ```
+  """
+  classMethod: startProfiling: hertz <Integer> ^<Self> [ <primitive> ]
+
+  """
+  Stop recording, and answer a line for each call stack that was seen and how
+  often, which flamegraph.pl and speedscope read. Signal an Error if nothing is
+  being recorded.
+
+  ```test
+  [Compiler stopProfiling] on: Error do: [:e | 'not running'] >>> 'not running'
+  ```
+  """
+  classMethod: stopProfiling ^<String> [ <primitive> ]
+
+  """
+  Answer whether a profile is being recorded.
+
+  ```test
+  Compiler isProfiling >>> false
+  ```
+  """
+  classMethod: isProfiling ^<Boolean> [ <primitive> ]

@@ -1,0 +1,175 @@
+"""
+Tells processes that their work is no longer wanted, at once or after a time.
+The work has to ask, or wait for it next to something else.
+
+```test
+context := CancellationContext withCancel.
+worker := [| n | n := 0. [context isCancelled] whileFalse: [n := n + 1. Process yield]. n > 0] fork.
+Process sleep: 5.
+context cancel.
+worker wait >>> true
+```
+
+A context made from another is cancelled along with it:
+
+```test
+request := CancellationContext withCancel.
+query := request withTimeout: 60000.
+request cancel.
+query isCancelled >>> true
+request isCancelled >>> true
+```
+"""
+CancellationContext subclass: Object
+
+  # --- Making one ---
+
+  """
+  Answer a context that is never cancelled.
+
+  ```test
+  CancellationContext background cancel; isCancelled >>> false
+  ```
+  """
+  classMethod: background ^<CancellationContext> [ <primitive> ]
+
+  """
+  Answer a context that `cancel` cancels.
+
+  ```test
+  CancellationContext withCancel cancel; isCancelled >>> true
+  ```
+  """
+  classMethod: withCancel ^<CancellationContext> [ <primitive> ]
+
+  """
+  Answer a context that is cancelled after so many milliseconds, or earlier by
+  `cancel`.
+
+  ```test
+  (CancellationContext withTimeout: 1) wait; isCancelled >>> true
+  ```
+  """
+  classMethod: withTimeout: ms <Integer> ^<CancellationContext> [ <primitive> ]
+
+  """
+  Answer a context that is cancelled when the receiver is, or by itself.
+
+  ```test
+  | context | context := CancellationContext withCancel. context withCancel cancel. context isCancelled >>> false
+  ```
+  """
+  method: withCancel ^<CancellationContext> [ <primitive> ]
+
+  """
+  Answer a context that is cancelled when the receiver is, or after so many
+  milliseconds.
+
+  ```test
+  (CancellationContext withCancel withTimeout: 1) wait; isCancelled >>> true
+  ```
+  """
+  method: withTimeout: ms <Integer> ^<CancellationContext> [ <primitive> ]
+
+  # --- Using it ---
+
+  """
+  Cancel the receiver and the contexts made from it.
+
+  ```test
+  CancellationContext withCancel cancel; cancel; isCancelled >>> true
+  ```
+  """
+  method: cancel ^<Self> [ <primitive> ]
+
+  """
+  Answer whether the receiver was cancelled or its time is over.
+
+  ```test
+  CancellationContext withCancel isCancelled >>> false
+  ```
+  """
+  method: isCancelled ^<Boolean> [ <primitive> ]
+
+  """
+  Evaluate a block if the receiver was cancelled.
+
+  ```test
+  (CancellationContext withCancel cancel; ifCancelled: ['too late']) >>> 'too late'
+  ```
+  """
+  method: ifCancelled: aBlock [ <primitive> ]
+
+  """
+  Evaluate a block, answer its value, and cancel the receiver however the block
+  ended.
+
+  ```test
+  context := CancellationContext withCancel.
+  (context do: [3 + 4]) >>> 7
+  context isCancelled >>> true
+  ```
+  """
+  method: do: aBlock [ <primitive> ]
+
+  """
+  Wait until the receiver is cancelled.
+
+  ```test
+  | context | context := CancellationContext withCancel. [context cancel] fork. context wait; isCancelled >>> true
+  ```
+  """
+  method: wait ^<Self> ! <Process> [ <primitive> ]
+
+  """
+  Answer a channel that is closed when the receiver is cancelled, to wait for it
+  next to other channels.
+
+  ```test
+  context := CancellationContext withTimeout: 1.
+  answers := Channel new.
+  (Channel select: {
+      answers onReceive: [:answer | answer].
+      context doneChannel onReceive: [:nothing | 'gave up']}) >>> 'gave up'
+  ```
+  """
+  method: doneChannel ^<Channel> [ <primitive> ]
+
+  # --- Asking about it ---
+
+  """
+  Answer when the receiver will be cancelled, in milliseconds since 1970, or nil
+  if that is not known.
+
+  ```test
+  CancellationContext withCancel deadline >>> nil
+  ```
+  """
+  method: deadline ^<Integer> [ <primitive> ]
+
+  """
+  Answer whether the receiver will be cancelled after some time.
+
+  ```test
+  (CancellationContext withTimeout: 60000) hasDeadline >>> true
+  ```
+  """
+  method: hasDeadline ^<Boolean> [ <primitive> ]
+
+  """
+  Answer how many milliseconds are left, or nil if there is no deadline.
+
+  ```test
+  (CancellationContext withTimeout: 60000) remainingTime > 1000 >>> true
+  ```
+  """
+  method: remainingTime ^<Integer> [ <primitive> ]
+
+  """
+  Answer the context that the receiver was made from, or nil.
+
+  ```test
+  CancellationContext withCancel parent >>> nil
+  ```
+  """
+  method: parent ^<CancellationContext> [ <primitive> ]

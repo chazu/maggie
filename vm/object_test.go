@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"sync"
 	"testing"
 	"unsafe"
 )
@@ -512,162 +511,15 @@ func TestBecomeWithOverflowSlots(t *testing.T) {
 	}
 }
 
-func TestBecomeForwardRedirects(t *testing.T) {
-	class1 := &Class{Name: "Proxy"}
-	class2 := &Class{Name: "RealObject"}
-	vt1 := &VTable{class: class1}
-	vt2 := &VTable{class: class2}
-
-	proxy := NewObject(vt1, 2)
-	real := NewObject(vt2, 4)
-	real.SetSlot(0, FromSmallInt(42))
-
-	proxyVal := proxy.ToValue()
-
-	// Before forwarding
-	if ObjectFromValue(proxyVal).ClassName() != "Proxy" {
-		t.Error("before forward, should be Proxy")
-	}
-
-	// Forward proxy to real
-	proxy.BecomeForward(real)
-
-	// Now accessing through proxyVal should resolve to real
-	resolved := ObjectFromValue(proxyVal)
-	if resolved.ClassName() != "RealObject" {
-		t.Errorf("after forward, class = %q, want RealObject", resolved.ClassName())
-	}
-	if resolved.GetSlot(0).SmallInt() != 42 {
-		t.Errorf("after forward, slot0 = %d, want 42", resolved.GetSlot(0).SmallInt())
-	}
-
-	// The real object is unchanged
-	realVal := real.ToValue()
-	resolvedReal := ObjectFromValue(realVal)
-	if resolvedReal != real {
-		t.Error("real object should still resolve to itself")
-	}
-}
-
-func TestBecomeForwardConcurrent(t *testing.T) {
-	obj := NewObject(nil, 2)
-	obj.SetSlot(0, FromSmallInt(0))
-	target := NewObject(nil, 2)
-	target.SetSlot(0, FromSmallInt(42))
-
-	var wg sync.WaitGroup
-	for i := 0; i < 100; i++ {
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			obj.BecomeForward(target)
-		}()
-		go func() {
-			defer wg.Done()
-			_ = obj.Resolve()
-		}()
-	}
-	wg.Wait()
-
-	resolved := obj.Resolve()
-	if resolved.GetSlot(0).SmallInt() != 42 {
-		t.Errorf("expected 42 after concurrent forwarding, got %d", resolved.GetSlot(0).SmallInt())
-	}
-}
-
-func TestBecomeForwardChain(t *testing.T) {
-	objA := NewObject(nil, 2)
-	objA.SetSlot(0, FromSmallInt(1))
-
-	objB := NewObject(nil, 2)
-	objB.SetSlot(0, FromSmallInt(2))
-
-	objC := NewObject(nil, 2)
-	objC.SetSlot(0, FromSmallInt(3))
-
-	valA := objA.ToValue()
-
-	// A -> B -> C
-	objA.BecomeForward(objB)
-	objB.BecomeForward(objC)
-
-	// Access through A should resolve to C
-	resolved := ObjectFromValue(valA)
-	if resolved.GetSlot(0).SmallInt() != 3 {
-		t.Errorf("forwarding chain should resolve to C, got slot0 = %d, want 3", resolved.GetSlot(0).SmallInt())
-	}
-
-	// Path compression: A should now point directly to C
-	if objA.forward.Load() != objC {
-		t.Error("path compression should shortcut A directly to C after Resolve()")
-	}
-}
-
-func TestIsForwarded(t *testing.T) {
-	objA := NewObject(nil, 2)
-	objB := NewObject(nil, 2)
-
-	if objA.IsForwarded() {
-		t.Error("objA should not be forwarded initially")
-	}
-
-	objA.BecomeForward(objB)
-
-	if !objA.IsForwarded() {
-		t.Error("objA should be forwarded after BecomeForward")
-	}
-	if objB.IsForwarded() {
-		t.Error("objB should not be forwarded")
-	}
-}
-
-func TestObjectFromValueRaw(t *testing.T) {
-	objA := NewObject(nil, 2)
-	objA.SetSlot(0, FromSmallInt(1))
-
-	objB := NewObject(nil, 2)
-	objB.SetSlot(0, FromSmallInt(2))
-
-	valA := objA.ToValue()
-
-	objA.BecomeForward(objB)
-
-	// ObjectFromValue follows forwarding
-	resolved := ObjectFromValue(valA)
-	if resolved.GetSlot(0).SmallInt() != 2 {
-		t.Error("ObjectFromValue should follow forwarding")
-	}
-
-	// ObjectFromValueRaw does NOT follow forwarding
-	raw := ObjectFromValueRaw(valA)
-	if raw != objA {
-		t.Error("ObjectFromValueRaw should return original object")
-	}
-}
-
 func TestBecomeSelf(t *testing.T) {
 	// become: yourself should be a no-op
 	obj := NewObject(nil, 2)
 	obj.SetSlot(0, FromSmallInt(42))
 
-	err := obj.Become(obj)
-	if err != nil {
-		t.Errorf("become: self should not error, got %v", err)
-	}
+	obj.Become(obj)
 
 	if obj.GetSlot(0).SmallInt() != 42 {
 		t.Error("become: self should preserve slot values")
-	}
-}
-
-func BenchmarkObjectFromValueWithForwarding(b *testing.B) {
-	obj := NewObject(nil, 4)
-	target := NewObject(nil, 4)
-	obj.BecomeForward(target)
-	v := obj.ToValue()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		_ = ObjectFromValue(v)
 	}
 }
 

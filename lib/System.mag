@@ -1,0 +1,73 @@
+"""
+The operating system process that the program runs in, and what surrounds it.
+
+```test
+System pid > 0 >>> true
+```
+"""
+System subclass: Object
+
+  """
+  Answer the arguments of the program: those after `--` on the command line, or
+  all of them if it was built with `mag build`.
+
+  ```test
+  System args class >>> Array
+  ```
+  """
+  classMethod: args ^<Array> [ <primitive> ]
+
+  """
+  Answer an environment variable. Signal KeyNotFound if it is not set.
+
+  ```test
+  [System env: 'NO_SUCH_VARIABLE'] on: KeyNotFound do: [:e | 'not set'] >>> 'not set'
+  ```
+  """
+  classMethod: env: name <String> ^<String> [ <primitive> ]
+
+  """
+  Answer an environment variable, or the value of a block if it is not set.
+
+  ```test
+  (System env: 'NO_SUCH_VARIABLE' ifAbsent: ['default']) >>> 'default'
+  ```
+  """
+  classMethod: env: name <String> ifAbsent: aBlock [ <primitive> ]
+
+  """
+  Answer the path that the program was started with.
+
+  ```test
+  System executable isEmpty >>> false
+  ```
+  """
+  classMethod: executable ^<String> [ <primitive> ]
+
+  """
+  End the program at once, without evaluating any `ensure:` blocks. 0 stands for
+  success.
+
+  ```example
+  System exit: 1
+  ```
+  """
+  classMethod: exit: status <Integer> ! <Process> [ <primitive> ]
+
+  """
+  Answer the name of the machine.
+
+  ```test
+  System hostname isEmpty >>> false
+  ```
+  """
+  classMethod: hostname ^<String> [ <primitive> ]
+
+  """
+  Answer the number of the operating system process.
+
+  ```test
+  System pid = System pid >>> true
+  ```
+  """
+  classMethod: pid ^<Integer> [ <primitive> ]

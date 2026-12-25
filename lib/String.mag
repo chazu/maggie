@@ -193,10 +193,10 @@ String subclass: SequenceableCollection
   Answer whether the receiver begins with a string.
 
   ```test
-  'hello' startsWith: 'he' >>> true
+  'hello' beginsWith: 'he' >>> true
   ```
   """
-  method: startsWith: aString <String> ^<Boolean> [ <primitive> ]
+  method: beginsWith: aString <String> ^<Boolean> [ <primitive> ]
 
   """
   Answer whether the receiver ends with a string.
@@ -366,15 +366,6 @@ String subclass: SequenceableCollection
   method: substrings: separators <String> ^<Array> [ <primitive> ]
 
   """
-  The same as substrings:.
-
-  ```test
-  'a,b,,c' subStrings: ',' >>> #('a' 'b' 'c')
-  ```
-  """
-  method: subStrings: separators <String> ^<Array> [ ^self substrings: separators ]
-
-  """
   Answer the lines, without their line ends.
 
   ```test
@@ -520,3 +511,44 @@ String subclass: SequenceableCollection
 
   """Write the characters and a line break to standard output."""
   method: println ^<Self> [ <primitive> ]
+
+  # --- Encoding and regular expressions ---
+
+  """
+  Answer two hexadecimal digits for each byte of the UTF-8 encoding.
+
+  ```test
+  'abc' asHex >>> '616263'
+  ```
+  """
+  method: asHex ^<String> [ <primitive> ]
+
+  """
+  Read hexadecimal digits. Answer a Success with a ByteArray, or a Failure.
+
+  ```test
+  '01ff' fromHex value >>> #[1 255]
+  'xyz' fromHex isFailure >>> true
+  ```
+  """
+  method: fromHex ^<Result> [ <primitive> ]
+
+  """
+  Answer whether a regular expression matches somewhere in the receiver. Signal an
+  Error if the pattern is not valid. To use a pattern often, see `Regex`.
+
+  ```test
+  'maggie 2' matchesRegex: '[0-9]' >>> true
+  'maggie' matchesRegex: '^a' >>> false
+  ```
+  """
+  method: matchesRegex: pattern <String> ^<Boolean> [ <primitive> ]
+
+  """
+  Answer the parts between the matches of a regular expression.
+
+  ```test
+  'a1b22c' splitRegex: '[0-9]+' >>> #('a' 'b' 'c')
+  ```
+  """
+  method: splitRegex: pattern <String> ^<Array> [ <primitive> ]

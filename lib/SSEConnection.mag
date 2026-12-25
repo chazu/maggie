@@ -1,0 +1,40 @@
+"""
+A connection over which a server sends events to a web page as they happen
+(server-sent events, which `EventSource` receives in a browser). An HttpServer
+hands one to the block of `sseRoute:handler:`.
+
+```example
+server sseRoute: '/clock' handler: [:connection :request |
+    [[connection isOpen] whileTrue: [
+        connection send: DateTime now printString.
+        Process sleep: 1000]] fork
+]
+```
+"""
+SSEConnection subclass: Object
+
+  """
+  Send an event, and answer whether the connection was still open. A String of
+  several lines arrives as such.
+
+  ```example
+  connection send: 'hello'
+  ```
+  """
+  method: send: aString <String> ^<Boolean> ! <Network> [ <primitive> ]
+
+  """
+  Send an event of a named kind, and answer whether the connection was still
+  open.
+
+  ```example
+  connection send: '42' event: 'temperature'
+  ```
+  """
+  method: send: aString <String> event: kind <String> ^<Boolean> ! <Network> [ <primitive> ]
+
+  """Close the connection."""
+  method: close ^<Self> ! <Network> [ <primitive> ]
+
+  """Answer whether neither side has closed the connection."""
+  method: isOpen ^<Boolean> [ <primitive> ]

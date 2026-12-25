@@ -1,0 +1,28 @@
+"""
+Signals that the operating system sends to the program, such as the one for
+Ctrl-C. (To signal an exception, see `Exception`.)
+
+```example
+"Stop a server on Ctrl-C or when the system asks for it"
+| signals <Channel> server <HttpServer> |
+signals := Channel new: 1.
+Signal trap: 'INT' toChannel: signals; trap: 'TERM' toChannel: signals.
+[signals receive. server stop] fork.
+server start
+```
+"""
+Signal subclass: Object
+
+  """
+  Send a symbol such as `#SIGINT` to a channel whenever the program gets that
+  signal, in place of what the signal does otherwise. The name is one of INT,
+  TERM, HUP, QUIT, USR1, USR2 and PIPE, with or without SIG in front. A signal
+  that comes after the channel was closed is lost, but the next one does what it
+  would do otherwise.
+
+  ```test
+  (Signal trap: 'USR2' toChannel: (Channel new: 1)) == Signal >>> true
+  [Signal trap: 'ZORK' toChannel: Channel new] on: Error do: [:e | 'no'] >>> 'no'
+  ```
+  """
+  classMethod: trap: name <String> toChannel: aChannel <Channel> ^<Self> ! <Process> [ <primitive> ]

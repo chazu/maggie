@@ -66,71 +66,12 @@ func (vm *VM) registerClassReflectionPrimitives() {
 	// Instance-side class reflection (sent to instances)
 	// ---------------------------------------------------------------------------
 
-	// className - returns the name of the receiver's class as a symbol
-	c.AddMethod0(vm.Selectors, "className", func(v *VM, recv Value) Value {
-		cls := v.ClassFor(recv)
-		if cls == nil {
-			return Nil
-		}
-		return v.Symbols.SymbolValue(cls.Name)
-	})
-
 	// ---------------------------------------------------------------------------
 	// Class-side reflection (sent to class symbols)
 	// ---------------------------------------------------------------------------
 
-	// methodCategories - returns an array of all category names for this class
-	c.AddClassMethod0(vm.Selectors, "methodCategories", func(v *VM, recv Value) Value {
-		cls := v.classFromValue(recv)
-		if cls == nil {
-			return v.NewArrayWithElements(nil)
-		}
-		categories := cls.MethodCategories()
-		values := make([]Value, len(categories))
-		for i, cat := range categories {
-			values[i] = v.Symbols.SymbolValue(cat)
-		}
-		return v.NewArrayWithElements(values)
-	})
-
-	// classMethodCategories - returns an array of all category names for class-side methods
-	c.AddClassMethod0(vm.Selectors, "classMethodCategories", func(v *VM, recv Value) Value {
-		cls := v.classFromValue(recv)
-		if cls == nil {
-			return v.NewArrayWithElements(nil)
-		}
-		categories := cls.ClassMethodCategories()
-		values := make([]Value, len(categories))
-		for i, cat := range categories {
-			values[i] = v.Symbols.SymbolValue(cat)
-		}
-		return v.NewArrayWithElements(values)
-	})
-
-	// methodsInCategory: - returns an array of method names in the given category
-	c.AddClassMethod1(vm.Selectors, "methodsInCategory:", func(v *VM, recv Value, category Value) Value {
-		cls := v.classFromValue(recv)
-		if cls == nil {
-			return v.NewArrayWithElements(nil)
-		}
-		var catName string
-		if category.IsSymbol() {
-			catName = v.Symbols.Name(category.SymbolID())
-		} else if IsStringValue(category) {
-			catName = v.registry.GetStringContent(category)
-		} else {
-			return v.NewArrayWithElements(nil)
-		}
-		names := cls.MethodNamesInCategory(catName)
-		values := make([]Value, len(names))
-		for i, name := range names {
-			values[i] = v.Symbols.SymbolValue(name)
-		}
-		return v.NewArrayWithElements(values)
-	})
-
-	// allMethodNames - returns an array of all method names in this class
-	c.AddClassMethod0(vm.Selectors, "allMethodNames", func(v *VM, recv Value) Value {
+	// selectors - returns an array of all method names in this class
+	c.AddClassMethod0(vm.Selectors, "selectors", func(v *VM, recv Value) Value {
 		cls := v.classFromValue(recv)
 		if cls == nil {
 			return v.NewArrayWithElements(nil)
@@ -141,31 +82,6 @@ func (vm *VM) registerClassReflectionPrimitives() {
 			values[i] = v.Symbols.SymbolValue(name)
 		}
 		return v.NewArrayWithElements(values)
-	})
-
-	// categoryOf: - returns the category of a method given its selector
-	c.AddClassMethod1(vm.Selectors, "categoryOf:", func(v *VM, recv Value, selector Value) Value {
-		cls := v.classFromValue(recv)
-		if cls == nil {
-			return Nil
-		}
-		var selName string
-		if selector.IsSymbol() {
-			selName = v.Symbols.Name(selector.SymbolID())
-		} else if IsStringValue(selector) {
-			selName = v.registry.GetStringContent(selector)
-		} else {
-			return Nil
-		}
-		method := cls.MethodNamed(selName)
-		if method == nil {
-			return Nil
-		}
-		cat := method.Category()
-		if cat == "" {
-			return Nil
-		}
-		return v.Symbols.SymbolValue(cat)
 	})
 
 	// allInstVarNames - returns an array of all instance variable names
@@ -195,36 +111,13 @@ func (vm *VM) registerClassReflectionPrimitives() {
 		return v.NewArrayWithElements(values)
 	})
 
-	// superclassName - returns the name of the superclass as a symbol
-	c.AddClassMethod0(vm.Selectors, "superclassName", func(v *VM, recv Value) Value {
-		cls := v.classFromValue(recv)
-		if cls == nil || cls.Superclass == nil {
-			return Nil
-		}
-		return v.Symbols.SymbolValue(cls.Superclass.Name)
-	})
-
 	// ---------------------------------------------------------------------------
 	// System-wide class reflection
 	// ---------------------------------------------------------------------------
 
-	// allClasses - returns an array of all class objects in the system
+	// allClasses - returns an array of all class objects, sorted by name
 	// Respects process-level restrictions: hidden classes are filtered out.
 	c.AddClassMethod0(vm.Selectors, "allClasses", func(v *VM, recv Value) Value {
-		interp := v.currentInterpreter()
-		classes := v.Classes.All()
-		var values []Value
-		for _, cls := range classes {
-			if !interp.IsGlobalHidden(cls.FullName()) && !interp.IsGlobalHidden(cls.Name) {
-				values = append(values, v.registry.RegisterClassValue(cls))
-			}
-		}
-		return v.NewArrayWithElements(values)
-	})
-
-	// allClassesSorted - returns an array of all class objects, sorted alphabetically by name
-	// Respects process-level restrictions: hidden classes are filtered out.
-	c.AddClassMethod0(vm.Selectors, "allClassesSorted", func(v *VM, recv Value) Value {
 		interp := v.currentInterpreter()
 		classes := v.Classes.All()
 		var visible []*Class
@@ -282,13 +175,16 @@ func (vm *VM) registerClassReflectionPrimitives() {
 	})
 
 	c.AddClassMethod1(vm.Selectors, "inheritsFrom:", func(v *VM, recv, other Value) Value {
+		if !isClassValue(other) {
+			return v.SignalTypeError("inheritsFrom:", 1, "a class", other)
+		}
 		cls, ancestor := v.classFromValue(recv), v.classFromValue(other)
 		return FromBool(cls != nil && ancestor != nil && cls != ancestor && cls.IsSubclassOf(ancestor))
 	})
 
 	c.AddClassMethod1(vm.Selectors, "canUnderstand:", func(v *VM, recv, selector Value) Value {
 		cls := v.classFromValue(recv)
-		return FromBool(cls != nil && cls.LookupMethod(v.Selectors, v.getStringLike(selector)) != nil)
+		return FromBool(cls != nil && cls.LookupMethod(v.Selectors, v.stringArg("canUnderstand:", 1, selector)) != nil)
 	})
 
 	// ---------------------------------------------------------------------------
@@ -302,14 +198,7 @@ func (vm *VM) registerClassReflectionPrimitives() {
 		if cls == nil {
 			return Nil
 		}
-		var selName string
-		if selector.IsSymbol() {
-			selName = v.Symbols.Name(selector.SymbolID())
-		} else if IsStringValue(selector) {
-			selName = v.registry.GetStringContent(selector)
-		} else {
-			return Nil
-		}
+		selName := v.stringArg("methodSourceFor:", 1, selector)
 		method := cls.MethodNamed(selName)
 		if method == nil {
 			return Nil
@@ -327,14 +216,7 @@ func (vm *VM) registerClassReflectionPrimitives() {
 		if cls == nil {
 			return Nil
 		}
-		var selName string
-		if selector.IsSymbol() {
-			selName = v.Symbols.Name(selector.SymbolID())
-		} else if IsStringValue(selector) {
-			selName = v.registry.GetStringContent(selector)
-		} else {
-			return Nil
-		}
+		selName := v.stringArg("classMethodSourceFor:", 1, selector)
 		method := cls.LookupClassMethod(v.Selectors, selName)
 		if method == nil {
 			return Nil
@@ -352,72 +234,19 @@ func (vm *VM) registerClassReflectionPrimitives() {
 	// Live method installation
 	// ---------------------------------------------------------------------------
 
-	// compileAndInstall: - compile a method source string and install it on this class.
-	// Returns the selector name (Symbol) on success, or signals an error on failure.
-	// Accepts both formats:
-	//   'method: greet [ ^''hello'' ]'  (new-style, method: prefix stripped automatically)
-	//   'greet\n    ^''hello'''         (old-style, selector on first line)
-	c.AddClassMethod1(vm.Selectors, "compileAndInstall:", func(v *VM, recv Value, sourceVal Value) Value {
-		v.refuseRestricted("compileAndInstall:")
-		cls := v.classFromValue(recv)
-		if cls == nil {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstall: receiver is not a class"))
-			return Nil
-		}
-		var source string
-		if IsStringValue(sourceVal) {
-			source = v.registry.GetStringContent(sourceVal)
-		} else {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstall: argument must be a string"))
-			return Nil
-		}
-		// Strip method:/classMethod: prefix if present — Compile() handles the bare form
-		source = stripMethodPrefix(source)
-		method, err := v.Compile(source, cls)
-		if err != nil {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstall: compile error: "+err.Error()))
-			return Nil
-		}
-		if method == nil {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstall: compilation returned nil"))
-			return Nil
-		}
-		method.SetClass(cls)
-		selectorID := v.Selectors.Intern(method.Name())
-		cls.VTable.AddMethod(selectorID, method)
-		return v.Symbols.SymbolValue(method.Name())
-	})
-
-	// compileAndInstallClassMethod: - compile and install a class-side method.
-	c.AddClassMethod1(vm.Selectors, "compileAndInstallClassMethod:", func(v *VM, recv Value, sourceVal Value) Value {
-		v.refuseRestricted("compileAndInstallClassMethod:")
-		cls := v.classFromValue(recv)
-		if cls == nil {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstallClassMethod: receiver is not a class"))
-			return Nil
-		}
-		var source string
-		if IsStringValue(sourceVal) {
-			source = v.registry.GetStringContent(sourceVal)
-		} else {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstallClassMethod: argument must be a string"))
-			return Nil
-		}
-		source = stripMethodPrefix(source)
-		method, err := v.Compile(source, cls)
-		if err != nil {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstallClassMethod: compile error: "+err.Error()))
-			return Nil
-		}
-		if method == nil {
-			v.signalException(v.ErrorClass, v.registry.NewStringValue("compileAndInstallClassMethod: compilation returned nil"))
-			return Nil
-		}
-		method.SetClass(cls)
-		selectorID := v.Selectors.Intern(method.Name())
-		cls.ClassVTable.AddMethod(selectorID, method)
-		return v.Symbols.SymbolValue(method.Name())
-	})
+	// Both take a method with or without its method: prefix.
+	install := func(selector string, table func(*Class) *VTable) {
+		c.AddClassMethod1(vm.Selectors, selector, func(v *VM, recv Value, source Value) Value {
+			v.refuseRestricted(selector)
+			cls := v.classFromValue(recv)
+			method := v.compileOrSignal(v.Compile(stripMethodPrefix(v.stringArg(selector, 1, source)), cls))
+			method.SetClass(cls)
+			table(cls).AddMethod(v.Selectors.Intern(method.Name()), method)
+			return v.Symbols.SymbolValue(method.Name())
+		})
+	}
+	install("compileAndInstall:", func(cls *Class) *VTable { return cls.VTable })
+	install("compileAndInstallClassMethod:", func(cls *Class) *VTable { return cls.ClassVTable })
 }
 
 // ImplementedSelectors answers every selector that some class or trait has a

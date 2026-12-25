@@ -607,12 +607,6 @@ func (i *Interpreter) ExecuteBlockDetached(bv *BlockValue, args []Value) Value {
 
 // runFrame is the unified interpreter loop for both methods and blocks.
 func (i *Interpreter) runFrame() Value {
-	// debugActive is read once per frame entry: when no debugger is attached
-	// (the common case) the per-instruction hook becomes a single local-bool
-	// branch instead of two pointer loads plus an IsActive() call on every
-	// dispatched instruction. A debugger attaching mid-frame is observed at the
-	// next frame boundary (send/call).
-	debugActive := i.vm != nil && i.vm.Debugger != nil && i.vm.Debugger.IsActive()
 reload:
 	// A send may move the frames, so whatever may send comes back here.
 	frame := &i.frames[i.fp]
@@ -630,37 +624,6 @@ reload:
 				return Nil // Blocks return nil implicitly
 			}
 			return receiver // Methods return self implicitly
-		}
-
-		// --- Debugger hook ---
-		// Check for breakpoints / stepping when debugger is active.
-		if debugActive {
-			frame.IP = ip
-			var loc *SourceLoc
-			className := ""
-			methodName := ""
-			if frame.Block != nil {
-				loc = frame.Block.SourceLocation(frame.IP)
-				// Blocks inherit class/method from their enclosing method
-				if frame.HomeMethod != nil {
-					if frame.HomeMethod.Class() != nil {
-						className = frame.HomeMethod.Class().Name
-					}
-					methodName = frame.HomeMethod.Name()
-				}
-			} else if frame.Method != nil {
-				loc = frame.Method.SourceLocation(frame.IP)
-				if frame.Method.Class() != nil {
-					className = frame.Method.Class().Name
-				}
-				methodName = frame.Method.Name()
-			}
-			if loc != nil {
-				shouldBreak, _ := i.vm.Debugger.ShouldBreak(className, methodName, loc.Line, i.fp)
-				if shouldBreak {
-					i.vm.Debugger.WaitForResume()
-				}
-			}
 		}
 
 		op := Opcode(bc[ip])

@@ -60,7 +60,7 @@ Service subclass: Object
       job := queue
           at: ((request path copyFrom: '/jobs/' size + 1) parseInteger onSuccess: [:n | n] onFailure: [:e | 0])
           ifAbsent: [^self json: #{'error' -> 'no such job'} status: 404].
-      (request queryParam: 'wait') parseInteger onSuccess: [:ms | job waitAtMost: ms] onFailure: [:e | nil].
+      ((request queryParam: 'wait') ifNil: ['']) parseInteger onSuccess: [:ms | job waitAtMost: ms] onFailure: [:e | nil].
       ^self json: job asDictionary status: 200
   ]
 

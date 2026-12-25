@@ -282,8 +282,8 @@ func (vm *VM) registerHttpPrimitives() {
 		if srv == nil {
 			return v.signalNotHttpServer("serveStatic:from:")
 		}
-		urlPath := v.valueToString(urlPathVal)
-		dirPath := v.valueToString(dirPathVal)
+		urlPath := v.stringArg("serveStatic:from:", 1, urlPathVal)
+		dirPath := v.stringArg("serveStatic:from:", 2, dirPathVal)
 		if urlPath == "" || dirPath == "" {
 			return v.SignalPrimitiveError("HttpServer serveStatic:from:", "URL path and directory must be non-empty Strings")
 		}
@@ -303,7 +303,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if srv == nil {
 			return v.signalNotHttpServer("sseRoute:handler:")
 		}
-		path := v.valueToString(pathVal)
+		path := v.stringArg("sseRoute:handler:", 1, pathVal)
 		if path == "" {
 			return v.SignalPrimitiveError("HttpServer sseRoute:handler:", "path must be a non-empty String")
 		}
@@ -383,11 +383,11 @@ func (vm *VM) registerHttpPrimitives() {
 		if srv == nil {
 			return v.signalNotHttpServer("route:method:handler:")
 		}
-		path := v.valueToString(pathVal)
+		path := v.stringArg("route:method:handler:", 1, pathVal)
 		if path == "" {
 			return v.SignalPrimitiveError("HttpServer route:method:handler:", "path must be a non-empty String")
 		}
-		httpMethod := strings.ToUpper(v.valueToString(methodVal))
+		httpMethod := strings.ToUpper(v.stringArg("route:method:handler:", 2, methodVal))
 		bv := v.currentInterpreter().getBlockValue(handlerBlock)
 		if bv == nil {
 			return v.SignalPrimitiveError("HttpServer route:method:handler:", "handler must be a Block")
@@ -434,11 +434,6 @@ func (vm *VM) registerHttpPrimitives() {
 		return recv
 	}
 	httpServerClass.AddMethod3(vm.Selectors, "route:method:handler:", registerRoute)
-	// asyncRoute:method:handler: is a synonym. Its old body forked a goroutine
-	// then immediately blocked on the result — no different from running the
-	// handler on the request goroutine (route: does that), so it now shares the
-	// same registration instead of a divergent forked copy.
-	httpServerClass.AddMethod3(vm.Selectors, "asyncRoute:method:handler:", registerRoute)
 
 	// listen takes the port, so that connections are accepted from now on, and
 	// start answers them. Both are fine to send again.
@@ -581,7 +576,10 @@ func (vm *VM) registerHttpPrimitives() {
 		if req == nil {
 			return v.registry.NewStringValue("")
 		}
-		name := v.valueToString(nameVal)
+		name := v.stringArg("header:", 1, nameVal)
+		if len(req.request.Header.Values(name)) == 0 {
+			return Nil
+		}
 		return v.registry.NewStringValue(req.request.Header.Get(name))
 	})
 
@@ -590,16 +588,19 @@ func (vm *VM) registerHttpPrimitives() {
 		if req == nil {
 			return v.registry.NewStringValue("")
 		}
-		name := v.valueToString(nameVal)
-		return v.registry.NewStringValue(req.request.URL.Query().Get(name))
+		name := v.stringArg("queryParam:", 1, nameVal)
+		if query := req.request.URL.Query(); query.Has(name) {
+			return v.registry.NewStringValue(query.Get(name))
+		}
+		return Nil
 	})
 
 	httpResponseClass.AddClassMethod2(vm.Selectors, "new:body:", func(v *VM, recv Value, statusVal, bodyVal Value) Value {
-		status := http.StatusOK
-		if statusVal.IsSmallInt() {
-			status = int(statusVal.SmallInt())
+		status := int(v.intArg("new:body:", 1, statusVal))
+		if status < 100 || status > 999 { // which net/http panics on
+			return v.SignalPrimitiveError("new:body:", "the status must be from 100 to 999")
 		}
-		body := v.valueToString(bodyVal)
+		body := v.stringArg("new:body:", 2, bodyVal)
 		resp := &HttpResponseObject{
 			status:  status,
 			body:    body,
@@ -613,8 +614,8 @@ func (vm *VM) registerHttpPrimitives() {
 		if resp == nil {
 			return recv
 		}
-		name := v.valueToString(nameVal)
-		val := v.valueToString(valueVal)
+		name := v.stringArg("header:value:", 1, nameVal)
+		val := v.stringArg("header:value:", 2, valueVal)
 		resp.headers[http.CanonicalHeaderKey(name)] = val
 		return recv
 	})
@@ -624,14 +625,14 @@ func (vm *VM) registerHttpPrimitives() {
 		if resp == nil {
 			return recv
 		}
-		mime := v.valueToString(mimeVal)
+		mime := v.stringArg("contentType:", 1, mimeVal)
 		resp.headers["Content-Type"] = mime
 		return recv
 	})
 
 	// header: name — nil if there is none
 	httpResponseClass.AddMethod1(vm.Selectors, "header:", func(v *VM, recv Value, nameVal Value) Value {
-		if text, ok := v.vmGetHttpResponse(recv).headers[http.CanonicalHeaderKey(v.valueToString(nameVal))]; ok {
+		if text, ok := v.vmGetHttpResponse(recv).headers[http.CanonicalHeaderKey(v.stringArg("header:", 1, nameVal))]; ok {
 			return v.registry.NewStringValue(text)
 		}
 		return Nil
@@ -684,24 +685,16 @@ func (vm *VM) registerHttpPrimitives() {
 	// its status, or a Failure when there was no answer to be had.
 	httpClientClass.AddMethod4(vm.Selectors, "request:url:body:headers:", func(v *VM, recv Value, methodVal, urlVal, bodyVal, headersVal Value) Value {
 		const selector = "request:url:body:headers:"
-		for i, arg := range []Value{methodVal, urlVal, bodyVal} {
-			if !IsStringValue(arg) {
-				return v.SignalTypeError(selector, i+1, "a String", arg)
-			}
-		}
-		headers := v.registry.GetDictionaryObject(headersVal)
-		if headers == nil {
-			return v.SignalTypeError(selector, 4, "a Dictionary", headersVal)
-		}
-		method, url := v.valueToString(methodVal), v.valueToString(urlVal)
+		headers := v.stringMapArg(selector, 4, headersVal)
+		method, url := v.stringArg(selector, 1, methodVal), v.stringArg(selector, 2, urlVal)
 		failure := func(err error) Value { return v.newFailureResult(method + " " + url + ": " + err.Error()) }
 
-		req, err := http.NewRequest(method, url, strings.NewReader(v.valueToString(bodyVal)))
+		req, err := http.NewRequest(method, url, strings.NewReader(v.stringArg(selector, 3, bodyVal)))
 		if err != nil {
 			return failure(err)
 		}
-		for _, e := range headers.Entries() {
-			req.Header.Set(v.valueToString(e.Key), v.valueToString(e.Value))
+		for name, value := range headers {
+			req.Header.Set(name, value)
 		}
 		if ctx := v.killCtx(); ctx != nil {
 			req = req.WithContext(ctx)
@@ -738,7 +731,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if conn == nil {
 			return False
 		}
-		return FromBool(conn.send(sseEvent{data: v.valueToString(dataVal)}))
+		return FromBool(conn.send(sseEvent{data: v.stringArg("send:", 1, dataVal)}))
 	})
 
 	// send:event: — send a named SSE event (e.g. for Datastar). Returns true/false.
@@ -747,7 +740,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if conn == nil {
 			return False
 		}
-		return FromBool(conn.send(sseEvent{event: v.valueToString(eventVal), data: v.valueToString(dataVal)}))
+		return FromBool(conn.send(sseEvent{event: v.stringArg("send:event:", 2, eventVal), data: v.stringArg("send:event:", 1, dataVal)}))
 	})
 
 	// close — close the SSE connection from the server side.

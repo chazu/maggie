@@ -20,10 +20,10 @@ func TestExecRunArgsSuccess(t *testing.T) {
 	vm := NewVM()
 	ec := epClass(vm)
 
-	result := vm.Send(ec, "run:args:", []Value{
+	result := successValue(t, vm, vm.Send(ec, "run:args:", []Value{
 		vm.registry.NewStringValue("echo"),
 		vm.NewArrayWithElements([]Value{vm.registry.NewStringValue("hello")}),
-	})
+	}))
 
 	if !IsStringValue(result) {
 		t.Fatalf("run:args: expected string result, got %v", result)
@@ -302,7 +302,7 @@ func TestExecPrintString(t *testing.T) {
 		vm.registry.NewStringValue("git"),
 	})
 
-	ps := vm.Send(proc, "printString", nil)
+	ps := vm.Send(proc, "primPrintString", nil)
 	if !IsStringValue(ps) {
 		t.Fatalf("printString did not return a string")
 	}

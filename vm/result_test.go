@@ -35,10 +35,8 @@ func TestSuccessWithValue(t *testing.T) {
 		t.Errorf("Success value = %v, want 42", val)
 	}
 
-	// Error should be nil
-	err := vm.Send(success, "error", nil)
-	if err != Nil {
-		t.Error("Success error should be nil")
+	if c := signalled(func() { vm.Send(success, "error", nil) }); c != "Error" {
+		t.Errorf("Success error signalled %q, want Error", c)
 	}
 }
 
@@ -64,44 +62,14 @@ func TestFailureWithReason(t *testing.T) {
 		t.Error("Failure isFailure should be true")
 	}
 
-	// Value should be nil
-	val := vm.Send(failure, "value", nil)
-	if val != Nil {
-		t.Error("Failure value should be nil")
+	if c := signalled(func() { vm.Send(failure, "value", nil) }); c != "Error" {
+		t.Errorf("Failure value signalled %q, want Error", c)
 	}
 
 	// Get the error
 	err := vm.Send(failure, "error", nil)
 	if err != reason {
 		t.Errorf("Failure error = %v, want %v", err, reason)
-	}
-}
-
-func TestResultFactoryMethods(t *testing.T) {
-	vm := NewVM()
-
-	// Result success: value
-	success := vm.Send(vm.classValue(vm.ResultClass), "success:", []Value{FromSmallInt(100)})
-	isSuccess := vm.Send(success, "isSuccess", nil)
-	if isSuccess != True {
-		t.Error("Result success: should create Success")
-	}
-
-	val := vm.Send(success, "value", nil)
-	if !val.IsSmallInt() || val.SmallInt() != 100 {
-		t.Errorf("Result success: value = %v, want 100", val)
-	}
-
-	// Result failure: reason
-	failure := vm.Send(vm.classValue(vm.ResultClass), "failure:", []Value{FromSmallInt(-1)})
-	isFailure := vm.Send(failure, "isFailure", nil)
-	if isFailure != True {
-		t.Error("Result failure: should create Failure")
-	}
-
-	err := vm.Send(failure, "error", nil)
-	if !err.IsSmallInt() || err.SmallInt() != -1 {
-		t.Errorf("Result failure: error = %v, want -1", err)
 	}
 }
 
@@ -139,17 +107,5 @@ func TestFailureThen(t *testing.T) {
 	result := vm.Send(failure, "then:", []Value{Nil})
 	if result != failure {
 		t.Error("Failure then: should return self")
-	}
-}
-
-func TestFailureFlatMap(t *testing.T) {
-	vm := NewVM()
-
-	failure := vm.Send(vm.classValue(vm.FailureClass), "with:", []Value{FromSmallInt(-1)})
-
-	// Failure flatMap: should return self
-	result := vm.Send(failure, "flatMap:", []Value{Nil})
-	if result != failure {
-		t.Error("Failure flatMap: should return self")
 	}
 }

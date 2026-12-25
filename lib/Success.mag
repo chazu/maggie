@@ -1,79 +1,108 @@
 """
-A Result representing a successful outcome wrapping a value.
-
-Create with `Success with: value` or `Result success: value`. The wrapped
-value is accessible via `value`. Chaining methods (`then:`, `map:`,
-`flatMap:`) pass the value through the block; branching methods
-(`ifSuccess:`, `ifFailure:`, `onSuccess:onFailure:`) evaluate only the
-success path.
+The Result of something that worked. See `Result`.
 
 ```test
-(Success with: 42) value >>> 42
-(Success with: 42) isSuccess >>> true
-(Success with: 42) isFailure >>> false
-(Success with: 42) error >>> nil
-(Success with: 'hello') value >>> 'hello'
-```
-
-```example
-"Transform and branch on a successful result"
-((Success with: 10)
-    map: [:v | v * 2])
-    ifSuccess: [:v | 'Result is: ', v printString]
+(Success with: 42) printString >>> 'Success(42)'
 ```
 """
 Success subclass: Result
 
   """
-  Answer true -- the receiver represents a successful outcome.
+  Answer a Success with a value.
+
+  ```test
+  (Success with: 'ok') value >>> 'ok'
+  ```
+  """
+  classMethod: with: aValue ^<Success> [ <primitive> ]
+
+  """
+  Answer true.
 
   ```test
   (Success with: 1) isSuccess >>> true
   ```
   """
-  method: isSuccess ^<Boolean> [
-      ^true
-  ]
+  method: isSuccess ^<Boolean> [ <primitive> ]
 
   """
-  Answer false -- the receiver is not a failure.
+  Answer false.
 
   ```test
   (Success with: 1) isFailure >>> false
   ```
   """
-  method: isFailure ^<Boolean> [
-      ^false
-  ]
+  method: isFailure ^<Boolean> [ <primitive> ]
 
   """
-  Return the wrapped success value.
+  Answer the value.
 
   ```test
   (Success with: 42) value >>> 42
-  (Success with: 'ok') value >>> 'ok'
   ```
   """
-  method: value [
-      ^self primValue
-  ]
+  method: value [ <primitive> ]
 
   """
-  Return nil -- a Success carries no error.
+  Signal an Error: there is none.
 
   ```test
-  (Success with: 42) error >>> nil
+  [(Success with: 42) error] on: Error do: [:e | 'none'] >>> 'none'
   ```
   """
-  method: error [
-      ^nil
-  ]
+  method: error [ <primitive> ]
 
   """
-  Return a human-readable representation including the wrapped value.
+  Evaluate the block with the value, and answer what it answers.
 
   ```test
-  (Success with: 42) printString >>> 'Success(42)'
+  (Success with: 3) ifSuccess: [:v | v + 1] >>> 4
+  ```
+  """
+  method: ifSuccess: aBlock [ <primitive> ]
+
+  """
+  Answer the receiver.
+
+  ```test
+  ((Success with: 3) ifFailure: [:e | 0]) value >>> 3
+  ```
+  """
+  method: ifFailure: aBlock [ <primitive> ]
+
+  """
+  Evaluate the first block with the value, and answer what it answers.
+
+  ```test
+  ((Success with: 3) onSuccess: [:v | v] onFailure: [:e | 0]) >>> 3
+  ```
+  """
+  method: onSuccess: aBlock onFailure: anotherBlock [ <primitive> ]
+
+  """
+  Answer a Success with what the block makes of the value.
+
+  ```test
+  ((Success with: 3) map: [:v | v * 2]) value >>> 6
+  ```
+  """
+  method: map: aBlock ^<Result> [ <primitive> ]
+
+  """
+  Evaluate the block with the value, and answer the Result that it answers, or a
+  Success with anything else.
+
+  ```test
+  ((Success with: 3) then: [:v | Failure with: 'odd']) error >>> 'odd'
+  ((Success with: 3) then: [:v | v + 1]) value >>> 4
+  ```
+  """
+  method: then: aBlock ^<Result> [ <primitive> ]
+
+  """
+  Append the receiver with its value.
+
+  ```test
   (Success with: 'hi') printString >>> 'Success(''hi'')'
   ```
   """

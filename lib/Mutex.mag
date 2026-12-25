@@ -110,17 +110,6 @@ Mutex subclass: Object
   method: critical: aBlock ! <Process> [ <primitive> ]
 
   """
-  Alias for `critical:`. Evaluate `aBlock` while holding the lock.
-
-  ```example
-  Mutex new withLock: [42]  "=> 42"
-  ```
-  """
-  method: withLock: aBlock ! <Process> [
-      ^self critical: aBlock
-  ]
-
-  """
   Execute `aBlock` only if the lock can be acquired immediately.
   Returns the block's result if executed, or `nil` if the lock
   was already held.

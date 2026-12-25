@@ -187,9 +187,7 @@ Block subclass: Object
   proc wait
   ```
   """
-  method: fork ^<Process> ! <Process> [
-      ^Process fork: self
-  ]
+  method: fork ^<Process> ! <Process> [ <primitive> ]
 
   """
   Evaluate the receiver on another node, and answer a Future of its value. That

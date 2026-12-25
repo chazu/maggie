@@ -109,10 +109,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 
 	// UnixSocketServer primListenAt: path
 	serverClass.AddClassMethod1(vm.Selectors, "primListenAt:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.valueToString(pathVal)
-		if path == "" {
-			return v.newFailureResult("UnixSocketServer.listenAt: requires a path string")
-		}
+		path := v.stringArg("listenAt:", 1, pathVal)
 
 		// Remove stale socket file if it exists
 		if _, err := os.Stat(path); err == nil {
@@ -142,10 +139,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 
 	// UnixSocketServer primListenAtMode:mode:
 	serverClass.AddClassMethod2(vm.Selectors, "primListenAtMode:mode:", func(v *VM, recv Value, pathVal, modeVal Value) Value {
-		path := v.valueToString(pathVal)
-		if path == "" {
-			return v.newFailureResult("UnixSocketServer.listenAt:mode: requires a path string")
-		}
+		path := v.stringArg("listenAtMode:mode:", 1, pathVal)
 		if !modeVal.IsSmallInt() {
 			return v.SignalPrimitiveError("UnixSocketServer listenAt:mode:", "mode must be an Integer")
 		}
@@ -308,10 +302,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 
 	// UnixSocketClient primConnectTo: path
 	clientClass.AddClassMethod1(vm.Selectors, "primConnectTo:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.valueToString(pathVal)
-		if path == "" {
-			return v.newFailureResult("UnixSocketClient.connectTo: requires a path string")
-		}
+		path := v.stringArg("connectTo:", 1, pathVal)
 
 		conn, err := net.Dial("unix", path)
 		if err != nil {
@@ -339,7 +330,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 			return v.newFailureResult("SocketConnection is closed")
 		}
 
-		data := v.valueToString(dataVal)
+		data := v.stringArg("send:", 1, dataVal)
 		_, err := c.conn.Write([]byte(data))
 		if err != nil {
 			return v.newFailureResult("send: " + err.Error())
@@ -357,7 +348,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 			return v.newFailureResult("SocketConnection is closed")
 		}
 
-		data := v.valueToString(dataVal)
+		data := v.stringArg("sendLine:", 1, dataVal)
 		_, err := c.conn.Write([]byte(data + "\n"))
 		if err != nil {
 			return v.newFailureResult("sendLine: " + err.Error())

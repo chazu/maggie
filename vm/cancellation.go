@@ -38,14 +38,6 @@ func createBackgroundCancellationContext() *CancellationContextObject {
 	}
 }
 
-func createTodoCancellationContext() *CancellationContextObject {
-	return &CancellationContextObject{
-		ctx:    context.TODO(),
-		cancel: nil,
-		parent: nil,
-	}
-}
-
 func createCancellationContextWithCancel(parent *CancellationContextObject) *CancellationContextObject {
 	var parentCtx context.Context
 	if parent != nil {
@@ -131,12 +123,6 @@ func (vm *VM) registerCancellationContextPrimitives() {
 	// CancellationContext class>>background - returns the background context (never cancelled)
 	c.AddClassMethod0(vm.Selectors, "background", func(v *VM, recv Value) Value {
 		ctx := createBackgroundCancellationContext()
-		return v.registerCancellationContext(ctx)
-	})
-
-	// CancellationContext class>>todo - returns a TODO context (placeholder)
-	c.AddClassMethod0(vm.Selectors, "todo", func(v *VM, recv Value) Value {
-		ctx := createTodoCancellationContext()
 		return v.registerCancellationContext(ctx)
 	})
 

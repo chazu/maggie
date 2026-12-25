@@ -1,0 +1,28 @@
+"""
+What classes have in common. The messages that a class understands are on the
+class side of `Object`.
+
+```test
+Object isKindOf: Class >>> true
+Object class class >>> Metaclass
+```
+"""
+Class subclass: Object
+
+
+"""
+What the classes of classes have in common: the class of `Point` is
+`Point class`, and that is a Metaclass.
+
+```test
+Point class isKindOf: Metaclass >>> true
+```
+"""
+Metaclass subclass: Class
+
+
+"""
+A method. Programs have no way to get at one; for its source, see
+`methodSourceFor:`.
+"""
+CompiledMethod subclass: Object

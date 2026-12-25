@@ -5,7 +5,6 @@ go 1.26.2
 require (
 	connectrpc.com/connect v1.19.1
 	github.com/BurntSushi/toml v1.6.0
-	github.com/chazu/goquint v0.0.0-20260303000434-ed4b48aa0d4d
 	github.com/fxamacker/cbor/v2 v2.5.0
 	github.com/petermattis/goid v0.0.0-20260330135022-df67b199bc81
 	github.com/spf13/cobra v1.10.2

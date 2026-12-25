@@ -1,12 +1,30 @@
-# Message.mag
-# Message is a reified message object created by the VM when method dispatch fails.
-# It is passed to doesNotUnderstand: with the original selector and arguments.
+"""
+A message, reified for `doesNotUnderstand:` when nobody understands it.
 
+```test
+[3 zork: 4] on: MessageNotUnderstood do: [:e | e message arguments] >>> #(4)
+```
+"""
 Message subclass: Object
   instanceVars: selector <Symbol> arguments <Array>
 
-  # Accessing
-  # selector and arguments are primitives registered in the VM.
+  """
+  Answer the selector.
+
+  ```test
+  [3 zork: 4] on: MessageNotUnderstood do: [:e | e message selector] >>> #zork:
+  ```
+  """
+  method: selector ^<Symbol> [ <primitive> ]
+
+  """
+  Answer the arguments.
+
+  ```test
+  [3 zork] on: MessageNotUnderstood do: [:e | e message arguments] >>> #()
+  ```
+  """
+  method: arguments ^<Array> [ <primitive> ]
 
   method: numArgs ^<Integer> [
       ^self arguments size
@@ -14,8 +32,15 @@ Message subclass: Object
 
   # Printing
   method: printOn: aStream [
-      aStream nextPutAll: self printString
+      aStream nextPutAll: self primPrintString
   ]
 
-  # Re-sending
-  # sendTo: is a primitive registered in the VM.
+  """
+  Send the message to an object, and answer what that answers.
+
+  ```example
+  [3 zork: 4] on: MessageNotUnderstood do: [:e | (e message sendTo: 5) printString]
+      "signals again: 5 does not understand zork: either"
+  ```
+  """
+  method: sendTo: anObject [ <primitive> ]

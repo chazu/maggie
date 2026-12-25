@@ -9,7 +9,7 @@ parse value: '21'.
 parse value: 'twenty-one'.
 (File readFileContents: '/no/such/file') isFailure println.
 
-"map: and flatMap: work on a success and hand a failure on."
+"map: works on a success and hands a failure on."
 ('6' parseInteger map: [:n | n * 7]) value println.
 ('six' parseInteger map: [:n | n * 7]) isFailure println.
 ([#(1 2 3) at: 4] on: SubscriptOutOfBounds do: [:e | e messageText]) println

@@ -20,7 +20,6 @@ func TestSourceMayMutateSchema(t *testing.T) {
 		{"evaluate in", "Compiler evaluate: 'x' in: ctx", true},
 		{"evaluate withLocals", "Compiler evaluate: 'x + y' withLocals: d", true},
 		{"setGlobal", "Compiler setGlobal: #X to: 42", true},
-		{"compileMethod", "Compiler compileMethod: src", true},
 		{"compileAndInstall", "MyClass compileAndInstall: 'foo ^1'", true},
 		{"compileAndInstallClassMethod", "MyClass compileAndInstallClassMethod: 'bar ^2'", true},
 		{"fileIn", "Compiler fileIn: 'app.mag'", true},

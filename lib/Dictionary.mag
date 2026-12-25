@@ -280,20 +280,11 @@ Dictionary subclass: Collection
   ((Dictionary new at: #a put: 1; yourself) select: [:v | v > 1]) size >>> 0
   ```
   """
-  method: select: block ^<Dictionary> [ ^self keysAndValuesSelect: [:key :value | block value: value] ]
-
-  """
-  Answer a Dictionary of the keys and values for which block answers true.
-
-  ```test
-  ((Dictionary new at: #a put: 1; yourself) keysAndValuesSelect: [:k :v | k = #a]) size >>> 1
-  ```
-  """
-  method: keysAndValuesSelect: block ^<Dictionary> [
+  method: select: block ^<Dictionary> [
       | result |
       result := self class new.
       self keysAndValuesDo: [:key :value |
-          (block value: key value: value) ifTrue: [result at: key put: value]].
+          (block value: value) ifTrue: [result at: key put: value]].
       ^result
   ]
 

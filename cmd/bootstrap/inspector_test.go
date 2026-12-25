@@ -115,33 +115,6 @@ func TestInspector_EvaluateInNil(t *testing.T) {
 	}
 }
 
-// Test className reflection on built-in types.
-func TestInspector_ClassName(t *testing.T) {
-	vmInst := vm.NewVM()
-	vmInst.UseGoCompiler(compiler.Compile)
-
-	tests := []struct {
-		value    vm.Value
-		expected string
-	}{
-		{vm.FromSmallInt(42), "SmallInteger"},
-		{vm.True, "True"},
-		{vm.False, "False"},
-	}
-
-	for _, tt := range tests {
-		result := vmInst.Send(tt.value, "className", nil)
-		if !result.IsSymbol() {
-			t.Errorf("className for %v: expected symbol, got: %v", tt.expected, result)
-			continue
-		}
-		name := vmInst.Symbols.Name(result.SymbolID())
-		if name != tt.expected {
-			t.Errorf("className expected %q, got %q", tt.expected, name)
-		}
-	}
-}
-
 // Test evaluate:in: with expression that uses self methods — the mini evaluator pattern.
 func TestInspector_MiniEvaluator_ArithmeticOnSelf(t *testing.T) {
 	vmInst := vm.NewVM()
@@ -162,28 +135,7 @@ func TestInspector_MiniEvaluator_ArithmeticOnSelf(t *testing.T) {
 	}
 }
 
-// Test evaluate:in: with className — reflection on receiver type.
-func TestInspector_EvaluateInContext_ClassName(t *testing.T) {
-	vmInst := vm.NewVM()
-	vmInst.UseGoCompiler(compiler.Compile)
-
-	compilerClass := vmInst.MustGlobal("Compiler")
-
-	// Evaluate 'self className' on a SmallInteger
-	result := vmInst.Send(compilerClass, "evaluate:in:", []vm.Value{
-		vmInst.Registry().NewStringValue("self className"), vm.FromSmallInt(42),
-	})
-
-	if !result.IsSymbol() {
-		t.Fatalf("Expected symbol from className, got: %v", result)
-	}
-	name := vmInst.Symbols.Name(result.SymbolID())
-	if name != "SmallInteger" {
-		t.Errorf("Expected 'SmallInteger', got: %q", name)
-	}
-}
-
-// Test evaluate:in: with error — evaluating invalid expression returns a Failure.
+// Test evaluate:in: with error — it signals a CompilationError.
 func TestInspector_EvaluateInContext_Error(t *testing.T) {
 	vmInst := vm.NewVM()
 	vmInst.UseGoCompiler(compiler.Compile)
@@ -191,13 +143,12 @@ func TestInspector_EvaluateInContext_Error(t *testing.T) {
 	compilerClass := vmInst.MustGlobal("Compiler")
 
 	// Evaluate a syntax error
-	result := vmInst.Send(compilerClass, "evaluate:in:", []vm.Value{
+	defer func() {
+		if e, ok := recover().(vm.SignaledException); !ok || e.Object.ExceptionClass.Name != "CompilationError" {
+			t.Errorf("signalled %v", e)
+		}
+	}()
+	vmInst.Send(compilerClass, "evaluate:in:", []vm.Value{
 		vmInst.Registry().NewStringValue("self +++"), vm.FromSmallInt(42),
 	})
-
-	// Should get a Failure (Result value), not crash
-	// Check it's not nil and not a SmallInt (it should be a Result object)
-	if result == vm.Nil {
-		t.Error("Expected a Failure result, got nil")
-	}
 }

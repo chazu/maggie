@@ -1664,7 +1664,7 @@ func (p *Parser) parseMethodInBrackets(isClassMethod bool) *MethodDef {
 		sourceEnd := p.curToken.Pos.Offset
 		var sourceText string
 		if sourceEnd > sourceStart && sourceEnd <= len(p.input) {
-			sourceText = p.input[sourceStart:sourceEnd]
+			sourceText = strings.TrimSpace(p.input[sourceStart:sourceEnd])
 		}
 		return &MethodDef{
 			SpanVal:         MakeSpan(startPos, p.curToken.Pos),
@@ -1697,7 +1697,7 @@ func (p *Parser) parseMethodInBrackets(isClassMethod bool) *MethodDef {
 	sourceEnd := p.curToken.Pos.Offset
 	var sourceText string
 	if sourceEnd > sourceStart && sourceEnd <= len(p.input) {
-		sourceText = p.input[sourceStart:sourceEnd]
+		sourceText = strings.TrimSpace(p.input[sourceStart:sourceEnd])
 	}
 
 	return &MethodDef{

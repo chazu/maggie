@@ -325,7 +325,7 @@ Enumerable trait
   #('a' 'bcd' 'ef') detectMax: [:s | s size] >>> 'bcd'
   ```
   """
-  method: detectMax: block [ ^self detectBest: block by: [:a :b | a > b] ]
+  method: detectMax: block [ ^self primDetectBest: block by: [:a :b | a > b] ]
 
   """
   Answer the element for which block answers the smallest value.
@@ -334,10 +334,10 @@ Enumerable trait
   #('ab' 'c' 'def') detectMin: [:s | s size] >>> 'c'
   ```
   """
-  method: detectMin: block [ ^self detectBest: block by: [:a :b | a < b] ]
+  method: detectMin: block [ ^self primDetectBest: block by: [:a :b | a < b] ]
 
   # The first element whose value under block is better than all before it.
-  method: detectBest: block by: isBetter [
+  method: primDetectBest: block by: isBetter [
       | best bestValue found |
       found := false.
       self do: [:each | | v |

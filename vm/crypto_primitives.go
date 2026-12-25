@@ -25,13 +25,13 @@ func (vm *VM) registerSha256Primitives() {
 
 	// Sha256 hash: aByteArrayOrString — returns lowercase hex string
 	c.AddClassMethod1(vm.Selectors, "hash:", func(v *VM, recv Value, arg Value) Value {
-		sum := sha256.Sum256(v.binaryArgument(arg))
+		sum := sha256.Sum256(v.binaryArg("hash:", 1, arg))
 		return v.registry.NewStringValue(hex.EncodeToString(sum[:]))
 	})
 
 	// Sha256 hashBytes: aByteArrayOrString — returns a ByteArray
 	c.AddClassMethod1(vm.Selectors, "hashBytes:", func(v *VM, recv Value, arg Value) Value {
-		sum := sha256.Sum256(v.binaryArgument(arg))
+		sum := sha256.Sum256(v.binaryArg("hashBytes:", 1, arg))
 		return v.newByteArray(sum[:])
 	})
 }
@@ -53,7 +53,7 @@ func (vm *VM) registerEd25519Primitives() {
 	// Ed25519 generateFromSeed: aByteArray — returns same dict; a seed that
 	// is not 32 bytes is a programmer error and signals.
 	c.AddClassMethod1(vm.Selectors, "generateFromSeed:", func(v *VM, recv Value, arg Value) Value {
-		seed := v.binaryArgument(arg)
+		seed := v.binaryArg("generateFromSeed:", 1, arg)
 		if len(seed) != ed25519.SeedSize {
 			return v.SignalPrimitiveError("generateFromSeed:", "seed must be 32 bytes")
 		}
@@ -65,8 +65,8 @@ func (vm *VM) registerEd25519Primitives() {
 	// Ed25519 sign: data key: priv — priv is a 32-byte seed OR 64-byte key
 	// (any other length signals). Returns 64-byte signature.
 	c.AddClassMethod2(vm.Selectors, "sign:key:", func(v *VM, recv Value, dataVal, keyVal Value) Value {
-		data := v.binaryArgument(dataVal)
-		keyBytes := v.binaryArgument(keyVal)
+		data := v.binaryArg("sign:key:", 1, dataVal)
+		keyBytes := v.binaryArg("sign:key:", 2, keyVal)
 
 		var priv ed25519.PrivateKey
 		switch len(keyBytes) {
@@ -83,16 +83,13 @@ func (vm *VM) registerEd25519Primitives() {
 
 	// Ed25519 verify: sig data: bytes pub: pubkey — returns Boolean
 	c.AddClassMethod3(vm.Selectors, "verify:data:pub:", func(v *VM, recv Value, sigVal, dataVal, pubVal Value) Value {
-		sig := v.binaryArgument(sigVal)
-		data := v.binaryArgument(dataVal)
-		pub := v.binaryArgument(pubVal)
-		if len(pub) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
-			return False
+		sig := v.binaryArg("verify:data:pub:", 1, sigVal)
+		data := v.binaryArg("verify:data:pub:", 2, dataVal)
+		pub := v.binaryArg("verify:data:pub:", 3, pubVal)
+		if len(pub) != ed25519.PublicKeySize {
+			return v.SignalPrimitiveError("verify:data:pub:", "public key must be 32 bytes")
 		}
-		if ed25519.Verify(ed25519.PublicKey(pub), data, sig) {
-			return True
-		}
-		return False
+		return FromBool(ed25519.Verify(ed25519.PublicKey(pub), data, sig)) // false if sig has another length
 	})
 }
 

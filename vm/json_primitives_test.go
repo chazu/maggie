@@ -171,7 +171,7 @@ func TestJsonDecodeInteger(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("42")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !result.IsSmallInt() || result.SmallInt() != 42 {
 		t.Errorf("decode '42' = %v, want SmallInt(42)", result)
 	}
@@ -181,7 +181,7 @@ func TestJsonDecodeNegativeInteger(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("-99")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !result.IsSmallInt() || result.SmallInt() != -99 {
 		t.Errorf("decode '-99' = %v, want SmallInt(-99)", result)
 	}
@@ -191,7 +191,7 @@ func TestJsonDecodeFloat(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("3.14")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !result.IsFloat() {
 		t.Fatalf("decode '3.14' expected Float, got %v", result)
 	}
@@ -204,7 +204,7 @@ func TestJsonDecodeString(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue(`"hello"`)
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	assertStringResult(t, vm, result, "hello")
 }
 
@@ -212,7 +212,7 @@ func TestJsonDecodeTrue(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("true")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if result != True {
 		t.Errorf("decode 'true' = %v, want True", result)
 	}
@@ -222,7 +222,7 @@ func TestJsonDecodeFalse(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("false")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if result != False {
 		t.Errorf("decode 'false' = %v, want False", result)
 	}
@@ -232,7 +232,7 @@ func TestJsonDecodeNull(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("null")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if result != Nil {
 		t.Errorf("decode 'null' = %v, want Nil", result)
 	}
@@ -242,7 +242,7 @@ func TestJsonDecodeArray(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("[1, 2, 3]")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !result.IsObject() {
 		t.Fatalf("decode '[1,2,3]' expected array object, got %v", result)
 	}
@@ -262,7 +262,7 @@ func TestJsonDecodeDictionary(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue(`{"name": "Alice", "age": 30}`)
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("Expected dictionary, got %v", result)
 	}
@@ -293,7 +293,7 @@ func TestJsonDecodeNested(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue(`{"items": [1, {"nested": true}]}`)
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("Expected dictionary, got %v", result)
 	}
@@ -325,7 +325,7 @@ func TestJsonDecodeUnicode(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue(`"こんにちは 🌍"`)
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	assertStringResult(t, vm, result, "こんにちは 🌍")
 }
 
@@ -333,7 +333,7 @@ func TestJsonDecodeSpecialChars(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue(`"line1\nline2\ttab"`)
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	assertStringResult(t, vm, result, "line1\nline2\ttab")
 }
 
@@ -341,7 +341,7 @@ func TestJsonDecodeEmptyArray(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("[]")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !result.IsObject() {
 		t.Fatalf("Expected array object, got %v", result)
 	}
@@ -355,7 +355,7 @@ func TestJsonDecodeEmptyObject(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	input := vm.registry.NewStringValue("{}")
-	result := vm.Send(jsonClass, "primDecode:", []Value{input})
+	result := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{input}))
 	if !IsDictionaryValue(result) {
 		t.Fatalf("Expected dictionary, got %v", result)
 	}
@@ -374,7 +374,7 @@ func TestJsonRoundTripInteger(t *testing.T) {
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	original := FromSmallInt(12345)
 	encoded := vm.Send(jsonClass, "primEncode:", []Value{original})
-	decoded := vm.Send(jsonClass, "primDecode:", []Value{encoded})
+	decoded := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{encoded}))
 	if !decoded.IsSmallInt() || decoded.SmallInt() != 12345 {
 		t.Errorf("Round-trip 12345: got %v", decoded)
 	}
@@ -385,7 +385,7 @@ func TestJsonRoundTripFloat(t *testing.T) {
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	original := FromFloat64(2.718)
 	encoded := vm.Send(jsonClass, "primEncode:", []Value{original})
-	decoded := vm.Send(jsonClass, "primDecode:", []Value{encoded})
+	decoded := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{encoded}))
 	if !decoded.IsFloat() || decoded.Float64() != 2.718 {
 		t.Errorf("Round-trip 2.718: got %v", decoded)
 	}
@@ -396,7 +396,7 @@ func TestJsonRoundTripString(t *testing.T) {
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	original := vm.registry.NewStringValue("hello \"world\"")
 	encoded := vm.Send(jsonClass, "primEncode:", []Value{original})
-	decoded := vm.Send(jsonClass, "primDecode:", []Value{encoded})
+	decoded := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{encoded}))
 	assertStringResult(t, vm, decoded, "hello \"world\"")
 }
 
@@ -404,7 +404,7 @@ func TestJsonRoundTripNil(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	encoded := vm.Send(jsonClass, "primEncode:", []Value{Nil})
-	decoded := vm.Send(jsonClass, "primDecode:", []Value{encoded})
+	decoded := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{encoded}))
 	if decoded != Nil {
 		t.Errorf("Round-trip nil: got %v, want Nil", decoded)
 	}
@@ -415,7 +415,7 @@ func TestJsonRoundTripBoolean(t *testing.T) {
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
 	for _, b := range []Value{True, False} {
 		encoded := vm.Send(jsonClass, "primEncode:", []Value{b})
-		decoded := vm.Send(jsonClass, "primDecode:", []Value{encoded})
+		decoded := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{encoded}))
 		if decoded != b {
 			t.Errorf("Round-trip boolean %v: got %v", b, decoded)
 		}
@@ -432,7 +432,7 @@ func TestJsonRoundTripArray(t *testing.T) {
 		Nil,
 	})
 	encoded := vm.Send(jsonClass, "primEncode:", []Value{original})
-	decoded := vm.Send(jsonClass, "primDecode:", []Value{encoded})
+	decoded := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{encoded}))
 	if !decoded.IsObject() {
 		t.Fatalf("Expected array, got %v", decoded)
 	}
@@ -459,44 +459,17 @@ func TestJsonRoundTripArray(t *testing.T) {
 func TestJsonDecodeMalformed(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
-	input := vm.registry.NewStringValue("{invalid json}")
-
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("Expected JsonParseError, got no error")
-		}
-		sig, ok := r.(SignaledException)
-		if !ok {
-			t.Fatalf("Expected SignaledException, got %T: %v", r, r)
-		}
-		if sig.Object.ExceptionClass.Name != "JsonParseError" {
-			t.Errorf("Expected JsonParseError, got %s", sig.Object.ExceptionClass.Name)
-		}
-	}()
-
-	vm.Send(jsonClass, "primDecode:", []Value{input})
+	if s := failureText(t, vm, vm.Send(jsonClass, "primDecode:", []Value{vm.registry.NewStringValue("{invalid json}")})); s == "" {
+		t.Error("the Failure does not say why")
+	}
 }
 
 func TestJsonDecodeNonString(t *testing.T) {
 	vm := NewVM()
 	jsonClass := vm.classValue(vm.Classes.Lookup("Json"))
-
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("Expected JsonParseError, got no error")
-		}
-		sig, ok := r.(SignaledException)
-		if !ok {
-			t.Fatalf("Expected SignaledException, got %T: %v", r, r)
-		}
-		if sig.Object.ExceptionClass.Name != "JsonParseError" {
-			t.Errorf("Expected JsonParseError, got %s", sig.Object.ExceptionClass.Name)
-		}
-	}()
-
-	vm.Send(jsonClass, "primDecode:", []Value{FromSmallInt(42)})
+	if c := signalled(func() { vm.Send(jsonClass, "primDecode:", []Value{FromSmallInt(42)}) }); c != "TypeError" {
+		t.Errorf("signalled %q, want TypeError", c)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -513,26 +486,23 @@ func TestJsonReaderMultipleValues(t *testing.T) {
 	}
 
 	// Read first value
-	v1 := vm.Send(reader, "primNext", nil)
+	v1 := successValue(t, vm, vm.Send(reader, "primNext", nil))
 	if !v1.IsSmallInt() || v1.SmallInt() != 42 {
 		t.Errorf("First value = %v, want 42", v1)
 	}
 
 	// Read second value
-	v2 := vm.Send(reader, "primNext", nil)
+	v2 := successValue(t, vm, vm.Send(reader, "primNext", nil))
 	assertStringResult(t, vm, v2, "hello")
 
 	// Read third value
-	v3 := vm.Send(reader, "primNext", nil)
+	v3 := successValue(t, vm, vm.Send(reader, "primNext", nil))
 	if !v3.IsObject() {
 		t.Fatalf("Third value expected array, got %v", v3)
 	}
 
 	// Read past end
-	v4 := vm.Send(reader, "primNext", nil)
-	if v4 != Nil {
-		t.Errorf("Past-end read = %v, want Nil", v4)
-	}
+	failureText(t, vm, vm.Send(reader, "primNext", nil))
 }
 
 func TestJsonReaderHasMore(t *testing.T) {
@@ -646,7 +616,7 @@ func TestJsonLargePayload(t *testing.T) {
 	if !IsStringValue(encoded) {
 		t.Fatal("Encode of large payload failed")
 	}
-	decoded := vm.Send(jsonClass, "primDecode:", []Value{encoded})
+	decoded := successValue(t, vm, vm.Send(jsonClass, "primDecode:", []Value{encoded}))
 	if !decoded.IsObject() {
 		t.Fatal("Decode of large payload failed")
 	}

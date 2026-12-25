@@ -73,9 +73,6 @@ func (vm *VM) registerJSONPrimitives() {
 	jsonClass := vm.createClass("Json", vm.ObjectClass)
 	vm.globals["Json"] = vm.classValue(jsonClass)
 
-	jsonParseErrorClass := vm.createClass("JsonParseError", vm.ErrorClass)
-	vm.globals["JsonParseError"] = vm.classValue(jsonParseErrorClass)
-
 	jsonReaderClass := vm.createClass("JsonReader", vm.ObjectClass)
 	vm.globals["JsonReader"] = vm.classValue(jsonReaderClass)
 
@@ -93,13 +90,11 @@ func (vm *VM) registerJSONPrimitives() {
 	jsonClass.AddClassMethod1(vm.Selectors, "primEncode:", func(v *VM, recv Value, obj Value) Value {
 		goVal, err := v.valueToGoJSON(obj, 0)
 		if err != nil {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("Json encode: %v", err)))
+			return v.SignalPrimitiveError("encode:", err.Error())
 		}
 		data, err := json.Marshal(goVal)
 		if err != nil {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("Json encode: error: %v", err)))
+			return v.SignalPrimitiveError("encode:", err.Error())
 		}
 		return v.registry.NewStringValue(string(data))
 	})
@@ -108,24 +103,18 @@ func (vm *VM) registerJSONPrimitives() {
 	jsonClass.AddClassMethod1(vm.Selectors, "primEncodePretty:", func(v *VM, recv Value, obj Value) Value {
 		goVal, err := v.valueToGoJSON(obj, 0)
 		if err != nil {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("Json encodePretty: %v", err)))
+			return v.SignalPrimitiveError("encodePretty:", err.Error())
 		}
 		data, err := json.MarshalIndent(goVal, "", "  ")
 		if err != nil {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("Json encodePretty: error: %v", err)))
+			return v.SignalPrimitiveError("encodePretty:", err.Error())
 		}
 		return v.registry.NewStringValue(string(data))
 	})
 
 	// Json decode: aString -> Object
 	jsonClass.AddClassMethod1(vm.Selectors, "primDecode:", func(v *VM, recv Value, strVal Value) Value {
-		if !IsStringValue(strVal) {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue("Json decode: argument must be a String"))
-		}
-		content := v.registry.GetStringContent(strVal)
+		content := v.stringArg("decode:", 1, strVal)
 
 		// Use json.Decoder with UseNumber to preserve integer precision
 		dec := json.NewDecoder(strings.NewReader(content))
@@ -133,17 +122,15 @@ func (vm *VM) registerJSONPrimitives() {
 
 		var goResult interface{}
 		if err := dec.Decode(&goResult); err != nil {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("Json decode: invalid JSON: %v", err)))
+			return v.newFailureResult("invalid JSON: " + err.Error())
 		}
 		// The whole string must be ONE JSON value: `{"a":1} garbage` or `1 2`
 		// is invalid, not the first value with the rest silently dropped
 		// (JsonReader is the API for a stream of values).
 		if _, err := dec.Token(); err != io.EOF {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue("Json decode: invalid JSON: unexpected data after the top-level value"))
+			return v.newFailureResult("invalid JSON: unexpected data after the top-level value")
 		}
-		return v.goJSONToValue(goResult)
+		return v.newSuccessResult(v.goJSONToValue(goResult))
 	})
 
 	// -------------------------------------------------------------------
@@ -152,11 +139,7 @@ func (vm *VM) registerJSONPrimitives() {
 
 	// JsonReader new: aString -> JsonReader
 	jsonReaderClass.AddClassMethod1(vm.Selectors, "primNew:", func(v *VM, recv Value, strVal Value) Value {
-		if !IsStringValue(strVal) {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue("JsonReader new: argument must be a String"))
-		}
-		content := v.registry.GetStringContent(strVal)
+		content := v.stringArg("new:", 1, strVal)
 		dec := json.NewDecoder(strings.NewReader(content))
 		dec.UseNumber()
 		reader := &JsonReaderObject{decoder: dec, source: content}
@@ -175,12 +158,11 @@ func (vm *VM) registerJSONPrimitives() {
 		var goResult interface{}
 		if err := reader.decoder.Decode(&goResult); err != nil {
 			if err == io.EOF {
-				return Nil
+				return v.newFailureResult("there are no more values")
 			}
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("JsonReader next: parse error: %v", err)))
+			return v.newFailureResult("invalid JSON: " + err.Error())
 		}
-		return v.goJSONToValue(goResult)
+		return v.newSuccessResult(v.goJSONToValue(goResult))
 	})
 
 	// JsonReader >> hasMore -> Boolean
@@ -232,12 +214,10 @@ func (vm *VM) registerJSONPrimitives() {
 		}
 		goVal, err := v.valueToGoJSON(obj, 0)
 		if err != nil {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("JsonWriter write: %v", err)))
+			return v.SignalPrimitiveError("write:", err.Error())
 		}
 		if err := writer.enc.Encode(goVal); err != nil {
-			return v.signalException(jsonParseErrorClass,
-				v.registry.NewStringValue(fmt.Sprintf("JsonWriter write: error: %v", err)))
+			return v.SignalPrimitiveError("write:", err.Error())
 		}
 		return recv
 	})

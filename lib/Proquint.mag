@@ -1,31 +1,48 @@
 """
-Pronounceable identifiers for integers and binary data.
-
-Proquints encode integers as alternating consonant-vowel sequences that
-are easy to read, pronounce, and remember. A 32-bit value becomes two
-hyphenated quintuplets (e.g., 'lusab-babad'), and a 64-bit value becomes
-four quintuplets. Useful for keys, IP addresses, and
-any context where human-readable identifiers improve usability.
-
-See https://arxiv.org/html/0901.4016 for the specification.
-
-All methods are class-side — Proquint is a utility class with no instances.
-
-Class methods:
-  Proquint encode: anInteger       — 32-bit integer to proquint string
-  Proquint encode64: anInteger     — 64-bit integer to proquint string
-  Proquint decode: aString         — proquint string to 32-bit integer
-  Proquint decode64: aString       — proquint string to 64-bit integer
-  Proquint random                  — random 32-bit proquint
-  Proquint random64                — random 64-bit proquint
-  Proquint encodeHex: aHexString   — hex string to proquint
-  Proquint encodeHex64: aHexString — 64-bit hex string to proquint
+Numbers written as words that can be said and remembered: two of five letters
+for 32 bits, four for 64. See https://arxiv.org/html/0901.4016.
 
 ```test
-(Proquint encode: 0) >>> 'babab-babab'
-(Proquint decode: 'babab-babab') >>> 0
-(Proquint decode: (Proquint encode: 12345)) >>> 12345
-(Proquint random) size > 0 >>> true
+Proquint encode: 2130706433 >>> 'lusab-babad'
+(Proquint decode: 'lusab-babad') value >>> 2130706433
 ```
 """
 Proquint subclass: Object
+
+  """
+  Answer the words for a number from 0 to 2**32 - 1.
+
+  ```test
+  Proquint encode: 0 >>> 'babab-babab'
+  [Proquint encode: -1] on: Error do: [:e | 'no'] >>> 'no'
+  ```
+  """
+  classMethod: encode: anInteger <Integer> ^<String> [ <primitive> ]
+
+  """
+  Answer the words for a number from 0 to 2**64 - 1.
+
+  ```test
+  Proquint encode64: 1 >>> 'babab-babab-babab-babad'
+  ```
+  """
+  classMethod: encode64: anInteger <Integer> ^<String> [ <primitive> ]
+
+  """
+  Answer a Success with the number that two words stand for, or a Failure.
+
+  ```test
+  (Proquint decode: 'babab-babad') value >>> 1
+  (Proquint decode: 'hello') isFailure >>> true
+  ```
+  """
+  classMethod: decode: aString <String> ^<Result> [ <primitive> ]
+
+  """
+  Answer a Success with the number that four words stand for, or a Failure.
+
+  ```test
+  (Proquint decode64: (Proquint encode64: 2 ** 64 - 1)) value = (2 ** 64 - 1) >>> true
+  ```
+  """
+  classMethod: decode64: aString <String> ^<Result> [ <primitive> ]
