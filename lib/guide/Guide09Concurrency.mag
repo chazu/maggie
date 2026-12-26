@@ -580,28 +580,36 @@ Guide09Concurrency subclass: Object
   """
   ## Sandboxes
 
-  Some code you do not trust: a formula that a user typed, or a job that arrived
-  over the network. `forkSandboxed` evaluates a block in a process that can
-  compute, and nothing else. It cannot name `File` or `HttpClient`, nor any class
-  of your own program.
+  Some code you do not trust: a formula that a user typed, a job that arrived
+  over the network, or a program that a language model wrote. A `Sandbox`
+  evaluates it in a process that can compute, and nothing else. It cannot name
+  `File` or `HttpClient`, nor any class of your own program.
 
   ```test
-  run := [:source |
-      | process |
-      process := [Compiler evaluate: source] forkSandboxed.
-      [process wait: 100 ifTimeout: [process terminate. 'took too long']]
-          on: Error do: [:e | e class name]
-  ].
-  run value: '6 * 7' >>> 42
-  run value: 'File exists: ''/etc/passwd''' >>> #RestrictedGlobal
-  run value: '[true] whileTrue: []' >>> 'took too long'
+  s := Sandbox new time: 100; memory: 50000000.
+  (s evaluate: '6 * 7') value >>> 42
+  (s evaluate: 'File exists: ''/etc/passwd''') isFailure >>> true
+  (s evaluate: '[true] whileTrue') error >>> 'LimitExceeded: the sandbox needed more than 100 milliseconds'
   ```
 
-  Name what else the code may use with `forkSandboxedWith:`. What you pass in as
+  To evaluate a block of yours, or to talk to the code while it runs, use `fork:`
+  instead, which answers a process. `[...] forkSandboxed` does the same with a
+  sandbox that has the usual limits, and none on its time.
+
+  ```test
+  run := [:source | [([Compiler evaluate: source] forkSandboxed) wait] on: Error do: [:e | e class name]].
+  run value: '6 * 7' >>> 42
+  run value: 'File exists: ''/etc/passwd''' >>> #RestrictedGlobal
+  ```
+
+  Restrictions belong to code. A block that was made in a sandbox keeps them,
+  wherever it runs, so you can use what a sandbox answers.
+
+  Name what else the code may use with `allow:` or `forkSandboxedWith:`. What you pass in as
   variables of the block is visible too, so pass only what is harmless.
 
-  Processes forked in a sandbox are in it as well. Globals that they assign are
-  their own, and they cannot change any class.
+  Processes forked in a sandbox are in it as well, and end when the first one
+  does. Globals that they assign are their own, and they cannot change any class.
 
   `forkRestricted:` works the other way round: it hides the globals that you
   name. That keeps your own code honest, but do not rely on it for the code of

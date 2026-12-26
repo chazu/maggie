@@ -48,7 +48,12 @@ var numberOps = []numberOp{
 			p := a * b
 			return p, b == 0 || p/b == a
 		},
-		ints:   func(vm *VM, a, b *big.Int) Value { return vm.registry.NewBigIntValue(new(big.Int).Mul(a, b)) },
+		ints: func(vm *VM, a, b *big.Int) Value {
+			if a.BitLen()+b.BitLen() > maxIntegerBits {
+				return vm.SignalPrimitiveError("*", "the result would be too large")
+			}
+			return vm.registry.NewBigIntValue(new(big.Int).Mul(a, b))
+		},
 		floats: func(_ *VM, a, b float64) Value { return FromFloat64(a * b) },
 	},
 	{
@@ -250,8 +255,8 @@ func (vm *VM) newFraction(n, d *big.Int) Value {
 	}).ToValue()
 }
 
-// maxIntegerBits bounds the size of an Integer that one bitShift: or raisedTo:
-// may create, so that `1 bitShift: 1000000000000` is an error and not an
+// maxIntegerBits bounds the size of an Integer that one *, bitShift: or
+// raisedTo: may create, so that `1 bitShift: 1000000000000` is an error and not an
 // out-of-memory crash.
 const maxIntegerBits = 1 << 26
 

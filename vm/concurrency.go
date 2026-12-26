@@ -227,10 +227,17 @@ func isChannelValue(v Value) bool {
 
 // fork runs bv as a new process and answers the Process. Every way to start a
 // process ends up here. limits must have been computed on the caller's
-// goroutine (see inheritedRestriction). onExit, if not nil, runs last.
+// goroutine (see currentRights). onExit, if not nil, runs last.
 func (v *VM) fork(bv *BlockValue, limits *restriction, args []Value, onExit func()) Value {
+	return v.forkIn(v.currentBudget(), bv, limits, args, onExit)
+}
+
+// forkIn is fork for a process with a budget, which may be nil.
+func (v *VM) forkIn(b *budget, bv *BlockValue, limits *restriction, args []Value, onExit func()) Value {
+	v.abortIfKilled()
 	proc := v.newProcess()
-	v.startProcess(proc, bv, limits, args, onExit)
+	v.startProcess(proc, bv, limits, b, args, onExit)
+	v.abortIfKilled() // there were too many
 	return processToValue(proc)
 }
 
@@ -241,7 +248,16 @@ func (v *VM) newProcess() *ProcessObject {
 	return proc
 }
 
-func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restriction, args []Value, onExit func()) {
+func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restriction, b *budget, args []Value, onExit func()) {
+	if b != nil && !b.join(v, proc) {
+		v.FinishProcess(proc, ExitSignal("shutdown", Nil))
+		if onExit != nil {
+			onExit()
+		}
+		close(proc.exited)
+		return
+	}
+	limits = limits.and(bv.limits)
 	space := limits.codeSpace()
 	space.started(v, proc)
 	go func() {
@@ -253,7 +269,13 @@ func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restricti
 			}
 			close(proc.exited)
 			space.ended(proc)
+			b.left(proc)
 		}()
+		if b != nil {
+			id := getGoroutineID()
+			budgetOf.Store(id, b)
+			defer budgetOf.Delete(id)
+		}
 		interp := v.newForkedInterpreter(limits)
 		interp.bindProcess(proc)
 		v.registerInterpreter(interp)
@@ -304,6 +326,8 @@ type ProcessObject struct {
 	exitReason ExitReason             // set by FinishProcess
 	requests   map[*FutureObject]bool // that THIS process has not replied to
 	selected   map[*refState]bool     // channels of other nodes that THIS process used in a select
+
+	budget *budget // of the sandbox that it is in, or nil
 }
 
 // Mailbox returns the process's mailbox.
@@ -386,6 +410,7 @@ func (vm *VM) registerChannelPrimitives() {
 		if bufSize > MaxArrayElements {
 			return v.SignalPrimitiveError("Channel new:", "requested buffer size exceeds maximum")
 		}
+		v.reserve(int64(bufSize) * int64(unsafe.Sizeof(Value{})))
 		ch := createChannel(bufSize)
 		return v.registerChannel(ch)
 	})
@@ -542,10 +567,10 @@ func (vm *VM) registerProcessPrimitives() {
 	// All of these run the block detached: its home method may be gone by the
 	// time it returns, so ^ only ends the process.
 	vm.BlockClass.AddMethod0(vm.Selectors, "fork", func(v *VM, recv Value) Value {
-		return v.fork(recv.blockPtr(), v.inheritedRestriction(), nil, nil)
+		return v.fork(recv.blockPtr(), v.currentRights(), nil, nil)
 	})
 	vm.BlockClass.AddMethod1(vm.Selectors, "forkWith:", func(v *VM, recv Value, arg Value) Value {
-		return v.fork(recv.blockPtr(), v.inheritedRestriction(), []Value{arg}, nil)
+		return v.fork(recv.blockPtr(), v.currentRights(), []Value{arg}, nil)
 	})
 	// Block>>forkWithContext: passes the context to the block, which should
 	// check isCancelled.
@@ -553,7 +578,7 @@ func (vm *VM) registerProcessPrimitives() {
 		if v.getCancellationContext(ctx) == nil {
 			return v.SignalTypeError("forkWithContext:", 1, "a CancellationContext", ctx)
 		}
-		return v.fork(recv.blockPtr(), v.inheritedRestriction(), []Value{ctx}, nil)
+		return v.fork(recv.blockPtr(), v.currentRights(), []Value{ctx}, nil)
 	})
 
 	c := vm.ProcessClass
@@ -618,6 +643,7 @@ func (vm *VM) registerProcessPrimitives() {
 
 	// Process class>>current - get current process (class method)
 	c.AddClassMethod0(vm.Selectors, "current", func(v *VM, recv Value) Value {
+		v.refuseBorrowed("Process current")
 		return v.currentProcessValue()
 	})
 
@@ -824,6 +850,7 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process class>>primReceive — blocking receive from current process's mailbox
 	c.AddClassMethod0(vm.Selectors, "primReceive", func(v *VM, recv Value) Value {
+		v.refuseBorrowed("Process receive")
 		proc := v.currentProcess()
 		if proc == nil || proc.mailbox == nil {
 			return Nil
@@ -838,6 +865,7 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process class>>primReceive: timeoutMs — receive with timeout
 	c.AddClassMethod1(vm.Selectors, "primReceive:", func(v *VM, recv Value, timeoutVal Value) Value {
+		v.refuseBorrowed("Process receive")
 		proc := v.currentProcess()
 		if proc == nil || proc.mailbox == nil {
 			return Nil
@@ -856,6 +884,7 @@ func (vm *VM) registerMailboxPrimitives() {
 
 	// Process class>>primTryReceive — non-blocking receive
 	c.AddClassMethod0(vm.Selectors, "primTryReceive", func(v *VM, recv Value) Value {
+		v.refuseBorrowed("Process receive")
 		proc := v.currentProcess()
 		if proc == nil || proc.mailbox == nil {
 			return Nil

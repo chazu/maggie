@@ -1,0 +1,159 @@
+"""
+A place to run code that you do not trust, with limits on what it may use.
+
+```test
+s := Sandbox new time: 1000; memory: 10000000.
+(s evaluate: '6 * 7') value >>> 42
+(s evaluate: 'File exists: ''/etc/passwd''') isFailure >>> true
+(s evaluate: '[true] whileTrue: []') error >>> 'LimitExceeded: the sandbox needed more than 1000 milliseconds'
+```
+
+The code can compute, and print, and nothing else. It cannot name `File` or
+`HttpClient`, nor any class of your own program, unless you `allow:` that. What
+you give it as variables of a block it can use, so give it only what is harmless.
+
+Blocks that the code answers stay restricted, wherever you evaluate them later.
+They run at your expense, though: no limit applies to them any more.
+
+```test
+s := Sandbox new.
+b := (s evaluate: '[File exists: ''/'']') value.
+b on: RestrictedGlobal do: [:e | 'no'] >>> 'no'
+```
+
+A sandbox that goes over a limit ends, with all the processes that it has forked,
+and `LimitExceeded` is signalled to whoever waits for it. The code in it cannot
+prevent that. Its `ensure:` blocks have a tenth of a second when it is
+terminated, and no time at all when it went over a limit.
+
+Memory is measured by sampling, so take the limit as a rough one. A single
+message to a built-in class cannot be interrupted, so it may finish after its
+time is up. All of this keeps mistakes and pranks from doing harm. It is still
+the same program, though.
+"""
+Sandbox subclass: Object
+  instanceVars: names memory processes output time
+
+  method: initialize [
+      names := #().
+      memory := 268435456.
+      processes := 100.
+      output := 1048576.
+      time := 0
+  ]
+
+  # --- What it may use ---
+
+  """
+  Let the code use some globals, given by their names, on top of those that every
+  sandbox has.
+
+  ```test
+  s := Sandbox new allow: #('File').
+  (s evaluate: 'File exists: ''/''') value >>> true
+  ```
+  """
+  method: allow: globalNames <Array> ^<Self> [ names := names, globalNames ]
+
+  """
+  Limit the objects that the sandbox has at any one time to a number of bytes.
+  Without this it is 256 MB.
+
+  ```test
+  s := Sandbox new memory: 1000000.
+  r := s evaluate: 'Array new: 1000000'.
+  r error >>> 'LimitExceeded: the sandbox needed more than 1000000 bytes of memory'
+  ```
+  """
+  method: memory: bytes <Integer> ^<Self> [ memory := self check: bytes ]
+
+  """
+  Limit how many processes there are at any one time. Without this it is 100.
+
+  ```test
+  s := Sandbox new processes: 5.
+  r := s evaluate: '10 timesRepeat: [[Process sleep: 1000] fork]'.
+  r error >>> 'LimitExceeded: the sandbox needed more than 5 processes'
+  ```
+  """
+  method: processes: count <Integer> ^<Self> [ processes := self check: count ]
+
+  """
+  Limit what it prints to a number of bytes. Without this it is 1 MB.
+
+  ```test
+  s := Sandbox new output: 5.
+  r := s evaluate: '''hello world'' print'.
+  r error >>> 'LimitExceeded: the sandbox needed more than 5 bytes of output'
+  ```
+  """
+  method: output: bytes <Integer> ^<Self> [ output := self check: bytes ]
+
+  """
+  End it after a number of milliseconds, however it spends them. Without this
+  there is no such limit.
+
+  ```test
+  s := Sandbox new time: 50.
+  r := s evaluate: '[true] whileTrue'.
+  r error >>> 'LimitExceeded: the sandbox needed more than 50 milliseconds'
+  ```
+  """
+  method: time: ms <Integer> ^<Self> [ time := self check: ms ]
+
+  """
+  Answer a limit if it is one.
+
+  ```test
+  [Sandbox new time: 0] on: Error do: [:e | 'no'] >>> 'no'
+  ```
+  """
+  method: check: limit <Integer> ^<Integer> [
+      (limit isInteger and: [limit between: 1 and: 1 << 46]) ifFalse: [
+          self error: 'a limit must be a positive integer, and not ', limit printString].
+      ^limit
+  ]
+
+  # --- Running code ---
+
+  """
+  Evaluate a block in a new process in the sandbox, and answer the process. Each
+  one has the limits for itself.
+
+  ```test
+  s := Sandbox new.
+  (s fork: [(1 to: 10) inject: 0 into: [:a :b | a + b]]) wait >>> 55
+  ```
+  """
+  method: fork: aBlock <Block> ^<Process> ! <Process> [
+      ^aBlock primForkSandboxedWith: names limits: {memory. processes. output. time}
+  ]
+
+  """
+  Evaluate source code in the sandbox and wait for it. Answer a Success with its
+  value, or a Failure with the description of the error that ended it.
+
+  ```test
+  s := Sandbox new.
+  (s evaluate: '3 + 4') value >>> 7
+  (s evaluate: '3 +') isFailure >>> true
+  (s evaluate: '1 / 0') error >>> 'ZeroDivide: division by zero'
+  ```
+  """
+  method: evaluate: source <String> ^<Result> ! <Process> [
+      ^[Success with: (self fork: [Compiler evaluate: source]) wait]
+          on: Error
+          do: [:e | Failure with: e description]
+  ]
+
+  """
+  Say what the limits are.
+
+  ```test
+  (Sandbox new processes: 3) printString >>> 'a Sandbox(268435456 bytes, 3 processes)'
+  ```
+  """
+  method: printOn: aStream [
+      super printOn: aStream.
+      aStream nextPut: $(; print: memory; nextPutAll: ' bytes, '; print: processes; nextPutAll: ' processes)'
+  ]

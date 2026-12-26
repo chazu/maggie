@@ -138,6 +138,7 @@ type VM struct {
 	TypeErrorClass              *Class
 	StackOverflowClass          *Class
 	RestrictedGlobalClass       *Class
+	LimitExceededClass          *Class
 	RemoteErrorClass            *Class
 	CompilationErrorClass       *Class
 	NotFoundClass               *Class

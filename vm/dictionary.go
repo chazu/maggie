@@ -100,6 +100,7 @@ func (d *DictionaryObject) copyFrom(other *DictionaryObject) {
 	d.entries = append([]dictSlot(nil), other.entries...)
 	d.index = append([]int32(nil), other.index...)
 	d.size = other.size
+	d.reportStorage()
 }
 
 // Clear removes every entry.
@@ -161,6 +162,13 @@ func (d *DictionaryObject) rebuild() {
 	d.index = make([]int32, size)
 	for n := range live {
 		d.link(live[n].hash, n)
+	}
+	d.reportStorage()
+}
+
+func (d *DictionaryObject) reportStorage() {
+	if cap(d.entries) > 0 {
+		allocated(unsafe.Pointer(unsafe.SliceData(d.entries)), cap(d.entries)*int(unsafe.Sizeof(dictSlot{}))+4*len(d.index))
 	}
 }
 

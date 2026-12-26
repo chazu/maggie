@@ -27,9 +27,17 @@ func (i *Interpreter) bindProcess(proc *ProcessObject) {
 
 // checkKilled raises processKilled once the interpreter's process has been
 // finished. After the first raise it is inert, so the ensure: blocks run
-// while unwinding are not killed in turn.
+// while unwinding are not killed in turn, unless a sandbox has run out of time
+// for them.
 func (i *Interpreter) checkKilled() {
-	if p := i.proc; p != nil && !i.killDelivered && p.finished.Load() {
+	p := i.proc
+	if p == nil {
+		return
+	}
+	if p.budget != nil && p.budget.pressure.Load() {
+		p.budget.settle(i.vm)
+	}
+	if p.finished.Load() && (!i.killDelivered || p.budget.stopped()) {
 		i.killDelivered = true
 		panic(processKilled{})
 	}
@@ -37,13 +45,19 @@ func (i *Interpreter) checkKilled() {
 
 // killSignal returns a channel that is closed once the current process has
 // been killed, for blocking primitives to select on; nil (never ready) when
-// the caller cannot be killed or is already unwinding from a kill.
+// the caller cannot be killed, or is already unwinding from a kill and not in a
+// sandbox, which may not take long over that.
 func (vm *VM) killSignal() <-chan struct{} {
 	i := vm.currentInterpreter()
-	if i == nil || i.proc == nil || i.killDelivered {
+	switch {
+	case i == nil || i.proc == nil:
 		return nil
+	case !i.killDelivered:
+		return i.proc.done
+	case i.proc.budget != nil:
+		return i.proc.budget.hard
 	}
-	return i.proc.done
+	return nil
 }
 
 // abortIfKilled unwinds the current process if it has been killed. Blocking
@@ -181,6 +195,9 @@ func (vm *VM) HandleForkedPanic(proc *ProcessObject, r interface{}) {
 	proc.mu.Unlock()
 	if sig, ok := r.(SignaledException); ok {
 		text, _ := FormatUnhandledPanic(vm, r)
+		if proc.budget != nil {
+			text = harmless(text)
+		}
 		if !watched {
 			vm.unreported.Store(proc, text)
 			time.AfterFunc(reportDelay, func() { vm.reportDeath(proc) })
@@ -305,6 +322,7 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 		vm.DemonitorProcess(ref)
 	}
 	failRequests(requests)
+	proc.budget.finished(vm, proc)
 }
 
 // deliverExitSignal handles a linked process death notification.

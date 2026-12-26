@@ -483,6 +483,18 @@ RestrictedGlobal subclass: Error
 
 
 """
+A sandbox went over one of its limits, and was ended. The sandbox cannot handle
+this, but whoever waits for it can. See `Sandbox`.
+
+```test
+[(Sandbox new memory: 1000000; fork: [Array new: 1000000]) wait]
+    on: LimitExceeded do: [:e | 'too much'] >>> 'too much'
+```
+"""
+LimitExceeded subclass: Error
+
+
+"""
 Another node could not do what it was asked, or the connection to it was lost.
 
 ```test

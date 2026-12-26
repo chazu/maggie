@@ -2,19 +2,107 @@ package vm
 
 import (
 	"fmt"
+	"io"
 	"maps"
 	"strings"
+	"time"
+	"unicode"
 )
 
-// restriction limits the globals that a process can name. A nil restriction
-// limits nothing. It is immutable, and shared by the processes that a restricted
-// process forks: they can add to it but never lift it.
+// restriction limits the globals that code can name. A nil restriction limits
+// nothing.
+//
+// It belongs to code, and not only to a process. A block keeps the restriction
+// that it was made under, wherever it runs: one that a sandbox returns, or sets
+// as a finalizer, is no way out of it. And whatever a restricted process calls
+// is restricted as well, so that a block from outside gives it no more rights.
+// Each frame has the restrictions of its caller and its own; see rights.
+//
+// Restrictions are immutable, and shared.
 type restriction struct {
 	names   map[string]bool
 	allowed bool             // whether names are the only visible ones, or the hidden ones
 	outer   *restriction     // applies as well
+	also    *restriction     // and so does this one
 	space   *codeSpace       // where its classes are, if it runs code from another node
 	globals map[string]Value // that the process has of its own when it starts
+}
+
+// hides reports whether the restriction hides a global of that name.
+func (r *restriction) hides(name string) bool {
+	return r != nil && (r.names[name] != r.allowed || r.outer.hides(name) || r.also.hides(name))
+}
+
+// includes reports whether r limits all that other does, as far as can be told
+// from how they were made.
+func (r *restriction) includes(other *restriction) bool {
+	return other == nil || r == other || r != nil && (r.outer.includes(other) || r.also.includes(other))
+}
+
+// and answers a restriction that hides what either of the two does.
+func (r *restriction) and(other *restriction) *restriction {
+	switch {
+	case r.includes(other):
+		return r
+	case other.includes(r):
+		return other
+	}
+	space := r.space
+	if space == nil {
+		space = other.space
+	}
+	return &restriction{outer: r, also: other, space: space}
+}
+
+// rights answers the restriction on the code that runs now.
+func (i *Interpreter) rights() *restriction {
+	if i.fp >= 0 {
+		return i.frames[i.fp].limits
+	}
+	return i.restriction
+}
+
+// callerLimits answers the restriction of the frame under the current one,
+// which is new.
+func (i *Interpreter) callerLimits() *restriction {
+	if i.fp > 0 {
+		return i.frames[i.fp-1].limits
+	}
+	return i.restriction
+}
+
+// withRights runs f with the rights that r leaves, instead of those of the code
+// that runs now. The exception handlers of a process need this: they run on top
+// of the code that signalled, but are not called by it.
+func (i *Interpreter) withRights(r *restriction, f func()) {
+	at := i.fp
+	current := &i.restriction
+	if at >= 0 {
+		current = &i.frames[at].limits
+	}
+	if *current == r {
+		f()
+		return
+	}
+	outer := *current
+	*current = r
+	defer func() {
+		// The frames may have moved meanwhile, or be gone.
+		if at < 0 {
+			i.restriction = outer
+		} else if at <= i.fp {
+			i.frames[at].limits = outer
+		}
+	}()
+	f()
+}
+
+// ownsGlobals reports whether the code that runs may use the globals that the
+// process has for itself, and set them. A restricted block that runs in some
+// other process may not.
+func (i *Interpreter) ownsGlobals() bool {
+	r := i.rights()
+	return r == nil || r == i.restriction
 }
 
 // sandboxGlobals are the names that `forkSandboxed` leaves visible: whatever
@@ -23,9 +111,9 @@ var sandboxGlobals = nameSet(`
 	Array Association Bag BigInteger Block BlockCannotReturn Boolean ByteArray CancellationContext Channel
 	Character Class Collection CompilationError CompiledMethod Compiler Context DateTime Dictionary Error
 	Exception ExceptionSet Failure False Float Fraction Future Halt IdentityDictionary IllegalResumeAttempt
-	Integer Interval Json JsonReader JsonWriter KeyNotFound Magnitude MailboxMessage Message MessageNotUnderstood
+	Integer Interval Json JsonReader JsonWriter KeyNotFound LimitExceeded Magnitude MailboxMessage Message MessageNotUnderstood
 	Metaclass Mutex NotFound Notification Number Object OrderedCollection Point PrimitiveError Process Proquint
-	Random ReadStream ReadWriteStream Regex RemoteChannel RemoteError RemoteProcess RestrictedGlobal Result
+	Random ReadStream ReadWriteStream Regex RemoteChannel RemoteError RemoteProcess RestrictedGlobal Result Sandbox
 	Semaphore SequenceableCollection Set Sha256 SmallInteger SortedCollection StackOverflow Stream String
 	SubclassResponsibility SubscriptOutOfBounds Success Symbol Toml Transcript True TypeError UndefinedObject
 	UndefinedVariable WaitGroup Warning WeakReference WriteStream WrongArgumentCount ZeroDivide`)
@@ -38,44 +126,60 @@ func nameSet(names string) map[string]bool {
 	return set
 }
 
-// restrict answers the restriction for a process that the current one forks,
-// with more of its own. It must be called by the forking process.
+// restrict answers the rights for a process that the current one forks, with a
+// restriction of its own. It must be called by the forking process.
 func (vm *VM) restrict(names map[string]bool, allowed bool) *restriction {
-	outer := vm.inheritedRestriction()
+	outer := vm.currentRights()
 	return &restriction{names: names, allowed: allowed, outer: outer, space: outer.codeSpace()}
 }
 
-func (vm *VM) inheritedRestriction() *restriction {
-	return vm.currentInterpreter().restriction
+// currentRights answers the restriction on the code that the current goroutine
+// runs.
+func (vm *VM) currentRights() *restriction {
+	return vm.currentInterpreter().rights()
 }
 
-// IsGlobalHidden reports whether the process may not know a global. A name that
-// means nothing, or that the process has defined itself, is not hidden.
+// IsGlobalHidden reports whether the code that runs may not know a global. A
+// name that means nothing, or that the process has defined itself, is not hidden.
 func (i *Interpreter) IsGlobalHidden(name string) bool {
-	for r := i.restriction; r != nil; r = r.outer {
-		if r.names[name] == r.allowed {
-			continue
-		}
-		if _, ok := i.localWrites[name]; ok {
-			return false
-		}
-		if i.vm == nil {
-			return true
-		}
-		i.vm.globalsMu.RLock()
-		_, exists := i.globals[name]
-		i.vm.globalsMu.RUnlock()
-		return exists
+	if !i.rights().hides(name) {
+		return false
 	}
-	return false
+	if _, ok := i.localWrites[name]; ok && i.ownsGlobals() {
+		return false
+	}
+	if i.vm == nil {
+		return true
+	}
+	i.vm.globalsMu.RLock()
+	defer i.vm.globalsMu.RUnlock()
+	_, exists := i.globals[name]
+	return exists
 }
 
-// refuseRestricted signals RestrictedGlobal if the current process is
+// refuseRestricted signals RestrictedGlobal if the code that runs is
 // restricted, for the sake of primitives with effects that a list of names does
 // not cover: on files, on classes that other processes share, on other processes.
 func (vm *VM) refuseRestricted(what string) {
-	if vm.inheritedRestriction() != nil {
+	if vm.currentRights() != nil {
 		vm.signalException(vm.RestrictedGlobalClass, vm.registry.NewStringValue(what+" is not for a restricted process"))
+	}
+}
+
+// refuseBorrowed signals RestrictedGlobal if the code that runs is a restricted
+// block in a process that is not, such as one that a sandbox answered. That
+// process, and its mailbox, are none of its business.
+func (vm *VM) refuseBorrowed(what string) {
+	if !vm.currentInterpreter().ownsGlobals() {
+		vm.refuseRestricted(what)
+	}
+}
+
+// requireGlobal signals RestrictedGlobal unless the code that runs may use a
+// global, for the sake of primitives that do the same as its messages do.
+func (vm *VM) requireGlobal(name, what string) {
+	if vm.currentInterpreter().IsGlobalHidden(name) {
+		vm.signalException(vm.RestrictedGlobalClass, vm.registry.NewStringValue(what+" needs "+name+", which is hidden from this process"))
 	}
 }
 
@@ -101,22 +205,69 @@ func (vm *VM) restrictionNames(selector string, collection Value) map[string]boo
 	return names
 }
 
+// forkSandboxed forks a block that sees the globals of a sandbox and those named.
+func (v *VM) forkSandboxed(selector string, block, names Value, limits sandboxLimits) Value {
+	visible := v.restrictionNames(selector, names)
+	for name := range visible {
+		if v.currentInterpreter().IsGlobalHidden(name) {
+			v.SignalPrimitiveError(selector, "this process may not use "+name+" itself")
+		}
+	}
+	maps.Copy(visible, sandboxGlobals)
+	b := newBudget(limits, v.currentBudget())
+	return v.forkIn(b, block.blockPtr(), v.restrict(visible, true), nil, nil)
+}
+
 func (vm *VM) registerRestrictionPrimitives() {
 	c := vm.BlockClass
 	c.AddMethod1(vm.Selectors, "forkRestricted:", func(v *VM, recv Value, names Value) Value {
 		return v.fork(recv.blockPtr(), v.restrict(v.restrictionNames("forkRestricted:", names), false), nil, nil)
 	})
 	c.AddMethod0(vm.Selectors, "forkSandboxed", func(v *VM, recv Value) Value {
-		return v.fork(recv.blockPtr(), v.restrict(sandboxGlobals, true), nil, nil)
+		return v.forkSandboxed("forkSandboxed", recv, v.NewArray(0), defaultSandboxLimits)
 	})
 	c.AddMethod1(vm.Selectors, "forkSandboxedWith:", func(v *VM, recv Value, names Value) Value {
-		visible := v.restrictionNames("forkSandboxedWith:", names)
-		for name := range visible {
-			if v.currentInterpreter().IsGlobalHidden(name) {
-				v.SignalPrimitiveError("forkSandboxedWith:", "this process may not use "+name+" itself")
-			}
-		}
-		maps.Copy(visible, sandboxGlobals)
-		return v.fork(recv.blockPtr(), v.restrict(visible, true), nil, nil)
+		return v.forkSandboxed("forkSandboxedWith:", recv, names, defaultSandboxLimits)
 	})
+	// limits: memory in bytes, processes, output in bytes, time in milliseconds
+	c.AddMethod2(vm.Selectors, "primForkSandboxedWith:limits:", func(v *VM, recv, names, limits Value) Value {
+		n := v.collectionElements("primForkSandboxedWith:limits:", limits)
+		return v.forkSandboxed("fork:", recv, names, sandboxLimits{
+			memory: n[0].SmallInt(), processes: n[1].SmallInt(), output: n[2].SmallInt(),
+			time: time.Duration(n[3].SmallInt()) * time.Millisecond,
+		})
+	})
+}
+
+// printTo writes text for the code that runs. If that is restricted, it can not
+// use characters that do things to a terminal instead of appearing on it, and
+// has to pay for what it writes.
+func (vm *VM) printTo(w io.Writer, text string) {
+	i := vm.currentInterpreter()
+	if i.rights() != nil {
+		text = harmless(text)
+	}
+	if i.proc != nil && i.proc.budget != nil {
+		i.proc.budget.print(vm, len(text))
+		i.checkKilled()
+	}
+	io.WriteString(w, text)
+}
+
+// harmless makes control characters visible, and those that change the
+// direction of text, which can make source code look like something else.
+func harmless(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < ' ':
+			return '\u2400' + r
+		case r == 0x7f:
+			return '\u2421'
+		case r >= 0x80 && r < 0xa0, unicode.Is(unicode.Bidi_Control, r):
+			return unicode.ReplacementChar
+		}
+		return r
+	}, text)
 }

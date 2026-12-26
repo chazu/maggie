@@ -3,6 +3,7 @@ package vm
 import (
 	"slices"
 	"strings"
+	"unsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -74,6 +75,7 @@ func (vm *VM) arraySize(selector string, v Value) (int, bool) {
 		vm.SignalPrimitiveError(selector, "the size must be from 0 to 134217728")
 		return 0, false
 	}
+	vm.reserve(n * int64(unsafe.Sizeof(Value{})))
 	return int(n), true
 }
 

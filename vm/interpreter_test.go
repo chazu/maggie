@@ -1572,8 +1572,15 @@ func TestHiddenGlobals(t *testing.T) {
 		t.Error("IsGlobalHidden(Array) = true, want false")
 	}
 
-	// SetGlobal on hidden name should be silently denied
-	interp.SetGlobal("File", FromSmallInt(999))
+	// SetGlobal on a hidden name signals
+	func() {
+		defer func() {
+			if _, ok := recover().(SignaledException); !ok {
+				t.Error("SetGlobal(File) did not signal")
+			}
+		}()
+		interp.SetGlobal("File", FromSmallInt(999))
+	}()
 	val, ok = interp.LookupGlobal("File")
 	if ok || val != Nil {
 		t.Errorf("after SetGlobal, LookupGlobal(File) = %v, %v; want Nil, false", val, ok)

@@ -1,0 +1,6 @@
+(1 to: 10) inject: 0 into: [:a :b | a + b] --> Success(55)
+File readFileContents: 'my-secrets.txt' --> Failure('RestrictedGlobal: access to restricted global ''File'' (read) from a restricted process')
+[File] fork wait --> Failure('RestrictedGlobal: access to restricted global ''File'' (read) from a restricted process')
+[true] whileTrue: [] --> Failure('LimitExceeded: the sandbox needed more than 500 milliseconds')
+Array new: 100000000 --> Failure('LimitExceeded: the sandbox needed more than 50000000 bytes of memory')
+3 zork --> Failure('MessageNotUnderstood: 3 does not understand #zork')

@@ -28,6 +28,8 @@ type CallFrame struct {
 	HomeSerial uint64          // serial that frame had; see frameAlive
 	HomeSelf   Value           // self from enclosing method (for ivar access in blocks)
 	HomeMethod *CompiledMethod // method containing nested blocks (for cross-interpreter block execution)
+
+	limits *restriction // on this frame and all that it calls; see rights
 }
 
 // IsBlock returns true if this is a block frame (not a method frame).
@@ -83,9 +85,8 @@ type Interpreter struct {
 	// RangeGlobals).
 	globals map[string]Value
 
-	// Process-level restriction fields (Phase 4: process isolation)
 	localWrites map[string]Value // process-local global writes (nil until first write)
-	restriction *restriction     // limits the globals the process can name
+	restriction *restriction     // on the process as a whole; what runs may have fewer rights, see rights
 	forked      bool             // true for forked interpreters (writes go to localWrites)
 	// proc is the process this interpreter runs (nil for the main and
 	// request interpreters, which cannot be killed). killDelivered is set
@@ -211,10 +212,10 @@ func (interp *Interpreter) internWellKnownSelectors() {
 
 // LookupGlobal returns the value of a global, respecting process restrictions.
 func (i *Interpreter) LookupGlobal(name string) (Value, bool) {
-	if i.restriction != nil && i.IsGlobalHidden(name) {
+	if i.IsGlobalHidden(name) {
 		return Nil, false
 	}
-	if i.localWrites != nil {
+	if i.localWrites != nil && i.ownsGlobals() {
 		if val, ok := i.localWrites[name]; ok {
 			return val, true
 		}
@@ -229,10 +230,12 @@ func (i *Interpreter) LookupGlobal(name string) (Value, bool) {
 	return val, ok
 }
 
-// SetGlobal sets a global, respecting process restrictions and fork isolation.
+// SetGlobal sets a global: for the process only, if it was forked. It signals
+// RestrictedGlobal if the code that runs may not.
 func (i *Interpreter) SetGlobal(name string, val Value) {
-	if i.restriction != nil && i.IsGlobalHidden(name) {
-		return // the callers signal
+	if !i.ownsGlobals() || i.IsGlobalHidden(name) {
+		i.signalRestrictedGlobal(name, "write")
+		return
 	}
 	if i.forked {
 		if i.localWrites == nil {
@@ -460,6 +463,10 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	f.HomeSerial = 0
 	f.HomeSelf = Nil
 	f.HomeMethod = nil
+	f.limits = i.callerLimits()
+	if method.limits != nil {
+		f.limits = f.limits.and(method.limits)
+	}
 
 	// Profile method invocation
 	if i.Profiler != nil {
@@ -496,6 +503,10 @@ func (i *Interpreter) pushBlockFrame(bv *BlockValue, args []Value) {
 	f.HomeSerial = bv.HomeSerial
 	f.HomeSelf = bv.HomeSelf
 	f.HomeMethod = bv.HomeMethod // method containing nested blocks
+	f.limits = i.callerLimits()
+	if bv.limits != nil {
+		f.limits = f.limits.and(bv.limits)
+	}
 
 	// Profile block invocation
 	if i.Profiler != nil {
@@ -1539,7 +1550,7 @@ func (i *Interpreter) createContext(frame *CallFrame) *ContextValue {
 	}
 
 	// Set home context for blocks
-	if frame.Block != nil && frame.HomeFrame >= 0 {
+	if frame.Block != nil && i.frameAlive(frame.HomeFrame, frame.HomeSerial) {
 		ctx.Home = i.createContextForFrame(frame.HomeFrame)
 	}
 
@@ -1553,6 +1564,9 @@ func (i *Interpreter) createContextForFrame(frameIdx int) *ContextValue {
 		return nil
 	}
 	frame := &i.frames[frameIdx]
+	if !frame.limits.includes(i.rights()) {
+		return nil // what its caller has is none of restricted code's business
+	}
 
 	ctx := &ContextValue{
 		Receiver:   frame.Self(),
@@ -1616,11 +1630,13 @@ type BlockValue struct {
 	HomeSerial uint64
 	HomeSelf   Value           // self in that method
 	HomeMethod *CompiledMethod // that method
+
+	limits *restriction // that the block was made under, and keeps wherever it runs
 }
 
 func (i *Interpreter) createBlockValue(block *BlockMethod, captures []Value) Value {
 	if i.fp < 0 {
-		return makeBlockValue(&BlockValue{Block: block, Captures: captures, HomeFrame: -1, HomeSelf: Nil})
+		return makeBlockValue(&BlockValue{Block: block, Captures: captures, HomeFrame: -1, HomeSelf: Nil, limits: i.restriction})
 	}
 	frame := &i.frames[i.fp]
 	bv := &BlockValue{
@@ -1630,6 +1646,7 @@ func (i *Interpreter) createBlockValue(block *BlockMethod, captures []Value) Val
 		HomeSerial: frame.serial,
 		HomeSelf:   frame.Self(),
 		HomeMethod: frame.Method,
+		limits:     frame.limits,
 	}
 	if frame.Block != nil {
 		bv.HomeMethod = frame.HomeMethod

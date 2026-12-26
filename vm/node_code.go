@@ -383,7 +383,7 @@ func newCodeSpace(n *Node) *codeSpace {
 
 // codeSpace answers the space of the current process if it runs code from
 // another node, and nil otherwise.
-func (vm *VM) codeSpace() *codeSpace { return vm.inheritedRestriction().codeSpace() }
+func (vm *VM) codeSpace() *codeSpace { return vm.currentRights().codeSpace() }
 
 func (r *restriction) codeSpace() *codeSpace {
 	if r == nil {
@@ -501,7 +501,7 @@ func (d *decoder) methods(c *Class) {
 	for side, vt := range []*VTable{c.VTable, c.ClassVTable} {
 		methods := make(map[int]Method)
 		for range d.count() {
-			m := &CompiledMethod{class: c, name: d.string(), IsClassMethod: side == 1}
+			m := &CompiledMethod{class: c, name: d.string(), IsClassMethod: side == 1, limits: d.space.limits}
 			m.selector = d.vm.Selectors.Intern(m.name)
 			m.Arity, m.NumTemps = d.size(), d.size()
 			code := d.instructions()
@@ -586,7 +586,7 @@ func (d *decoder) block() Value {
 		d.fail("the other node sent code where only data will do")
 	}
 	home := &CompiledMethod{}
-	bv := &BlockValue{HomeFrame: -1, HomeSelf: Nil, HomeMethod: home}
+	bv := &BlockValue{HomeFrame: -1, HomeSelf: Nil, HomeMethod: home, limits: d.space.limits}
 	v := d.number(makeBlockValue(bv))
 	flags := d.byte()
 	home.name, home.IsClassMethod = d.string(), flags&blockInClassMethod != 0
@@ -678,19 +678,18 @@ func (n *Node) receiveSpawn(d *decoder, call uint64) {
 	if bv == nil || len(globals)%2 != 0 || bv.Block.Arity != len(args) {
 		panic(errTruncated)
 	}
-	limits := *n.space.limits
-	limits.globals = map[string]Value{}
+	limits := &restriction{outer: n.space.limits, space: n.space, globals: map[string]Value{}}
 	for i := 0; i < len(globals); i += 2 {
 		limits.globals[n.vm.getStringLike(globals[i])] = globals[i+1]
 	}
 	proc := n.vm.newProcess()
 	if flags&spawnForProcess != 0 {
-		n.vm.startProcess(proc, bv, &limits, args, nil)
+		n.vm.startProcess(proc, bv, limits, newBudget(defaultSandboxLimits, nil), args, nil)
 		n.reply(call, replyValue, processToValue(proc), false, true)
 		return
 	}
 	proc.waiters.Add(1)
-	n.vm.startProcess(proc, bv, &limits, args, func() {
+	n.vm.startProcess(proc, bv, limits, newBudget(defaultSandboxLimits, nil), args, func() {
 		reason := proc.ExitReason()
 		switch {
 		case isExceptionValue(reason.ExceptionValue):

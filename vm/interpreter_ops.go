@@ -13,7 +13,6 @@ import (
 // use a (Value, bool) return signature where bool=true means "return now".
 // ---------------------------------------------------------------------------
 
-// execPushGlobal handles OpPushGlobal: push a global variable onto the stack.
 // signalRestrictedGlobal raises a catchable RestrictedGlobal error for an
 // access to a global hidden by process restriction (forkRestricted:).
 func (i *Interpreter) signalRestrictedGlobal(name, accessKind string) {
@@ -44,6 +43,7 @@ func frameClassVarOwner(frame *CallFrame, name string) *Class {
 	return cls.findClassVarOwner(name)
 }
 
+// execPushGlobal handles OpPushGlobal: push a global variable onto the stack.
 func (i *Interpreter) execPushGlobal(frame *CallFrame, bc []byte, literals []Value) {
 	idx := binary.LittleEndian.Uint16(bc[frame.IP:])
 	frame.IP += 2
@@ -52,7 +52,7 @@ func (i *Interpreter) execPushGlobal(frame *CallFrame, bc []byte, literals []Val
 		i.push(i.vm.registry.GetClassVar(owner, name))
 		return
 	}
-	if i.restriction != nil && i.IsGlobalHidden(name) {
+	if frame.limits != nil && i.IsGlobalHidden(name) {
 		i.signalRestrictedGlobal(name, "read")
 		i.push(Nil)
 		return
@@ -91,27 +91,7 @@ func (i *Interpreter) execStoreGlobal(frame *CallFrame, bc []byte, literals []Va
 				i.vm.registry.SetClassVar(owner, globalName, i.top())
 				return
 			}
-			if i.restriction != nil && i.IsGlobalHidden(globalName) {
-				// Signal instead of silently dropping the write (see
-				// signalRestrictedGlobal).
-				i.signalRestrictedGlobal(globalName, "write")
-				return
-			} else if i.forked {
-				// Forked process: write to process-local overlay
-				if i.localWrites == nil {
-					i.localWrites = make(map[string]Value)
-				}
-				i.localWrites[globalName] = i.top()
-			} else {
-				// Main interpreter: write directly to shared Globals
-				if i.vm != nil {
-					i.vm.globalsMu.Lock()
-				}
-				i.globals[globalName] = i.top()
-				if i.vm != nil {
-					i.vm.globalsMu.Unlock()
-				}
-			}
+			i.SetGlobal(globalName, i.top())
 		}
 	}
 }

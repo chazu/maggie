@@ -496,17 +496,18 @@ func (d *decoder) fillDictionaries() {
 		return
 	}
 	i := d.vm.currentInterpreter()
-	outer := i.restriction
-	defer func() { i.restriction = outer }()
+	rights := i.rights()
 	if d.space != nil {
-		i.restriction = d.space.limits
+		rights = d.space.limits
 	}
-	// Those inside others come last, but may be keys of the others.
-	for _, p := range slices.Backward(d.dictionaries) {
-		for i := 0; i < len(p.entries); i += 2 {
-			p.d.SetKey(d.vm, p.entries[i], p.entries[i+1])
+	i.withRights(rights, func() {
+		// Those inside others come last, but may be keys of the others.
+		for _, p := range slices.Backward(d.dictionaries) {
+			for i := 0; i < len(p.entries); i += 2 {
+				p.d.SetKey(d.vm, p.entries[i], p.entries[i+1])
+			}
 		}
-	}
+	})
 	d.dictionaries = nil
 }
 

@@ -20,6 +20,7 @@ type Parser struct {
 	errors    []string
 	warnings  []string
 	input     string // original source text (for source preservation)
+	depth     int    // of the expressions being parsed, one inside the other
 }
 
 // NewParser creates a new parser for the given input.
@@ -33,6 +34,26 @@ func NewParser(input string) *Parser {
 	p.nextToken()
 	return p
 }
+
+// maxNesting is how deeply expressions may nest. The parser and the compiler
+// call themselves for each level, and running out of Go's stack ends the whole
+// program, even if the source came from code in a sandbox.
+const maxNesting = 1000
+
+// enter notes that an expression starts inside the current one. If that is too
+// deep, it reports an error, and skips the rest of the input. Every enter needs
+// a leave.
+func (p *Parser) enter() {
+	if p.depth++; p.depth == maxNesting {
+		p.errorf("expressions are nested too deeply")
+		p.lexer.readPos = len(p.lexer.input)
+		p.lexer.readChar()
+		p.nextToken()
+		p.nextToken()
+	}
+}
+
+func (p *Parser) leave() { p.depth-- }
 
 // nextToken advances to the next token.
 func (p *Parser) nextToken() {
@@ -453,6 +474,8 @@ func (p *Parser) parseReturn() *Return {
 
 // parseKeywordSend parses keyword message sends (lowest precedence).
 func (p *Parser) parseKeywordSend() Expr {
+	p.enter()
+	defer p.leave()
 	receiver := p.parseBinarySendNoCascade()
 	if receiver == nil {
 		return nil
@@ -710,6 +733,8 @@ func (p *Parser) parseUnarySend() Expr {
 
 // parsePrimary parses primary expressions.
 func (p *Parser) parsePrimary() Expr {
+	p.enter()
+	defer p.leave()
 	switch p.curToken.Type {
 	case TokenInteger:
 		return p.parseInteger()
@@ -965,6 +990,8 @@ func (p *Parser) parseDictionaryLiteral() *DictionaryLiteral {
 }
 
 func (p *Parser) parseLiteralArrayElement() Expr {
+	p.enter()
+	defer p.leave()
 	switch p.curToken.Type {
 	case TokenInteger:
 		return p.parseInteger()

@@ -110,6 +110,9 @@ type heapHeader struct {
 func makeHeap(kind heapKind, p unsafe.Pointer) Value {
 	if k := &(*heapHeader)(p).kind; atomic.LoadUint64(k) != kind {
 		atomic.StoreUint64(k, kind)
+		if budgets.Load() != 0 { // it is new
+			allocatedInSandbox(p, int64(sizeOf(kind, p)))
+		}
 	}
 	return Value{hi: kind, ptr: p}
 }

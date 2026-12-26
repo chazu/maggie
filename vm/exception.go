@@ -18,6 +18,7 @@ type ExceptionHandler struct {
 	Block      Value             // the handler block, [:ex | ...]
 	FrameIndex int               // frame that sent on:do:
 	Prev       *ExceptionHandler // next handler out
+	limits     *restriction      // on the sender of on:do:, and so on the handler block
 }
 
 // ExceptionObject is an instance of Exception or a subclass.
@@ -216,6 +217,9 @@ func (vm *VM) bootstrapExceptionClasses() {
 	vm.RestrictedGlobalClass = vm.createClass("RestrictedGlobal", vm.ErrorClass)
 	vm.RemoteErrorClass = vm.createClass("RemoteError", vm.ErrorClass)
 
+	// LimitExceeded - a sandbox went over one of its limits; see budget
+	vm.LimitExceededClass = vm.createClass("LimitExceeded", vm.ErrorClass)
+
 	// NotFound - removing (or demanding) an element that is not present,
 	// e.g. Set>>remove: of an absent element. A programmer error per the
 	// failure doctrine (docs/CONVENTIONS.md §1); callers that expect absence
@@ -264,6 +268,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	vm.globals["TypeError"] = vm.classValue(vm.TypeErrorClass)
 	vm.globals["StackOverflow"] = vm.classValue(vm.StackOverflowClass)
 	vm.globals["RestrictedGlobal"] = vm.classValue(vm.RestrictedGlobalClass)
+	vm.globals["LimitExceeded"] = vm.classValue(vm.LimitExceededClass)
 	vm.globals["RemoteError"] = vm.classValue(vm.RemoteErrorClass)
 	vm.globals["NotFound"] = vm.classValue(vm.NotFoundClass)
 	vm.globals["KeyNotFound"] = vm.classValue(vm.KeyNotFoundClass)
@@ -315,7 +320,7 @@ func (vm *VM) registerExceptionPrimitives() {
 		return Nil
 	})
 	vm.WarningClass.AddMethod0(vm.Selectors, "defaultAction", func(v *VM, recv Value) Value {
-		fmt.Fprintln(os.Stderr, v.exceptionSummary(recv, exceptionOf(v, recv)))
+		v.printTo(os.Stderr, v.exceptionSummary(recv, exceptionOf(v, recv))+"\n")
 		return Nil
 	})
 	ex.AddMethod0(vm.Selectors, "isResumable", func(v *VM, recv Value) Value {
@@ -549,7 +554,7 @@ func (vm *VM) runHandler(interp *Interpreter, h *ExceptionHandler, exVal Value, 
 			}
 			panic(r)
 		}()
-		exit.value = vm.evaluateBlockCull(h.Block, []Value{exVal})
+		interp.withRights(h.limits, func() { exit.value = vm.evaluateBlockCull(h.Block, []Value{exVal}) })
 	}()
 
 	switch {
@@ -773,7 +778,7 @@ func (vm *VM) evaluateBlockWithHandler(block, selector, handlerBlock Value) Valu
 		return vm.SignalTypeError("on:do:", 1, "an exception class or set", selector)
 	}
 	interp := vm.currentInterpreter()
-	h := &ExceptionHandler{Selector: selector, Block: handlerBlock, FrameIndex: interp.fp, Prev: interp.exceptionHandlers}
+	h := &ExceptionHandler{Selector: selector, Block: handlerBlock, FrameIndex: interp.fp, Prev: interp.exceptionHandlers, limits: interp.rights()}
 	body := func() Value { return vm.valueOf(block, nil) }
 	for {
 		result, exit := vm.evaluateProtected(interp, h, body)

@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 )
@@ -23,7 +24,7 @@ func (vm *VM) registerDocstringPrimitives() {
 		if cls == nil {
 			return Nil
 		}
-		fmt.Println(FormatClassHelp(cls, v.Selectors))
+		v.printTo(os.Stdout, FormatClassHelp(cls, v.Selectors)+"\n")
 		return recv
 	})
 
@@ -49,7 +50,7 @@ func (vm *VM) registerDocstringPrimitives() {
 		if cls == nil {
 			return Nil
 		}
-		fmt.Println(FormatClassHelp(cls, v.Selectors))
+		v.printTo(os.Stdout, FormatClassHelp(cls, v.Selectors)+"\n")
 		return recv
 	})
 
@@ -76,11 +77,11 @@ func (vm *VM) registerDocstringPrimitives() {
 
 		m, owner := findMethodForHelp(cls, selName)
 		if m == nil {
-			fmt.Printf("%s does not understand #%s\n", cls.Name, selName)
+			v.printTo(os.Stdout, fmt.Sprintf("%s does not understand #%s\n", cls.Name, selName))
 			return Nil
 		}
 
-		fmt.Println(formatMethodHelpAny(owner, m))
+		v.printTo(os.Stdout, formatMethodHelpAny(owner, m)+"\n")
 		return recv
 	})
 

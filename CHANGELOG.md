@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.15.0 (2026-12-26) — Safety
+
+**The sandbox has fewer holes.** All of these let code in `forkSandboxed` do more
+than compute:
+- A block that a sandbox made got the rights of whoever evaluated it: a finalizer
+  that it set, or the sort block of a collection that it answered, could write
+  files. Blocks now keep the restrictions they were made under.
+- Such a block could also climb up the stack of its caller with `thisContext`, use
+  `Process current` and its mailbox, and set globals.
+- `Toml decodeFile:` read any file.
+- Deeply nested source, or TOML, used up Go's stack, which ends the whole program.
+  It is a `CompilationError` or a Failure now.
+- Processes that a sandbox had forked went on after it was terminated, as did
+  `ensure:` blocks that did not end.
+- `addDependent:` could be used to change what others see, and control characters
+  to do things to the terminal.
+
+**Sandboxes have limits.** New class `Sandbox`, with limits on memory, processes,
+output and time, and `evaluate:`, which answers a Result. `forkSandboxed` has the
+first three as well: 256 MB, 100 processes and 1 MB of output. A sandbox that goes
+over a limit is ended with all it has forked, and `wait` signals the new
+`LimitExceeded`.
+
+Changed: when the first process of a sandbox ends, so do the others in it. `*`
+signals if the result would have more than 2^26 bits, as `raisedTo:` did.
+
 ## 0.14.0 (2026-12-25) — The protocol for 1.0
 
 Every message of the library was looked at once more: is it needed, does its name

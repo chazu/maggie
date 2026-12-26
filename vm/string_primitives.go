@@ -3,6 +3,7 @@ package vm
 import (
 	"fmt"
 	"math/big"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -273,11 +274,11 @@ func (vm *VM) registerStringPrimitives() {
 	})
 
 	c.AddMethod0(s, "print", func(v *VM, recv Value) Value {
-		fmt.Print(v.getStringLike(recv))
+		v.printTo(os.Stdout, v.getStringLike(recv))
 		return recv
 	})
 	c.AddMethod0(s, "println", func(v *VM, recv Value) Value {
-		fmt.Println(v.getStringLike(recv))
+		v.printTo(os.Stdout, v.getStringLike(recv)+"\n")
 		return recv
 	})
 }

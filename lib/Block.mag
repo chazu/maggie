@@ -283,10 +283,15 @@ Block subclass: Object
   ```
 
   Touching anything else signals `RestrictedGlobal`, also in the processes that
-  this one forks. A sandboxed process may define globals for itself, and
-  evaluate source code, but cannot change classes. It can print. It can also
-  take all the time and memory that there are: `wait:ifTimeout:` and `terminate`
-  help against the first, nothing here against the second.
+  this one forks, and in the blocks that it makes, wherever they run later. A
+  sandboxed process may define globals for itself, and evaluate source code, but
+  cannot change classes. It can print.
+
+  When the process ends, or is terminated, so are those that it forked. Together
+  they may have 256 MB of objects, 100 processes at a time, and 1 MB of output.
+  With more, they end, and `wait` signals `LimitExceeded`. Nothing limits their
+  time: use `wait:ifTimeout:` and `terminate`, or a `Sandbox`, which can also set
+  other limits.
   """
   method: forkSandboxed ^<Process> ! <Process> [ <primitive> ]
 
@@ -312,5 +317,7 @@ Block subclass: Object
   use the `Compiler` on files either.
   """
   method: forkRestricted: restrictions <Array> ^<Process> ! <Process> [ <primitive> ]
+
+  method: primForkSandboxedWith: names limits: limits [ <primitive> ]
 
   method: isBlock ^<Boolean> [ ^true ]

@@ -21,6 +21,9 @@ func (vm *VM) registerTomlPrimitives() {
 	// Create TomlParseError exception class
 
 	decode := func(v *VM, source string) Value {
+		if nestedDeeply(source) {
+			return v.newFailureResult("toml: nested too deeply")
+		}
 		var data map[string]interface{}
 		if _, err := toml.Decode(source, &data); err != nil {
 			return v.newFailureResult(err.Error())
@@ -31,7 +34,9 @@ func (vm *VM) registerTomlPrimitives() {
 		return decode(v, v.stringArg("decode:", 1, source))
 	})
 	tomlClass.AddClassMethod1(vm.Selectors, "decodeFile:", func(v *VM, _, path Value) Value {
-		content, err := os.ReadFile(v.stringArg("decodeFile:", 1, path))
+		name := v.stringArg("decodeFile:", 1, path)
+		v.requireGlobal("File", "Toml decodeFile:")
+		content, err := os.ReadFile(name)
 		if err != nil {
 			return v.newFailureResult(err.Error())
 		}
@@ -51,6 +56,24 @@ func (vm *VM) registerTomlPrimitives() {
 		}
 		return v.registry.NewStringValue(buf.String())
 	})
+}
+
+// nestedDeeply reports whether source may nest arrays so deeply that decoding
+// them would use up Go's stack, which nothing can catch.
+func nestedDeeply(source string) bool {
+	depth := 0
+	for i := range len(source) {
+		switch source[i] {
+		case '[', '{':
+			depth++
+		case ']', '}':
+			depth--
+		}
+		if depth > 1000 {
+			return true
+		}
+	}
+	return false
 }
 
 // goMapToMaggieDictionary converts a Go map[string]interface{} to a Maggie Dictionary.

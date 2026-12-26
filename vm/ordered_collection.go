@@ -33,6 +33,7 @@ func newList(elements []Value) *ListObject {
 func (vm *VM) newListValue(c *Class, elements []Value) Value {
 	l := newList(elements)
 	l.setClass(c, vm.OrderedCollectionClass)
+	l.grew(nil)
 	return makeHeap(kindList, unsafe.Pointer(l))
 }
 
@@ -88,7 +89,9 @@ func (l *ListObject) Append(vs ...Value) {
 		clear(l.buf[n:])
 		l.buf, l.head = l.buf[:n], 0
 	}
+	old := l.buf
 	l.buf = append(l.buf, vs...)
+	l.grew(old)
 }
 
 // Insert adds an element so that it gets 0-based index i.
@@ -99,6 +102,7 @@ func (l *ListObject) Insert(i int, v Value) (size int, ok bool) {
 	if i < 0 || i > size {
 		return size, false
 	}
+	old := l.buf
 	if i <= size/2 {
 		if l.head == 0 {
 			room := size + 8
@@ -113,6 +117,7 @@ func (l *ListObject) Insert(i int, v Value) (size int, ok bool) {
 		copy(l.buf[l.head+i+1:], l.buf[l.head+i:])
 	}
 	l.buf[l.head+i] = v
+	l.grew(old)
 	return size, true
 }
 
@@ -141,5 +146,14 @@ func (l *ListObject) Remove(i int) (v Value, size int, ok bool) {
 func (l *ListObject) Replace(vs []Value) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	old := l.buf
 	l.buf, l.head = vs, 0
+	l.grew(old)
+}
+
+// grew reports the storage if it is not the old one any more.
+func (l *ListObject) grew(old []Value) {
+	if cap(l.buf) > 0 && (cap(old) == 0 || unsafe.SliceData(l.buf) != unsafe.SliceData(old)) {
+		allocated(unsafe.Pointer(unsafe.SliceData(l.buf)), cap(l.buf)*int(unsafe.Sizeof(Value{})))
+	}
 }

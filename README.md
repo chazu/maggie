@@ -27,8 +27,9 @@ sum println                                              "2870"
 - **Processes are cheap and real.** They run on all cores, and talk over channels
   with `select`, or send each other messages. Supervisors start them again when
   they fail.
-- **Code you do not trust runs in a sandbox.** `[...] forkSandboxed` sees the core
-  of the language and nothing else.
+- **Code you do not trust runs in a sandbox.** `Sandbox new evaluate: source` can
+  compute and nothing else, with limits on memory, time, processes and output.
+  Blocks that come out of it stay restricted.
 - **It spans machines.** `[...] forkOn: node` runs a block on another machine,
   with the classes it uses, in a sandbox there. Channels, messages and monitors
   work across the connection.

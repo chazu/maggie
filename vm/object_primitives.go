@@ -248,6 +248,7 @@ func (vm *VM) registerObjectPrimitives() {
 	// primAddDependent: adds a dependent to the receiver's dependents list.
 	// Uses identity (Value ==) to avoid duplicates.
 	c.AddMethod1(vm.Selectors, "primAddDependent:", func(v *VM, recv Value, dep Value) Value {
+		v.refuseRestricted("addDependent:")
 		v.dependentsMu.Lock()
 		deps := v.dependents[recv]
 		// Check for duplicate by identity
@@ -262,8 +263,17 @@ func (vm *VM) registerObjectPrimitives() {
 		return dep
 	})
 
+	// What everybody can name, such as 3 or a class, may have dependents that a
+	// restricted process has no business with.
+	ownDependents := func(v *VM, recv Value) {
+		if recv.ptr == nil || isClassValue(recv) {
+			v.refuseRestricted("the dependents of an object that others use too")
+		}
+	}
+
 	// primRemoveDependent: removes a dependent from the receiver's dependents list.
 	c.AddMethod1(vm.Selectors, "primRemoveDependent:", func(v *VM, recv Value, dep Value) Value {
+		ownDependents(v, recv)
 		v.dependentsMu.Lock()
 		deps := v.dependents[recv]
 		for i, d := range deps {
@@ -287,6 +297,7 @@ func (vm *VM) registerObjectPrimitives() {
 
 	// primDependents returns an Array of the receiver's dependents.
 	c.AddMethod0(vm.Selectors, "primDependents", func(v *VM, recv Value) Value {
+		ownDependents(v, recv)
 		v.dependentsMu.RLock()
 		deps := v.dependents[recv]
 		v.dependentsMu.RUnlock()
@@ -301,6 +312,7 @@ func (vm *VM) registerObjectPrimitives() {
 
 	// primReleaseDependents removes all dependents for the receiver.
 	c.AddMethod0(vm.Selectors, "primReleaseDependents", func(v *VM, recv Value) Value {
+		ownDependents(v, recv)
 		v.dependentsMu.Lock()
 		delete(v.dependents, recv)
 		v.dependentsMu.Unlock()
