@@ -220,6 +220,9 @@ func (vm *VM) bootstrapExceptionClasses() {
 	// LimitExceeded - a sandbox went over one of its limits; see budget
 	vm.LimitExceededClass = vm.createClass("LimitExceeded", vm.ErrorClass)
 
+	// PermissionDenied - the program may not use that; see Permissions
+	vm.PermissionDeniedClass = vm.createClass("PermissionDenied", vm.ErrorClass)
+
 	// NotFound - removing (or demanding) an element that is not present,
 	// e.g. Set>>remove: of an absent element. A programmer error per the
 	// failure doctrine (docs/CONVENTIONS.md §1); callers that expect absence
@@ -269,6 +272,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	vm.globals["StackOverflow"] = vm.classValue(vm.StackOverflowClass)
 	vm.globals["RestrictedGlobal"] = vm.classValue(vm.RestrictedGlobalClass)
 	vm.globals["LimitExceeded"] = vm.classValue(vm.LimitExceededClass)
+	vm.globals["PermissionDenied"] = vm.classValue(vm.PermissionDeniedClass)
 	vm.globals["RemoteError"] = vm.classValue(vm.RemoteErrorClass)
 	vm.globals["NotFound"] = vm.classValue(vm.NotFoundClass)
 	vm.globals["KeyNotFound"] = vm.classValue(vm.KeyNotFoundClass)

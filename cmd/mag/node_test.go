@@ -20,7 +20,7 @@ import (
 // The tests of docs/distribution.md, between processes of their own. Each
 // process is this test binary, which TestMain turns into mag.
 func TestMain(m *testing.M) {
-	if os.Getenv("TEST_AS_MAG") != "" {
+	if os.Getenv("TEST_AS_MAG") != "" || os.Args[0] == vm.IsolatedWorkerName {
 		main()
 	}
 	os.Exit(m.Run())
@@ -66,7 +66,7 @@ type testProcess struct {
 
 func (n *testNode) start(args ...string) *testProcess {
 	n.t.Helper()
-	p := &testProcess{t: n.t, cmd: exec.Command(os.Args[0], args...), errors: &strings.Builder{}}
+	p := &testProcess{t: n.t, cmd: exec.Command(os.Args[0], append([]string{"--allow-net"}, args...)...), errors: &strings.Builder{}}
 	p.cmd.Dir = n.dir
 	p.cmd.Env = append(os.Environ(), "TEST_AS_MAG=1")
 	p.cmd.Stderr = p.errors

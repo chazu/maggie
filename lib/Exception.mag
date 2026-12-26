@@ -495,6 +495,21 @@ LimitExceeded subclass: Error
 
 
 """
+The program tried to use something that nobody allowed it to: a file, an address
+on the network, another program, or an environment variable. A program may use
+none of these unless a flag such as `--allow-read=data` says so, or the
+`[permissions]` in the `maggie.toml` of its project. See `Guide11Projects`.
+
+The description says what it was, and which flag would allow it.
+
+```test
+[File exists: '/etc/passwd'] on: PermissionDenied do: [:e | false] >>> true
+```
+"""
+PermissionDenied subclass: Error
+
+
+"""
 Another node could not do what it was asked, or the connection to it was lost.
 
 ```test

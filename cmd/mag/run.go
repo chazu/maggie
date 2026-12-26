@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/chazu/maggie/compiler"
 	"github.com/chazu/maggie/manifest"
 	"github.com/chazu/maggie/pipeline"
 	"github.com/chazu/maggie/vm"
@@ -22,7 +21,7 @@ func handleRunCommand(args []string, verbose bool) {
 				{"mag run", "Run the default entry point"},
 				{"mag run -t server", "Run the 'server' target"},
 			}),
-			"\nRuns the entry point defined in maggie.toml or the named target.\n",
+			"\nRuns the entry point defined in maggie.toml or the named target.\n"+permissionsUsage,
 		)
 	}
 
@@ -79,7 +78,8 @@ func handleRunCommand(args []string, verbose bool) {
 	}
 	vmInst.ReRegisterNilPrimitives()
 	vmInst.ReRegisterBooleanPrimitives()
-	vmInst.UseGoCompiler(compiler.Compile)
+	wireVM(vmInst, false)
+	vmInst.SetPermissions(permissionsFor(m))
 
 	// Compile using target configuration
 	pipe := &pipeline.Pipeline{

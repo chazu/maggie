@@ -29,7 +29,7 @@ terminated, and no time at all when it went over a limit.
 Memory is measured by sampling, so take the limit as a rough one. A single
 message to a built-in class cannot be interrupted, so it may finish after its
 time is up. All of this keeps mistakes and pranks from doing harm. It is still
-the same program, though.
+the same program, though: against someone who means it, use `evaluateIsolated:`.
 """
 Sandbox subclass: Object
   instanceVars: names memory processes output time
@@ -144,6 +144,31 @@ Sandbox subclass: Object
       ^[Success with: (self fork: [Compiler evaluate: source]) wait]
           on: Error
           do: [:e | Failure with: e description]
+  ]
+
+  """
+  Evaluate source code like `evaluate:` does, but in a process of the operating
+  system, which has given up all access to files, to the network and to other
+  processes before it looks at the code. Use this for code whose author may mean
+  harm: a mistake in Maggie does not let it out.
+
+  It cannot use anything that you `allow:`, and only data can come back: numbers,
+  characters, strings, symbols, dates, and collections and Results of such. What it
+  prints appears when it is done. Starting the process takes some hundredths of a
+  second.
+
+  Linux is the only system so far where this works. On others the answer is a
+  Failure, and nothing is evaluated.
+
+  ```example
+  s := Sandbox new time: 1000.
+  s evaluateIsolated: '(1 to: 5) collect: [:n | n * n]'.  "Success(#(1 4 9 16 25))"
+  s evaluateIsolated: '[3]'.  "Failure('a Block cannot leave an isolated sandbox')"
+  ```
+  """
+  method: evaluateIsolated: source <String> ^<Result> ! <Process> [
+      names isEmpty ifFalse: [self error: 'an isolated sandbox cannot use ', names printString].
+      ^Compiler primEvaluateIsolated: source limits: {memory. processes. output. time}
   ]
 
   """

@@ -1,4 +1,4 @@
 // Package version holds the Maggie toolchain version constant.
 package version
 
-const Version = "0.15.0"
+const Version = "0.16.0"

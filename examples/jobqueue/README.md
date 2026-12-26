@@ -4,7 +4,7 @@ Clients post expressions over HTTP; a pool of workers evaluates them.
 
 ```bash
 cd examples/jobqueue
-mag -m JobQueue::Main.start -- 8080
+mag -m JobQueue::Main.start
 curl -d '(1 to: 100) inject: 0 into: [:a :b | a + b]' localhost:8080/jobs
 curl 'localhost:8080/jobs/1?wait=1000'
 ```

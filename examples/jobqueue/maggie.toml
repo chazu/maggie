@@ -12,3 +12,8 @@ entry = "JobQueue::Main.start"
 dirs = ["test"]
 entry = "JobQueue::Soak.test"
 timeout = 60000
+
+# All that it may use outside itself. To listen at another port, say so with
+# --allow-net=:9000 when you run it.
+[permissions]
+net = [":8080", ":0", "localhost"]

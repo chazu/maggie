@@ -23,3 +23,7 @@ extra-dirs = ["tools"]
 [scripts]
 prebuild = "echo Building multi-target project..."
 postbuild = "echo Build complete!"
+
+# Scripts are commands of a shell, which nobody runs unasked.
+[permissions]
+run = ["sh"]

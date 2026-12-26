@@ -16,3 +16,7 @@ timeout = 10000
 [scripts]
 pretest = "echo Running tests..."
 posttest = "echo Tests complete!"
+
+# Scripts are commands of a shell, which nobody runs unasked.
+[permissions]
+run = ["sh"]

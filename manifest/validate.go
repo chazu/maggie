@@ -17,6 +17,10 @@ func (m *Manifest) Validate(toolVersion string) error {
 		}
 	}
 
+	if err := m.validatePermissions(); err != nil {
+		return err
+	}
+
 	// Validate dependency ref exclusivity
 	allDeps := make(map[string]Dependency)
 	for k, v := range m.Dependencies {

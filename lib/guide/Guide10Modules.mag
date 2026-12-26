@@ -344,6 +344,7 @@ Guide10Modules subclass: Object
     method source text in the image.
   - **[test]** -- test directories, entry point, and timeout.
   - **[scripts]** -- lifecycle hooks (prebuild, postbuild, pretest, posttest).
+  - **[permissions]** -- what the program may use outside itself.
   - **[[target]]** -- multiple build targets with per-target entry points,
     source dirs, and go-wrap configuration.
 

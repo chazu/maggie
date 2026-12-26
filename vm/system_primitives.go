@@ -23,14 +23,18 @@ func (vm *VM) registerSystemPrimitives() {
 	})
 
 	sysClass.AddClassMethod1(vm.Selectors, "env:", func(v *VM, recv Value, keyVal Value) Value {
-		value, ok := os.LookupEnv(v.stringArg("env:", 1, keyVal))
+		name := v.stringArg("env:", 1, keyVal)
+		v.mayKnow(name)
+		value, ok := os.LookupEnv(name)
 		if !ok {
 			return v.SignalKeyNotFound("env:", keyVal)
 		}
 		return v.registry.NewStringValue(value)
 	})
 	sysClass.AddClassMethod2(vm.Selectors, "env:ifAbsent:", func(v *VM, recv, keyVal, block Value) Value {
-		value, ok := os.LookupEnv(v.stringArg("env:ifAbsent:", 1, keyVal))
+		name := v.stringArg("env:ifAbsent:", 1, keyVal)
+		v.mayKnow(name)
+		value, ok := os.LookupEnv(name)
 		if !ok {
 			return v.evaluateBlock(block, nil)
 		}

@@ -67,6 +67,11 @@ entry = "Main.start"
 # dirs = ["test"]
 # entry = "TestRunner.run"
 
+# What the program may use outside itself; without this, nothing.
+# [permissions]
+# read = ["data"]
+# net = ["api.example.com"]
+
 # [scripts]
 # prebuild = "mag fmt --check"
 

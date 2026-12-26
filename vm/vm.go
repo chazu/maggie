@@ -1,8 +1,10 @@
 package vm
 
 import (
+	"context"
 	"fmt"
 	"maps"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,6 +67,8 @@ type VM struct {
 	// Late-bound fields (atomics + freeze flag). Embedded as a value so
 	// every VM instance gets its own atomics — see late_bound.go.
 	lateBoundFields
+
+	isolatedWorker func(context.Context) *exec.Cmd // see SetIsolatedWorker
 
 	// Global tables
 	Selectors *SelectorTable // selector name -> ID
@@ -139,6 +143,7 @@ type VM struct {
 	StackOverflowClass          *Class
 	RestrictedGlobalClass       *Class
 	LimitExceededClass          *Class
+	PermissionDeniedClass       *Class
 	RemoteErrorClass            *Class
 	CompilationErrorClass       *Class
 	NotFoundClass               *Class

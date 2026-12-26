@@ -45,7 +45,8 @@ type ExternalProcessObject struct {
 // Answers a nil cmd if p was already started or the child failed to start
 // (the failure is already recorded); otherwise the caller must c.Wait() and
 // then finish().
-func (p *ExternalProcessObject) begin(ctx context.Context, cancel context.CancelFunc) (c *exec.Cmd, stdout, stderr *bytes.Buffer) {
+func (p *ExternalProcessObject) begin(v *VM, ctx context.Context, cancel context.CancelFunc) (c *exec.Cmd, stdout, stderr *bytes.Buffer) {
+	v.mayRun(p.command, p.dir)
 	p.mu.Lock()
 	if p.started {
 		p.mu.Unlock()
@@ -167,6 +168,7 @@ func (vm *VM) registerExecPrimitives() {
 		cmd := v.stringArg("run:args:", 1, cmdVal)
 		args := v.stringsArg("run:args:", 2, argsVal)
 
+		v.mayRun(cmd, "")
 		c := exec.Command(cmd, args...)
 		c.Env = os.Environ()
 		var stdout, stderr bytes.Buffer
@@ -223,8 +225,7 @@ func (vm *VM) registerExecPrimitives() {
 	// run — Run synchronously, return self (stdout/stderr/exitCode available after)
 	epClass.AddMethod0(vm.Selectors, "run", func(v *VM, recv Value) Value {
 		p := v.extProcessReceiver(recv)
-		//lint:ignore SA1012 a nil ctx means run without cancellation
-		if c, stdout, stderr := p.begin(nil, nil); c != nil {
+		if c, stdout, stderr := p.begin(v, nil, nil); c != nil {
 			err := c.Wait()
 			p.finish(stdout.String(), stderr.String(), err, false)
 		}
@@ -238,7 +239,7 @@ func (vm *VM) registerExecPrimitives() {
 
 		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(ms)*time.Millisecond)
 		defer cancel()
-		if c, stdout, stderr := p.begin(ctx, cancel); c != nil {
+		if c, stdout, stderr := p.begin(v, ctx, cancel); c != nil {
 			err := c.Wait()
 			p.finish(stdout.String(), stderr.String(), err, ctx.Err() == context.DeadlineExceeded)
 		}
@@ -248,8 +249,7 @@ func (vm *VM) registerExecPrimitives() {
 	// start — Start asynchronously, return self
 	epClass.AddMethod0(vm.Selectors, "start", func(v *VM, recv Value) Value {
 		p := v.extProcessReceiver(recv)
-		//lint:ignore SA1012 a nil ctx means run without cancellation
-		if c, stdout, stderr := p.begin(nil, nil); c != nil {
+		if c, stdout, stderr := p.begin(v, nil, nil); c != nil {
 			// Wait in a goroutine to capture output
 			go func() {
 				err := c.Wait()

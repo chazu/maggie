@@ -95,6 +95,7 @@ func (vm *VM) registerNodeClassPrimitives() {
 		if ctx == nil {
 			ctx = context.Background()
 		}
+		v.mayConnect(at)
 		n, err := v.ConnectNode(ctx, at)
 		v.abortIfKilled()
 		return result(v, func() Value { return n.toValue() }, err)
@@ -104,6 +105,7 @@ func (vm *VM) registerNodeClassPrimitives() {
 		if !ok {
 			return Nil
 		}
+		v.mayConnect(at)
 		bound, err := v.ListenForNodes(at)
 		return result(v, func() Value { return v.registry.NewStringValue(bound) }, err)
 	})

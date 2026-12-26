@@ -2,10 +2,12 @@ package vm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -47,12 +49,13 @@ type HttpServerObject struct {
 	mu       sync.Mutex
 }
 
-func (s *HttpServerObject) listen() error {
+func (s *HttpServerObject) listen(v *VM) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.listener != nil {
 		return nil
 	}
+	v.mayConnect(s.server.Addr)
 	l, err := net.Listen("tcp", s.server.Addr)
 	if err != nil {
 		return fmt.Errorf("HttpServer (port %d): %w", s.port, err)
@@ -290,7 +293,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if !strings.HasSuffix(urlPath, "/") {
 			urlPath = urlPath + "/"
 		}
-		fileServer := http.FileServer(http.Dir(dirPath))
+		fileServer := http.FileServer(servedFiles{v, v.mayRead(dirPath)})
 		srv.mux.Handle(urlPath, http.StripPrefix(urlPath, fileServer))
 		return recv
 	})
@@ -442,7 +445,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if srv == nil {
 			return v.signalNotHttpServer("listen")
 		}
-		if err := srv.listen(); err != nil {
+		if err := srv.listen(v); err != nil {
 			return v.newFailureResult(err.Error())
 		}
 		return v.newSuccessResult(recv)
@@ -456,7 +459,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if srv == nil {
 			return v.signalNotHttpServer("start")
 		}
-		if err := srv.listen(); err != nil {
+		if err := srv.listen(v); err != nil {
 			return v.newFailureResult(err.Error())
 		}
 		srv.mu.Lock()
@@ -686,10 +689,10 @@ func (vm *VM) registerHttpPrimitives() {
 	httpClientClass.AddMethod4(vm.Selectors, "request:url:body:headers:", func(v *VM, recv Value, methodVal, urlVal, bodyVal, headersVal Value) Value {
 		const selector = "request:url:body:headers:"
 		headers := v.stringMapArg(selector, 4, headersVal)
-		method, url := v.stringArg(selector, 1, methodVal), v.stringArg(selector, 2, urlVal)
-		failure := func(err error) Value { return v.newFailureResult(method + " " + url + ": " + err.Error()) }
+		method, address := v.stringArg(selector, 1, methodVal), v.stringArg(selector, 2, urlVal)
+		failure := func(err error) Value { return v.newFailureResult(method + " " + address + ": " + err.Error()) }
 
-		req, err := http.NewRequest(method, url, strings.NewReader(v.stringArg(selector, 3, bodyVal)))
+		req, err := http.NewRequest(method, address, strings.NewReader(v.stringArg(selector, 3, bodyVal)))
 		if err != nil {
 			return failure(err)
 		}
@@ -699,9 +702,25 @@ func (vm *VM) registerHttpPrimitives() {
 		if ctx := v.killCtx(); ctx != nil {
 			req = req.WithContext(ctx)
 		}
-		resp, err := v.vmGetHttpClient(recv).client.Do(req)
+		v.mayRequest(req.URL)
+		client := *v.vmGetHttpClient(recv).client
+		var elsewhere *url.URL
+		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if !v.permissions.Load().allowsAddress(addressOf(next.URL)) {
+				elsewhere = next.URL
+				return errors.New("it redirects to where this program may not go")
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+		resp, err := client.Do(req)
 		if err != nil {
 			v.abortIfKilled()
+			if elsewhere != nil {
+				v.mayRequest(elsewhere)
+			}
 			return failure(err)
 		}
 		defer resp.Body.Close()

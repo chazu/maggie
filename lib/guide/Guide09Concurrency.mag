@@ -602,6 +602,16 @@ Guide09Concurrency subclass: Object
   run value: 'File exists: ''/etc/passwd''' >>> #RestrictedGlobal
   ```
 
+  All this happens in your program, and so depends on Maggie having no mistakes
+  that somebody could use to get out. Where that is not good enough, let an
+  operating system stand guard as well: `evaluateIsolated:` does the same as
+  `evaluate:`, but in another process, which cannot open a file or a connection
+  even if the code takes it over. Only data can come back from there.
+
+  ```example
+  (s evaluateIsolated: '6 * 7') value    "=> 42"
+  ```
+
   Restrictions belong to code. A block that was made in a sandbox keeps them,
   wherever it runs, so you can use what a sandbox answers.
 

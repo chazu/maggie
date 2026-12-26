@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.16.0 (2026-12-26) — Permissions
+
+**Programs can use nothing outside themselves unless you allow it.** That is files,
+the network, other programs and environment variables, for `mag file.mag`, `-m`,
+`run`, `test`, `doctest` and executables from `mag build`. Allow it with flags, such
+as `--allow-read=data --allow-net=api.example.com`, or `-A` for everything, or with
+`[permissions]` in `maggie.toml`. If there are flags, only they count. What is not
+allowed signals the new `PermissionDenied`, which says which flag is missing. The
+REPL is as before. The guide's chapter on projects has the details.
+
+The `[scripts]` in `maggie.toml` need permission as well: `run = ["sh"]`. Before,
+`mag test` in a project that you had just cloned ran whatever it said there.
+
+**`Sandbox>>evaluateIsolated:`** evaluates source in a process of its own, for code
+that means harm. Before it looks at the code, that process gives up all system
+calls but those that computing takes, so it can open no file or connection even if
+the code takes over the virtual machine. Only data can come back. This works on
+Linux; elsewhere the answer is a Failure.
+
+`mag run` and `mag test` can use nodes, `Compiler fileIn:` and wrapped Go packages,
+which only worked with `mag -m`.
+
 ## 0.15.0 (2026-12-26) — Safety
 
 **The sandbox has fewer holes.** All of these let code in `forkSandboxed` do more

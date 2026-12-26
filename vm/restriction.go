@@ -112,7 +112,7 @@ var sandboxGlobals = nameSet(`
 	Character Class Collection CompilationError CompiledMethod Compiler Context DateTime Dictionary Error
 	Exception ExceptionSet Failure False Float Fraction Future Halt IdentityDictionary IllegalResumeAttempt
 	Integer Interval Json JsonReader JsonWriter KeyNotFound LimitExceeded Magnitude MailboxMessage Message MessageNotUnderstood
-	Metaclass Mutex NotFound Notification Number Object OrderedCollection Point PrimitiveError Process Proquint
+	Metaclass Mutex NotFound Notification Number Object OrderedCollection PermissionDenied Point PrimitiveError Process Proquint
 	Random ReadStream ReadWriteStream Regex RemoteChannel RemoteError RemoteProcess RestrictedGlobal Result Sandbox
 	Semaphore SequenceableCollection Set Sha256 SmallInteger SortedCollection StackOverflow Stream String
 	SubclassResponsibility SubscriptOutOfBounds Success Symbol Toml Transcript True TypeError UndefinedObject
@@ -231,12 +231,17 @@ func (vm *VM) registerRestrictionPrimitives() {
 	})
 	// limits: memory in bytes, processes, output in bytes, time in milliseconds
 	c.AddMethod2(vm.Selectors, "primForkSandboxedWith:limits:", func(v *VM, recv, names, limits Value) Value {
-		n := v.collectionElements("primForkSandboxedWith:limits:", limits)
-		return v.forkSandboxed("fork:", recv, names, sandboxLimits{
-			memory: n[0].SmallInt(), processes: n[1].SmallInt(), output: n[2].SmallInt(),
-			time: time.Duration(n[3].SmallInt()) * time.Millisecond,
-		})
+		return v.forkSandboxed("fork:", recv, names, v.sandboxLimits("fork:", limits))
 	})
+}
+
+// sandboxLimits reads the limits that a Sandbox passes.
+func (vm *VM) sandboxLimits(selector string, limits Value) sandboxLimits {
+	n := vm.collectionElements(selector, limits)
+	return sandboxLimits{
+		memory: n[0].SmallInt(), processes: n[1].SmallInt(), output: n[2].SmallInt(),
+		time: time.Duration(n[3].SmallInt()) * time.Millisecond,
+	}
 }
 
 // printTo writes text for the code that runs. If that is restricted, it can not

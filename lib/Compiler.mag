@@ -53,6 +53,8 @@ Compiler subclass: Object
 
   # --- Globals ---
 
+  classMethod: primEvaluateIsolated: source limits: limits [ <primitive> ]
+
   """
   Answer the value of a global. Signal KeyNotFound if there is none.
 

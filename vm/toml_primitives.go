@@ -36,7 +36,7 @@ func (vm *VM) registerTomlPrimitives() {
 	tomlClass.AddClassMethod1(vm.Selectors, "decodeFile:", func(v *VM, _, path Value) Value {
 		name := v.stringArg("decodeFile:", 1, path)
 		v.requireGlobal("File", "Toml decodeFile:")
-		content, err := os.ReadFile(name)
+		content, err := os.ReadFile(v.mayRead(name))
 		if err != nil {
 			return v.newFailureResult(err.Error())
 		}

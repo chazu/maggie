@@ -1,5 +1,5 @@
-"Two kinds of failure. What a caller has to expect, such as a missing file, is a
- Result. What only a mistake can cause, such as a bad index, is an exception."
+"Two kinds of failure. What a caller has to expect, such as text that is no JSON, is
+ a Result. What only a mistake can cause, such as a bad index, is an exception."
 | parse |
 parse := [:text |
   text parseInteger onSuccess: [:n | ('twice ' , text , ' is ' , (n * 2) printString) println]
@@ -7,7 +7,7 @@ parse := [:text |
 ].
 parse value: '21'.
 parse value: 'twenty-one'.
-(File readFileContents: '/no/such/file') isFailure println.
+(Json decode: '{') isFailure println.
 
 "map: works on a success and hands a failure on."
 ('6' parseInteger map: [:n | n * 7]) value println.

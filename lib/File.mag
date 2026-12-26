@@ -1,6 +1,9 @@
 """
 Files, directories and paths. All the methods are on the class side.
 
+A program may use files only if somebody allows it, with `--allow-read=data` or
+`[permissions]` in `maggie.toml`. If not, these methods signal `PermissionDenied`.
+
 What may fail answers a Result: a Success with the answer, or a Failure with the
 reason. A path is a String.
 

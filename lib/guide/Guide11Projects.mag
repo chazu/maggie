@@ -23,12 +23,15 @@ Guide11Projects subclass: Object
   root. This is the single source of truth for how the project is built,
   what it depends on, and where its source lives.
 
-  The manifest has four main sections:
+  The manifest has these main sections:
 
   - `[project]` -- name, namespace, and version
   - `[source]` -- where to find source files and the entry point
   - `[dependencies]` -- external libraries the project uses
   - `[image]` -- settings for image persistence
+
+  A fifth, `[permissions]`, says what the program may use outside itself. Without
+  it, that is nothing.
 
   Here is a minimal manifest:
 
@@ -419,8 +422,69 @@ Guide11Projects subclass: Object
   Scripts run via `sh -c` in the project directory. If a prebuild or
   pretest script fails (non-zero exit), the build or test is aborted.
   Postbuild and posttest failures are reported as warnings.
+
+  They run only if the project may run `sh`: see the next section.
   """
   method: s06c_scriptHooks [
+      "This section is prose-only. No runnable example needed."
+      ^nil
+  ]
+
+  """
+  ## Permissions
+
+  A program can compute and print. It can use nothing outside itself unless
+  somebody allows it: no files, network, other programs or environment variables.
+  That holds for `mag file.mag`, `mag -m`, `mag run`, `mag test` and `mag doctest`
+  alike, and for all the code in the program, whoever wrote it. So you can run
+  what you have not read, and know what it can do at worst.
+
+  The project says what it needs:
+
+  ```example
+  [permissions]
+  read = ["data", "/etc/hosts"]      # files, and what is in directories
+  write = ["data/out"]               # to make, change and delete them
+  net = ["api.example.com", "*.example.org", "localhost:5432", ":8080"]
+  run = ["git"]                      # other programs
+  env = ["HOME"]                     # environment variables
+  ```
+
+  `true` instead of a list allows all of a kind. Paths start at the folder of
+  `maggie.toml`. A host means any port of it, and `:8080` to listen at that port.
+
+  Whoever runs the program can say something else. If there are any flags, only
+  they count:
+
+  ```example
+  mag report.mag --allow-read=data --allow-net=api.example.com
+  mag test --allow-write=/tmp        # nothing but that, whatever maggie.toml says
+  mag -A report.mag                  # everything
+  ```
+
+  Using what is not allowed signals `PermissionDenied`, whose text says which flag
+  would allow it. It is not a Failure, not even for `File readFileContents:`: the
+  file may be there, and the program would draw the wrong conclusion.
+
+  Some things to know:
+
+  - Links do not lead out of a directory: it is the place where a file really is
+    that counts.
+  - `write` for a directory does not include a `maggie.toml` in it, so that a
+    program cannot give itself permissions. Neither `read` nor `write` includes
+    `.maggie`, which has the key of the node. Name these to allow them.
+  - Another program can do all that you can, so `run` can amount to everything.
+    Allow only programs that do one thing.
+  - Go packages from `[go-wrap]` do as they like. Nobody asks them.
+  - What you type at the REPL may use everything, as may your `~/.maggierc`, unless
+    there are flags.
+  - `mag build` puts the permissions into the executable. Their paths then start
+    at the folder where it runs.
+
+  Permissions are for a whole program. To run some code with fewer rights than the
+  rest, use a `Sandbox`.
+  """
+  method: s06e_permissions [
       "This section is prose-only. No runnable example needed."
       ^nil
   ]
@@ -733,6 +797,11 @@ Guide11Projects subclass: Object
 
   [scripts]
   prebuild = "mag fmt --check"
+
+  [permissions]
+  read = ["data"]
+  net = ["api.example.com"]
+  run = ["sh"]                  # for the script
   ```
 
   And the corresponding project layout:

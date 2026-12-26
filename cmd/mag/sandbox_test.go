@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -259,5 +260,40 @@ func TestSandboxOutputIsHarmless(t *testing.T) {
 	})
 	if strings.ContainsAny(out, "\x1b\u202e") {
 		t.Errorf("a sandbox printed %q", out)
+	}
+}
+
+func TestSandboxIsolated(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux can isolate a sandbox")
+	}
+	v := newTestVM(t)
+	v.SetIsolatedWorker(vm.IsolatedWorker)
+	for source, want := range map[string]string{
+		"6 * 7": "Success(42)",
+		`{1/3. 2 raisedTo: 100. 3.5. $a. #sym. 'str'. nil. 1->2. Set new add: 3; yourself. (Dictionary new) at: 1 put: 2; yourself. 1 to: 5. 3@4. '12' parseInteger}`: `Success(#((1/3) 1267650600228229401496703205376 3.5 $a #sym 'str' nil 1->2 a Set(3) a Dictionary(1->2) (1 to: 5) 3@4 Success(12)))`,
+		"[3]":                     "Failure('a Block cannot leave an isolated sandbox')",
+		"#(1) copyWith: [:x | x]": "Failure('a Block cannot leave an isolated sandbox')",
+		"Error new":               "Failure('an Error cannot leave an isolated sandbox')",
+		"1 / 0":                   "Failure('ZeroDivide: division by zero')",
+		"[true] whileTrue":        "Failure('LimitExceeded: the sandbox needed more than 1000 milliseconds')",
+		"Array new: 100000000":    "Failure('LimitExceeded: the sandbox needed more than 50000000 bytes of memory')",
+		"((1 to: 50) collect: [:n | [n * n] fork]) inject: 0 into: [:a :p | a + p wait]": "Success(42925)",
+		"File":                              "Failure('RestrictedGlobal: access to restricted global ''File'' (read) from a restricted process')",
+		"Sandbox new evaluateIsolated: '3'": "Failure('RestrictedGlobal: an isolated sandbox is not for a restricted process')",
+	} {
+		t.Run(source, func(t *testing.T) {
+			program := fmt.Sprintf("(Sandbox new time: 1000; memory: 50000000; evaluateIsolated: '%s') printString", strings.ReplaceAll(source, "'", "''"))
+			if got := evaluate(t, v, program); got != "'"+strings.ReplaceAll(want, "'", "''")+"'" {
+				t.Errorf("answers %s, want %s", got, want)
+			}
+		})
+	}
+
+	// Terminating whoever waits for it ends it.
+	start := time.Now()
+	evaluate(t, v, "| p | p := [Sandbox new evaluateIsolated: '[true] whileTrue'] fork. Process sleep: 200. p terminate. [p wait] on: Error do: [:e | nil]")
+	if time.Since(start) > 5*time.Second {
+		t.Errorf("it took %v", time.Since(start))
 	}
 }

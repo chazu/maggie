@@ -51,5 +51,5 @@ Hello, Charlie!
 	run("testing", "../../examples/testing", "Running tests...\nAll tests passed!\nTests complete!\n", "test")
 	run("jobqueue", "../../examples/jobqueue", "All was well.\n", "test")
 	run("multi-target", "../../examples/multi-target", "CLI tool running!\n", "-m", "MultiTarget::CLI.main")
-	run("cli", "../../examples/cli", "Hello, Ann\n", "demo.mag", "-m", "CliDemo::Main.start", "--", "greet", "--name", "Ann")
+	run("cli", "../../examples/cli", "Hello, Ann\n", "demo.mag", "--allow-env=PP_DEMO_GREETING", "-m", "CliDemo::Main.start", "--", "greet", "--name", "Ann")
 }

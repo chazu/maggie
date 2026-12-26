@@ -151,11 +151,17 @@ func (vm *VM) registerCompilerPrimitives() {
 		return result
 	})
 
+	// limits: memory in bytes, processes, output in bytes, time in milliseconds
+	compilerClass.AddClassMethod2(vm.Selectors, "primEvaluateIsolated:limits:", func(v *VM, recv Value, source, limits Value) Value {
+		const selector = "evaluateIsolated:"
+		return v.evaluateIsolated(v.stringArg(selector, 1, source), v.sandboxLimits(selector, limits))
+	})
+
 	// The operations on files answer a Result.
 
 	compilerClass.AddClassMethod1(vm.Selectors, "fileIn:", func(v *VM, recv Value, pathVal Value) Value {
 		v.refuseRestricted("Compiler fileIn:")
-		n, err := v.FileIn(v.stringArg("fileIn:", 1, pathVal))
+		n, err := v.FileIn(v.mayRead(v.stringArg("fileIn:", 1, pathVal)))
 		if err != nil {
 			return v.newFailureResult(err.Error())
 		}
@@ -164,7 +170,7 @@ func (vm *VM) registerCompilerPrimitives() {
 
 	compilerClass.AddClassMethod1(vm.Selectors, "fileInAll:", func(v *VM, recv Value, pathVal Value) Value {
 		v.refuseRestricted("Compiler fileInAll:")
-		n, err := v.FileInAll(v.stringArg("fileInAll:", 1, pathVal))
+		n, err := v.FileInAll(v.mayRead(v.stringArg("fileInAll:", 1, pathVal)))
 		if err != nil {
 			return v.newFailureResult(err.Error())
 		}
@@ -182,7 +188,7 @@ func (vm *VM) registerCompilerPrimitives() {
 				return v.SignalPrimitiveError("fileOut:to:", "there is no class "+name)
 			}
 		}
-		if err := os.WriteFile(v.stringArg("fileOut:to:", 2, pathVal), []byte(FileOutClass(class, v.Selectors)), 0644); err != nil {
+		if err := os.WriteFile(v.mayWrite(v.stringArg("fileOut:to:", 2, pathVal)), []byte(FileOutClass(class, v.Selectors)), 0644); err != nil {
 			return v.newFailureResult(err.Error())
 		}
 		return v.newSuccessResult(pathVal)
@@ -195,6 +201,7 @@ func (vm *VM) registerCompilerPrimitives() {
 		if len(sources) == 0 {
 			return v.SignalPrimitiveError("fileOutNamespace:to:", "there are no classes in "+namespace)
 		}
+		dir = v.mayWrite(dir)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			return v.newFailureResult(err.Error())
 		}
@@ -208,7 +215,7 @@ func (vm *VM) registerCompilerPrimitives() {
 
 	compilerClass.AddClassMethod1(vm.Selectors, "saveImage:", func(v *VM, recv Value, pathVal Value) Value {
 		v.refuseRestricted("Compiler saveImage:")
-		if err := v.SaveImageAtomic(v.stringArg("saveImage:", 1, pathVal)); err != nil {
+		if err := v.SaveImageAtomic(v.mayWrite(v.stringArg("saveImage:", 1, pathVal))); err != nil {
 			return v.newFailureResult(err.Error())
 		}
 		return v.newSuccessResult(pathVal)

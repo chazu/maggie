@@ -32,6 +32,7 @@ type Manifest struct {
 	Scripts         ScriptsConfig         `toml:"scripts"`
 	Targets         []TargetConfig        `toml:"target"`
 	Runtime         RuntimeConfig         `toml:"runtime"`
+	Permissions     map[string]Grant      `toml:"permissions"` // by kind
 
 	// Dir is the directory containing the maggie.toml file (set at load time).
 	Dir string `toml:"-"`

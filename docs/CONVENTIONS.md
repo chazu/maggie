@@ -54,7 +54,10 @@ Otherwise absence, closure, and timeout get explicit variants or exceptions:
 
 **Sanctioned rule, no exceptions:** restricted globals (`forkRestricted:`)
 signal a catchable `RestrictedGlobal` error instead of silently resolving
-to nil (Guide09 documents the pattern).
+to nil (Guide09 documents the pattern). `PermissionDenied` follows the same
+rule, also where a method answers a Result: what is denied has not failed, and
+`File exists:` must not say false. A primitive that reaches outside the program
+asks first, with `mayRead` and the like in `vm/permissions.go`.
 
 ## 3. Naming
 

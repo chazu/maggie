@@ -91,7 +91,7 @@ func handleBuildCommand(args []string, verbose bool) {
 	}
 
 	// Run prebuild script
-	if err := manifest.RunScript("prebuild", m.Scripts.Prebuild, m.Dir, verbose); err != nil {
+	if err := runProjectScript("prebuild", m.Scripts.Prebuild, m, verbose); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
@@ -149,7 +149,7 @@ func handleBuildCommand(args []string, verbose bool) {
 	}
 
 	// Run postbuild script
-	if err := manifest.RunScript("postbuild", m.Scripts.Postbuild, m.Dir, verbose); err != nil {
+	if err := runProjectScript("postbuild", m.Scripts.Postbuild, m, verbose); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: %v\n", err)
 	}
 }
@@ -244,12 +244,17 @@ func buildTarget(m *manifest.Manifest, target *manifest.ResolvedTarget, verbose 
 	}
 
 	maggieDir := detectMaggieDir()
+	permissions := map[string][]string{}
+	for kind, names := range m.Permissions {
+		permissions[kind] = names
+	}
 
 	if target.Full {
 		opts := gowrap.FullSystemBuildOptions{
 			OutputBinary:   target.Output,
 			ImagePath:      imagePath,
 			EntryPoint:     target.Entry,
+			Permissions:    permissions,
 			Namespace:      m.Project.Namespace,
 			WrapDir:        wrapDir,
 			WrapperPkgs:    wrapperPkgs,
@@ -265,6 +270,7 @@ func buildTarget(m *manifest.Manifest, target *manifest.ResolvedTarget, verbose 
 		OutputBinary:   target.Output,
 		ImagePath:      imagePath,
 		EntryPoint:     target.Entry,
+		Permissions:    permissions,
 		Namespace:      m.Project.Namespace,
 		WrapDir:        wrapDir,
 		WrapperPkgs:    wrapperPkgs,

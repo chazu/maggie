@@ -87,6 +87,14 @@ func reorderArgs(args []string) []string {
 }
 
 func main() {
+	if os.Args[0] == vm.IsolatedWorkerName {
+		vmInst, err := loadVM("", false)
+		if err == nil {
+			vmInst.UseGoCompiler(compiler.Compile)
+			vmInst.ServeIsolated()
+		}
+		os.Exit(0)
+	}
 	// Programs in Maggie make many short-lived objects, and most have little
 	// that lives long. Collecting half as often as Go does by default costs
 	// little memory and makes them up to a third faster.
@@ -113,6 +121,11 @@ func run() (exitCode int) {
 		args, programArgs = args[:i], args[i+1:]
 	}
 	vm.SetProgramArgs(programArgs)
+	args, err := takePermissionFlags(args)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		return 2
+	}
 	os.Args = append(os.Args[:1:1], reorderArgs(args)...)
 	verbose := flag.Bool("v", false, "Verbose output")
 	interactive := flag.Bool("i", false, "Start interactive REPL")
@@ -154,6 +167,7 @@ func run() (exitCode int) {
 		fmt.Fprintf(os.Stderr, "  %s hello.mag           # Run a script: definitions, then statements\n", p)
 		fmt.Fprintf(os.Stderr, "  %s ./src -m main      # Load src/, run 'main' method\n", p)
 		fmt.Fprintf(os.Stderr, "  %s ./... -m App.start # Load recursively, run App.start\n", p)
+		fmt.Fprint(os.Stderr, permissionsUsage)
 		fmt.Fprintf(os.Stderr, "\nImages:\n")
 		fmt.Fprintf(os.Stderr, "  %s ./src/... --save-image app.image  # Compile sources, save image\n", p)
 		fmt.Fprintf(os.Stderr, "  %s --image app.image -m Main.start   # Run from custom image\n", p)
@@ -275,6 +289,9 @@ func run() (exitCode int) {
 		}
 	}
 
+	// The user's own .maggierc may do what they may; programs need permission.
+	vmInst.SetPermissions(permissionsFor(nil))
+
 	if *pprofMode {
 		stop, err := startPprof(*verbose)
 		if err != nil {
@@ -331,6 +348,7 @@ func run() (exitCode int) {
 			if projectNamespace == "" {
 				projectNamespace = m.Project.Namespace
 			}
+			vmInst.SetPermissions(permissionsFor(m))
 			methods, err := pipe.LoadProject(m)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Error loading project: %v\n", err)
@@ -474,6 +492,9 @@ func run() (exitCode int) {
 
 	// Start REPL if requested or if no paths given
 	if *interactive || (len(paths) == 0 && *mainEntry == "") {
+		if flagPermissions == nil {
+			vmInst.SetPermissions(nil) // it is the user who types there
+		}
 		runREPL(vmInst)
 	}
 	return 0
@@ -504,6 +525,7 @@ func loadVM(customImagePath string, verbose bool) (*vm.VM, error) {
 func wireVM(vmInst *vm.VM, verbose bool) {
 	vmInst.UseGoCompiler(compiler.Compile)
 	vmInst.ConfigureNodes(nodeConfig)
+	vmInst.SetIsolatedWorker(vm.IsolatedWorker)
 	for _, register := range projectWrapperRegistrars {
 		register(vmInst)
 	}

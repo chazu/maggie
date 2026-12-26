@@ -22,7 +22,7 @@ func TestGenerateEmbeddedGoMod(t *testing.T) {
 }
 
 func TestGenerateEmbeddedMain(t *testing.T) {
-	code := generateEmbeddedMain("github.com/chazu/maggie", "Main.start", "MyApp", "", "", nil)
+	code := generateEmbeddedMain("github.com/chazu/maggie", "Main.start", "MyApp", "", "", nil, map[string][]string{"read": {"data"}})
 
 	if !strings.Contains(code, "package main") {
 		t.Error("expected package main")
@@ -45,7 +45,7 @@ func TestGenerateEmbeddedMainWithWrappers(t *testing.T) {
 	pkgs := []WrapperPackageInfo{
 		{ImportPath: "strings", PkgName: "strings"},
 	}
-	code := generateEmbeddedMain("github.com/chazu/maggie", "Main.start", "MyApp", "/path/to/project", "/path/to/wrap", pkgs)
+	code := generateEmbeddedMain("github.com/chazu/maggie", "Main.start", "MyApp", "/path/to/project", "/path/to/wrap", pkgs, nil)
 
 	if !strings.Contains(code, "wrap_strings") {
 		t.Error("expected wrapper import")

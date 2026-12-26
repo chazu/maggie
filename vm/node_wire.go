@@ -77,6 +77,7 @@ type encoder struct {
 	shared   []uint64        // references that this message holds
 	defs     *definitions    // the classes to bring along, if withCode
 	assigned map[string]bool // the globals that the blocks in the message assign to
+	data     bool            // it is for no node, but the answer of an isolated sandbox
 	depth    int
 	where    string // which instance variable is being encoded
 }
@@ -192,10 +193,24 @@ func (e *encoder) value(v Value) {
 }
 
 func (e *encoder) unsendable(v Value) {
+	if e.data {
+		e.fail("%s%s cannot leave an isolated sandbox", withArticle(e.vm.ClassFor(v).FullName()), e.where)
+	}
 	e.fail("%s%s cannot be sent to another node", withArticle(e.vm.ClassFor(v).FullName()), e.where)
 }
 
 func (e *encoder) heapValue(v Value) {
+	if e.data {
+		switch v.heapKindOf() {
+		case kindString, kindBigInt, kindResult, kindGoObject:
+		case kindObject, kindDictionary, kindList:
+			if !isDataClass(e.vm.ClassFor(v)) {
+				e.unsendable(v)
+			}
+		default:
+			e.unsendable(v)
+		}
+	}
 	switch v.heapKindOf() {
 	case kindString:
 		if !e.again(v.ptr) {
@@ -401,6 +416,7 @@ type decoder struct {
 	// may only be of the classes that a sandboxed process may use.
 	space *codeSpace
 
+	data    bool // it is from no node, but an isolated sandbox: see dataClasses
 	seen    []Value
 	classes []*Class
 	depth   int
@@ -522,7 +538,11 @@ func (d *decoder) value() Value {
 		d.fail("the other node sent something nested too deep")
 	}
 	defer func() { d.depth-- }()
-	switch tag := d.byte(); tag {
+	tag := d.byte()
+	if d.data && (tag > wireTime || tag == wireException) {
+		d.fail("the sandbox answered more than data")
+	}
+	switch tag {
 	case wireNil:
 		return Nil
 	case wireTrue:
@@ -667,6 +687,8 @@ func (d *decoder) class() *Class {
 	}
 	c := d.vm.Classes.Lookup(name)
 	switch {
+	case d.data && !isDataClass(c):
+		d.fail("the sandbox answered more than data")
 	case d.space != nil && (c == nil || !c.Library || !sandboxGlobals[name]):
 		d.fail("code from another node may not use %s here", name)
 	case c == nil:

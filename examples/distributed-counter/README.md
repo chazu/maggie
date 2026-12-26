@@ -16,10 +16,10 @@ id = "$(mag node)"
 may = ["message"]
 END
 
-mag server.mag &     # Counting at 127.0.0.1:7400
-mag client.mag       # The total is 150
+mag server.mag --allow-net=localhost &     # Counting at 127.0.0.1:7400
+mag client.mag --allow-net=localhost       # The total is 150
 ```
 
-Both take another address after `--`, such as `mag client.mag -- build2:7400`.
+Both take another address after `--`, such as `mag client.mag --allow-net=build2 -- build2:7400`.
 With real machines, each has a folder with a `maggie.toml` of its own, which
 lists the id of the other. See the Distribution chapter of the guide.

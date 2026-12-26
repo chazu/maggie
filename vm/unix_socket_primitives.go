@@ -109,7 +109,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 
 	// UnixSocketServer primListenAt: path
 	serverClass.AddClassMethod1(vm.Selectors, "primListenAt:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.stringArg("listenAt:", 1, pathVal)
+		path := v.mayWrite(v.mayRead(v.stringArg("listenAt:", 1, pathVal)))
 
 		// Remove stale socket file if it exists
 		if _, err := os.Stat(path); err == nil {
@@ -143,6 +143,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 		if !modeVal.IsSmallInt() {
 			return v.SignalPrimitiveError("UnixSocketServer listenAt:mode:", "mode must be an Integer")
 		}
+		path = v.mayWrite(v.mayRead(path))
 		mode := os.FileMode(modeVal.SmallInt())
 
 		// Remove stale socket file
@@ -302,7 +303,7 @@ func (vm *VM) registerUnixSocketPrimitives() {
 
 	// UnixSocketClient primConnectTo: path
 	clientClass.AddClassMethod1(vm.Selectors, "primConnectTo:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.stringArg("connectTo:", 1, pathVal)
+		path := v.mayWrite(v.mayRead(v.stringArg("connectTo:", 1, pathVal)))
 
 		conn, err := net.Dial("unix", path)
 		if err != nil {

@@ -22,7 +22,7 @@ Then start two nodes, and run the program on both:
 ```bash
 mag node localhost:7400 &
 mag node localhost:7401 &
-mag client.mag -- localhost:7400 localhost:7401     # 9592 primes
+mag client.mag --allow-net=localhost -- localhost:7400 localhost:7401     # 9592 primes
 ```
 
 With real machines, each has a folder with a `maggie.toml` of its own, which

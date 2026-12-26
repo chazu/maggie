@@ -29,7 +29,10 @@ sum println                                              "2870"
   they fail.
 - **Code you do not trust runs in a sandbox.** `Sandbox new evaluate: source` can
   compute and nothing else, with limits on memory, time, processes and output.
-  Blocks that come out of it stay restricted.
+  Blocks that come out of it stay restricted. `evaluateIsolated:` does it in a
+  process that Linux lets do nothing else, for code that means harm.
+- **Programs ask first.** They can use no files, network, other programs or
+  environment variables unless you say so: `mag report.mag --allow-read=data`.
 - **It spans machines.** `[...] forkOn: node` runs a block on another machine,
   with the classes it uses, in a sandbox there. Channels, messages and monitors
   work across the connection.
@@ -96,7 +99,11 @@ entry point, dependencies and tests; the guide's chapter on projects has it all.
 | `mag api OrderedCollection` | list the messages of a class |
 | `mag lsp` | serve an [editor](docs/lsp.md); [`emacs/`](emacs) has a mode |
 
-`mag -h` lists them all, and the guide's chapter on tooling explains them.
+Programs that use files or the network need permission, from flags such as
+`--allow-read=data` or from `[permissions]` in `maggie.toml`. An error says which one
+is missing, and `-A` allows everything.
+
+`mag -h` lists all the commands, and the guide's chapter on tooling explains them.
 [docs/gowrap.md](docs/gowrap.md) shows how to use Go packages, and
 [docs/cli.md](docs/cli.md) how to write command-line programs.
 

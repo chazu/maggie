@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/chazu/maggie/compiler"
 	"github.com/chazu/maggie/manifest"
 	"github.com/chazu/maggie/pipeline"
 	"github.com/chazu/maggie/vm"
@@ -27,7 +26,7 @@ func handleTestCommand(args []string, verbose bool) {
 			}),
 			"\nRequires a maggie.toml with a [test] section.\n"+
 				"Test sources are compiled in addition to project sources.\n"+
-				"Dev-dependencies are included automatically.\n",
+				"Dev-dependencies are included automatically.\n"+permissionsUsage,
 		)
 	}
 
@@ -72,7 +71,7 @@ func handleTestCommand(args []string, verbose bool) {
 	}
 
 	// Run prebuild script
-	if err := manifest.RunScript("pretest", m.Scripts.Pretest, m.Dir, verbose); err != nil {
+	if err := runProjectScript("pretest", m.Scripts.Pretest, m, verbose); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
@@ -87,7 +86,8 @@ func handleTestCommand(args []string, verbose bool) {
 	}
 	vmInst.ReRegisterNilPrimitives()
 	vmInst.ReRegisterBooleanPrimitives()
-	vmInst.UseGoCompiler(compiler.Compile)
+	wireVM(vmInst, false)
+	vmInst.SetPermissions(permissionsFor(m))
 
 	// Compile project sources with dev-deps included
 	pipe := &pipeline.Pipeline{
@@ -142,7 +142,9 @@ func handleTestCommand(args []string, verbose bool) {
 	} else if result.IsSmallInt() {
 		code = entryExitCode(result.SmallInt())
 	}
-	_ = manifest.RunScript("posttest", m.Scripts.Posttest, m.Dir, verbose)
+	if err := runProjectScript("posttest", m.Scripts.Posttest, m, verbose); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: %v\n", err)
+	}
 	if code != 0 {
 		os.Exit(code)
 	}
