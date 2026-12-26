@@ -9,7 +9,6 @@ An Integer too large for a SmallInteger.
 BigInteger subclass: Integer
 
   # --- Arithmetic and comparison ---
-
   """
   Answer the sum.
 

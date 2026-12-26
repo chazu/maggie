@@ -9,7 +9,6 @@ Object class class >>> Metaclass
 """
 Class subclass: Object
 
-
 """
 What the classes of classes have in common: the class of `Point` is
 `Point class`, and that is a Metaclass.
@@ -19,7 +18,6 @@ Point class isKindOf: Metaclass >>> true
 ```
 """
 Metaclass subclass: Class
-
 
 """
 A method. Programs have no way to get at one; for its source, see

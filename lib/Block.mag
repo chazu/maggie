@@ -247,11 +247,11 @@ Block subclass: Object
       ^self primSpawnOn: node with: {arg}
   ]
 
-  method: primForkOn: node with: arguments [ <primitive> ]
-  method: primSpawnOn: node with: arguments [ <primitive> ]
+  method: primForkOn: node with: arguments ! <Process, Network> [ <primitive> ]
+
+  method: primSpawnOn: node with: arguments ! <Process, Network> [ <primitive> ]
 
   # --- Loop primitives ---
-
   """Evaluate the receiver; while it returns true, evaluate block. Returns nil."""
   method: whileTrue: block [ <primitive> ]
 
@@ -265,7 +265,6 @@ Block subclass: Object
   method: whileFalse [ <primitive> ]
 
   # --- Fork primitives ---
-
   """Fork the block with an argument, returns a Process."""
   method: forkWith: arg ^<Process> ! <Process> [ <primitive> ]
 
@@ -318,6 +317,6 @@ Block subclass: Object
   """
   method: forkRestricted: restrictions <Array> ^<Process> ! <Process> [ <primitive> ]
 
-  method: primForkSandboxedWith: names limits: limits [ <primitive> ]
+  method: primForkSandboxedWith: names limits: limits ! <Process> [ <primitive> ]
 
   method: isBlock ^<Boolean> [ ^true ]

@@ -21,6 +21,7 @@ Point subclass: Object
   method: setX: ax y: ay ^<Self> [ x := ax. y := ay ]
 
   method: x ^<Number> [ ^x ]
+
   method: y ^<Number> [ ^y ]
 
   """

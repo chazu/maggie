@@ -12,7 +12,7 @@ ask := [:name :ms |
   answer
 ].
 answers := {ask value: 'Oslo' value: 900. ask value: 'Lima' value: 10. ask value: 'Bonn' value: 900}.
-(Channel select: (answers collect: [:each | each onReceive: [:name | name , ' was first']])) println.
+(Channel select: (answers collect: [:each | each onReceive: [:name | name, ' was first']])) println.
 
 "Unless none comes in time."
 (Channel select: {(ask value: 'Mars' value: 5000) onReceive: [:name | name]. (CancellationContext withTimeout: 20) doneChannel onReceive: [:ignored | 'Mars is too far away']}) println.

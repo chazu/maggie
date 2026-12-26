@@ -36,47 +36,37 @@ re findAllIn: 'abc 123 def 456'
 """
 Regex subclass: Object
 
-  """Compile a regex pattern string. Returns Success wrapping a Regex
-  on success, or Failure with an error message on invalid pattern."""
-  classMethod: compile: pattern <String> ^<Result> [
-      <primitive>
-  ]
+  """
+  Compile a regex pattern string. Returns Success wrapping a Regex
+  on success, or Failure with an error message on invalid pattern.
+  """
+  classMethod: compile: pattern <String> ^<Result> [ <primitive> ]
 
   """Test whether the given string matches this pattern."""
-  method: matches: aString <String> ^<Boolean> [
-      <primitive>
-  ]
+  method: matches: aString <String> ^<Boolean> [ <primitive> ]
 
-  """Find the first match of this pattern in the given string.
-  Returns the matched substring, or nil if no match."""
-  method: findIn: aString <String> ^<String> [
-      <primitive>
-  ]
+  """
+  Find the first match of this pattern in the given string.
+  Returns the matched substring, or nil if no match.
+  """
+  method: findIn: aString <String> ^<String> [ <primitive> ]
 
-  """Find all matches of this pattern in the given string.
-  Returns an Array of matched substrings."""
-  method: findAllIn: aString <String> ^<Array> [
-      <primitive>
-  ]
+  """
+  Find all matches of this pattern in the given string.
+  Returns an Array of matched substrings.
+  """
+  method: findAllIn: aString <String> ^<Array> [ <primitive> ]
 
   """Replace all occurrences of this pattern in the string with replacement."""
-  method: replaceIn: aString <String> with: replacement <String> ^<String> [
-      <primitive>
-  ]
+  method: replaceIn: aString <String> with: replacement <String> ^<String> [ <primitive> ]
 
   """Split the string by this pattern. Returns an Array of substrings."""
-  method: split: aString <String> ^<Array> [
-      <primitive>
-  ]
+  method: split: aString <String> ^<Array> [ <primitive> ]
 
   """Return the original pattern string used to compile this Regex."""
-  method: pattern ^<String> [
-      <primitive>
-  ]
+  method: pattern ^<String> [ <primitive> ]
 
   """Return a human-readable representation."""
-  method: printString ^<String> [
-      <primitive>
-  ]
+  method: printString ^<String> [ <primitive> ]
 
   method: printOn: aStream [ aStream nextPutAll: self printString ]

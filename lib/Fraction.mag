@@ -43,7 +43,6 @@ Fraction subclass: Number
   method: isFraction ^<Boolean> [ ^true ]
 
   # --- Arithmetic ---
-
   """
   Answer the sum.
 
@@ -141,7 +140,6 @@ Fraction subclass: Number
   ]
 
   # --- Comparing ---
-
   """
   Answer whether the receiver is less than other.
 
@@ -177,7 +175,6 @@ Fraction subclass: Number
   method: hash ^<Integer> [ ^self asFloat hash ]
 
   # --- Converting ---
-
   """
   Answer the nearest Float.
 
@@ -201,7 +198,6 @@ Fraction subclass: Number
   ]
 
   # --- Private ---
-
   method: primIsExact: other ^<Boolean> [ ^other isInteger or: [other isFraction] ]
 
   # Finish an operation whose argument is no exact number.

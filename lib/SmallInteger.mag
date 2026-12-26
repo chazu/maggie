@@ -10,7 +10,6 @@ An Integer of up to 48 bits, which takes no memory of its own.
 SmallInteger subclass: Integer
 
   # --- Arithmetic and comparison ---
-
   """
   Answer the sum.
 

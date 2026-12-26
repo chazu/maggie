@@ -828,36 +828,59 @@ Guide07Classes subclass: Object
 
   ## Effect Annotations
 
-  Methods can declare their side effects using `! <Effect>` syntax
-  after the return type annotation. The type checker verifies that the
-  method body's inferred effects match the declaration.
+  A method can declare what it does besides computing, with `! <Effect>`
+  after the types. `mag typecheck` and `mag check` then report what the
+  method does that it does not declare, in its own body or in any method
+  that it calls.
 
   ```example
-  "Declare a pure method (no side effects)"
+  "It only computes"
   method: add: x <Integer> to: y <Integer> ^<Integer> ! <Pure> [
       ^x + y
   ]
 
-  "Declare IO and Network effects"
-  method: fetchUrl: url <String> ^<String> ! <IO, Network> [
-      ^HTTP get: url
-  ]
-
-  "Declare a single effect"
-  method: save: data <String> ! <IO> [
-      File write: data to: 'output.txt'
+  "It uses files and the network"
+  method: save: url <String> to: path <String> ^<Result> ! <IO, Network> [
+      ^(HttpClient new get: url) then: [:text | File writeFileContents: path contents: text]
   ]
   ```
 
-  The recognized effects are: `IO` (file and process operations),
-  `Network` (HTTP, sockets, gRPC), `Process` (channels, mutexes,
-  goroutines), `State` (global variable mutation, Compiler evaluate:),
-  and `Pure` (assertion that the method has no effects).
+  | Effect | What has it |
+  | --- | --- |
+  | `IO` | files, other programs, environment variables, printing |
+  | `Network` | hosts, sockets and nodes |
+  | `Process` | starting, waiting for or talking to processes; channels and locks |
+  | `State` | globals, class variables, and changing the program itself |
+  | `Pure` | none of these |
 
-  Effect annotations are gradual — methods without annotations produce
-  no effect warnings. The checker only warns when a method declares
-  effects but its body contains undeclared effects, or when a method
-  declares `Pure` but its body has side effects.
+  Changing an object, as `add:` does, is not an effect, and neither is reading
+  the clock or a random number.
+
+  A report names the way to the effect:
+
+  ```example
+  src/Job.mag:12:7: effect: run is declared <Pure>, but clean has the effect <IO>:
+      Job>>clean, File class>>deleteAll:
+  ```
+
+  "Has the effect" is certain. "May have the effect" is said when the checker
+  does not know what the receiver is, and some object that understands the
+  message has the effect. Declaring the type of the variable settles that.
+
+  What you should know of the rules:
+
+  - Methods that declare nothing are not reported, but what they do counts for
+    the methods that call them.
+  - Declared types are believed.
+  - What is in a block counts for the method that it is written in, wherever it
+    runs.
+  - The methods of the library declare their effects. Which of your methods they
+    call is known for `printOn:`, `initialize` and `postCopy` only.
+  - `Compiler evaluate:` and `perform:` with a selector that is not a literal
+    may do anything.
+
+  Effects are checked before a program runs. What stops a running program from
+  doing things are permissions and sandboxes, see the chapter on projects.
 
   The class system is simple but expressive. Combined with blocks for
   control flow, traits for cross-cutting concerns, optional type

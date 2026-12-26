@@ -37,9 +37,7 @@ HttpRequest subclass: Object
   body := request body
   ```
   """
-  method: body ^<String> ! <Network> [
-      <primitive>
-  ]
+  method: body ^<String> ! <Network> [ <primitive> ]
 
   """
   Return the URL path of the request (e.g. '/api/data').
@@ -48,9 +46,7 @@ HttpRequest subclass: Object
   request path   "=> '/api/data'"
   ```
   """
-  method: path ^<String> [
-      <primitive>
-  ]
+  method: path ^<String> [ <primitive> ]
 
   """
   Return the HTTP method of the request (e.g. 'GET', 'POST').
@@ -59,9 +55,7 @@ HttpRequest subclass: Object
   request method   "=> 'GET'"
   ```
   """
-  method: method ^<String> [
-      <primitive>
-  ]
+  method: method ^<String> [ <primitive> ]
 
   """
   Return the value of the named HTTP header, or nil if the request
@@ -72,9 +66,7 @@ HttpRequest subclass: Object
   contentType := request header: 'Content-Type'
   ```
   """
-  method: header: name <String> ^<String> [
-      <primitive>
-  ]
+  method: header: name <String> ^<String> [ <primitive> ]
 
   """
   Return the value of the named URL query parameter, or nil if the
@@ -85,9 +77,7 @@ HttpRequest subclass: Object
   request queryParam: 'q'   "=> 'hello'"
   ```
   """
-  method: queryParam: name <String> ^<String> [
-      <primitive>
-  ]
+  method: queryParam: name <String> ^<String> [ <primitive> ]
 
   """
   Return the host that the request was made to, as the client wrote it.

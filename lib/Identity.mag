@@ -59,8 +59,10 @@ Identity subclass: Object
       ^id
   ]
 
-  """Rebuild an identity from a hex-encoded 32-byte private seed. Malformed
-  hex signals, like a seed of the wrong length."""
+  """
+  Rebuild an identity from a hex-encoded 32-byte private seed. Malformed
+  hex signals, like a seed of the wrong length.
+  """
   classMethod: fromPrivHex: hex <String> ^<Identity> [
       | bytes |
       bytes := hex fromHex.

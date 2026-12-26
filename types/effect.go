@@ -16,6 +16,8 @@ const (
 	EffectProcess Effect = 1 << 2
 	EffectState   Effect = 1 << 3
 	EffectPure    Effect = 1 << 4 // purity assertion
+
+	effectCount = 4 // the bits before EffectPure
 )
 
 // effectNames maps individual effect bits to their human-readable names.
@@ -57,36 +59,6 @@ func (e Effect) IsEmpty() bool { return e == EffectNone }
 
 // IsPure returns true if the Pure assertion flag is set.
 func (e Effect) IsPure() bool { return e&EffectPure != 0 }
-
-// GlobalEffects maps VM global class names to their effect category.
-var GlobalEffects = map[string]Effect{
-	"File":            EffectIO,
-	"ExternalProcess": EffectIO,
-	"SqliteDatabase":  EffectIO,
-	"DuckDatabase":    EffectIO,
-
-	"HTTP":             EffectNetwork,
-	"HttpClient":       EffectNetwork,
-	"HttpServer":       EffectNetwork,
-	"UnixSocketClient": EffectNetwork,
-	"UnixSocketServer": EffectNetwork,
-	"GrpcClient":       EffectNetwork,
-
-	"Process":             EffectProcess,
-	"Channel":             EffectProcess,
-	"Mutex":               EffectProcess,
-	"WaitGroup":           EffectProcess,
-	"Semaphore":           EffectProcess,
-	"CancellationContext": EffectProcess,
-}
-
-// SelectorEffects maps specific class+selector pairs to effects.
-var SelectorEffects = map[string]map[string]Effect{
-	"Compiler": {
-		"setGlobal:to:": EffectState,
-		"evaluate:":     EffectState,
-	},
-}
 
 // validEffectNames is the set of recognized effect names for validation.
 var validEffectNames = map[string]bool{

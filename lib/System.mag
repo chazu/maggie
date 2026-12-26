@@ -24,7 +24,7 @@ System subclass: Object
   [System env: 'NO_SUCH_VARIABLE'] on: KeyNotFound do: [:e | 'not set'] >>> 'not set'
   ```
   """
-  classMethod: env: name <String> ^<String> [ <primitive> ]
+  classMethod: env: name <String> ^<String> ! <IO> [ <primitive> ]
 
   """
   Answer an environment variable, or the value of a block if it is not set.
@@ -33,7 +33,7 @@ System subclass: Object
   (System env: 'NO_SUCH_VARIABLE' ifAbsent: ['default']) >>> 'default'
   ```
   """
-  classMethod: env: name <String> ifAbsent: aBlock [ <primitive> ]
+  classMethod: env: name <String> ifAbsent: aBlock ! <IO> [ <primitive> ]
 
   """
   Answer the path that the program was started with.

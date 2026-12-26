@@ -404,7 +404,7 @@ Guide03Numbers subclass: Object
       | sum |
       sum := 0.
       1 to: 10 do: [:i |
-          i odd ifTrue: [sum := sum + (i * i)]
+        i odd ifTrue: [sum := sum + (i * i)]
       ].
       ^sum
   ]

@@ -8,20 +8,20 @@ Counter subclass: Object
       | total |
       total := 0.
       [| message |
-          message := Process receive.
-          message selector == #increment: ifTrue: [
-              total := total + message payload.
-              ('Total: ', total printString) println].
-          message isRequest ifTrue: [message reply: total]] repeat
+        message := Process receive.
+        message selector == #increment: ifTrue: [
+          total := total + message payload.
+          ('Total: ', total printString) println].
+        message isRequest ifTrue: [message reply: total]] repeat
   ]
 
   classMethod: start: address [
       (Node listen: address)
           onSuccess: [:where |
-              Process current registerAs: 'counter'.
-              ('Counting at ', where) println.
-              self run]
+            Process current registerAs: 'counter'.
+            ('Counting at ', where) println.
+            self run]
           onFailure: [:reason | ('Cannot listen: ', reason) println]
   ]
 
-Counter start: (System args at: 1 ifAbsent: ['localhost:7400']).
+Counter start: (System args at: 1 ifAbsent: ['localhost:7400'])

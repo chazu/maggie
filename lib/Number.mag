@@ -13,7 +13,6 @@ with anything gives a Float.
 Number subclass: Magnitude
 
   # --- Testing ---
-
   method: isNumber ^<Boolean> [ ^true ]
 
   """
@@ -68,19 +67,25 @@ Number subclass: Magnitude
   ]
 
   # --- What each kind of number defines ---
-
   method: + other <Number> ^<Number> [ ^self subclassResponsibility ]
+
   method: - other <Number> ^<Number> [ ^self subclassResponsibility ]
+
   method: * other <Number> ^<Number> [ ^self subclassResponsibility ]
+
   method: / other <Number> ^<Number> [ ^self subclassResponsibility ]
+
   method: // other <Number> ^<Integer> [ ^self subclassResponsibility ]
+
   method: \\ other <Number> ^<Number> [ ^self subclassResponsibility ]
+
   method: quo: other <Number> ^<Integer> [ ^self subclassResponsibility ]
+
   method: rem: other <Number> ^<Number> [ ^self subclassResponsibility ]
+
   method: < other <Number> ^<Boolean> [ ^self subclassResponsibility ]
 
   # --- Arithmetic ---
-
   """
   Answer the receiver with its sign removed.
 
@@ -151,7 +156,6 @@ Number subclass: Magnitude
   method: raisedToInteger: power <Integer> ^<Number> [ ^self primPow: power ]
 
   # --- Rounding ---
-
   """
   Answer the nearest Integer towards zero.
 
@@ -222,7 +226,6 @@ Number subclass: Magnitude
   method: fractionPart ^<Number> [ ^self - self truncated ]
 
   # --- Functions, which answer a Float. Angles are in radians. ---
-
   """
   Answer the square root: nan for a negative number.
 
@@ -332,7 +335,6 @@ Number subclass: Magnitude
   method: log: base <Number> ^<Float> [ <primitive> ]
 
   # --- Intervals and loops ---
-
   """
   Answer the numbers from the receiver up to stop.
 
@@ -370,7 +372,6 @@ Number subclass: Magnitude
   method: to: stop <Number> by: step <Number> do: block [ <primitive> ]
 
   # --- Converting ---
-
   """
   Answer the receiver without its fraction part.
 

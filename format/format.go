@@ -1,6 +1,7 @@
 package format
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -12,8 +13,6 @@ import (
 // ---------------------------------------------------------------------------
 // mag fmt — Canonical source code formatter for Maggie
 // ---------------------------------------------------------------------------
-
-const maxLineWidth = 80
 
 // Format parses a Maggie source string and returns canonically formatted output.
 // This is the library-level entry point; it does not touch the filesystem.
@@ -27,10 +26,21 @@ func Format(source string) (string, error) {
 		indent:   0,
 		buf:      &strings.Builder{},
 		comments: sf.Comments,
+		source:   source,
+		pieces:   pieces(source, sf.Comments),
+	}
+
+	for _, p := range f.pieces {
+		if p.is(compiler.TokenDocstring) {
+			f.docStrings++
+		}
 	}
 
 	f.formatSourceFile(sf)
 	f.flushRemainingComments()
+	if f.docStrings > 0 {
+		return "", errors.New("a docstring here belongs to no definition; make it a comment, or remove it")
+	}
 
 	result := f.buf.String()
 	// Ensure file ends with exactly one newline
@@ -38,7 +48,8 @@ func Format(source string) (string, error) {
 	return result, nil
 }
 
-// formatter walks the AST and emits canonically formatted source.
+// formatter walks the definitions and emits canonically formatted source. What
+// is inside of methods it lays out piece by piece, see body.go.
 type formatter struct {
 	indent int
 	buf    *strings.Builder
@@ -48,6 +59,11 @@ type formatter struct {
 	// any pending comments whose positions precede the next AST node.
 	comments []compiler.Comment
 	cursor   int
+
+	source string
+	pieces []piece // all of the source
+
+	docStrings int // how many are not written yet
 }
 
 // flushCommentsBefore emits all pending comments whose source position
@@ -65,11 +81,6 @@ func (f *formatter) flushCommentsBefore(pos compiler.Position) bool {
 		emitted = true
 	}
 	return emitted
-}
-
-// commentBefore reports whether a pending comment precedes pos.
-func (f *formatter) commentBefore(pos compiler.Position) bool {
-	return f.cursor < len(f.comments) && f.comments[f.cursor].Pos.Offset < pos.Offset
 }
 
 // flushRemainingComments emits any comments left after the last AST
@@ -150,6 +161,12 @@ func (f *formatter) writeIndent() {
 func (f *formatter) formatSourceFile(sf *compiler.SourceFile) {
 	needsBlank := false
 
+	if sf.DocString != "" {
+		first := slices.IndexFunc(f.pieces, func(p piece) bool { return p.is(compiler.TokenDocstring) })
+		f.flushCommentsBefore(compiler.Position{Offset: f.pieces[first].start})
+		f.formatDocString(sf.DocString, 0)
+	}
+
 	// Namespace declaration
 	if sf.Namespace != nil {
 		f.writeln(fmt.Sprintf("namespace: '%s'", sf.Namespace.Name))
@@ -167,44 +184,38 @@ func (f *formatter) formatSourceFile(sf *compiler.SourceFile) {
 		f.newline()
 	}
 
-	// Classes
-	for i, cls := range sf.Classes {
+	// Definitions, in the order they were written
+	type definition struct {
+		start compiler.Position
+		write func()
+	}
+	var defs []definition
+	for _, d := range sf.Classes {
+		defs = append(defs, definition{d.Span().Start, func() { f.formatClassDef(d) }})
+	}
+	for _, d := range sf.Protocols {
+		defs = append(defs, definition{d.Span().Start, func() { f.formatProtocolDef(d) }})
+	}
+	for _, d := range sf.Traits {
+		defs = append(defs, definition{d.Span().Start, func() { f.formatTraitDef(d) }})
+	}
+	slices.SortFunc(defs, func(a, b definition) int { return a.start.Offset - b.start.Offset })
+	for i, d := range defs {
 		if i > 0 {
 			f.newline()
 		}
-		if f.flushCommentsBefore(cls.Span().Start) {
+		if f.flushCommentsBefore(d.start) {
 			f.newline()
 		}
-		f.formatClassDef(cls)
-	}
-
-	// Protocols
-	for i, proto := range sf.Protocols {
-		if i > 0 || len(sf.Classes) > 0 {
-			f.newline()
-		}
-		if f.flushCommentsBefore(proto.Span().Start) {
-			f.newline()
-		}
-		f.formatProtocolDef(proto)
-	}
-
-	// Traits
-	for i, trait := range sf.Traits {
-		if i > 0 || len(sf.Classes) > 0 || len(sf.Protocols) > 0 {
-			f.newline()
-		}
-		if f.flushCommentsBefore(trait.Span().Start) {
-			f.newline()
-		}
-		f.formatTraitDef(trait)
+		d.write()
 	}
 
 	if sf.Script != nil {
-		if len(sf.Classes)+len(sf.Protocols)+len(sf.Traits) > 0 {
+		if len(defs) > 0 {
 			f.newline()
 		}
-		f.formatBody(sf.Script)
+		f.formatPieces(f.bodyOf(sf.Script.Span().Start.Offset, len(f.source)), 0)
+		f.newline()
 	}
 }
 
@@ -362,7 +373,7 @@ func formatProtocolEntry(entry *compiler.ProtocolEntry) string {
 		sig += " ^<" + entry.ReturnType.Name + ">"
 	}
 
-	return sig
+	return sig + formatEffects(entry.Effects)
 }
 
 // ---------------------------------------------------------------------------
@@ -386,58 +397,7 @@ func (f *formatter) formatMethodDef(method *compiler.MethodDef, keyword string, 
 		return
 	}
 
-	// A method written on one line stays there.
-	if !strings.Contains(strings.TrimSpace(method.SourceText), "\n") && !f.commentBefore(method.Span().End) {
-		body := blockToSingleLine(&compiler.Block{Temps: method.Temps, Statements: method.Statements})
-		if !strings.Contains(body, "\n") {
-			f.writeln(" [ " + strings.TrimSuffix(strings.TrimPrefix(body, "["), "]") + " ]")
-			return
-		}
-	}
-
-	f.writeln(" [")
-
-	// Set the formatter indent to match the method body content level
-	// so that nested blocks pick up the right indentation.
-	savedIndent := f.indent
-	f.indent = baseIndent + 2
-
-	f.formatBody(method)
-
-	f.indent = savedIndent
-	f.writeNIndent(baseIndent)
-	f.writeln("]")
-}
-
-// formatBody writes a method's temporaries and statements at f.indent.
-func (f *formatter) formatBody(method *compiler.MethodDef) {
-	if len(method.Temps) > 0 {
-		f.flushCommentsBefore(method.Span().Start)
-		f.writeIndent()
-		f.write("| ")
-		for i, temp := range method.Temps {
-			if i > 0 {
-				f.write(" ")
-			}
-			f.write(temp)
-			if i < len(method.TempTypes) && method.TempTypes[i] != nil {
-				f.write(" <" + method.TempTypes[i].Name + ">")
-			}
-		}
-		f.writeln(" |")
-	}
-
-	// Statements
-	for i, stmt := range method.Statements {
-		f.flushCommentsBefore(stmt.Span().Start)
-		f.writeIndent()
-		f.formatStmt(stmt)
-		// Period after each statement except the last
-		if i < len(method.Statements)-1 {
-			f.write(".")
-		}
-		f.newline()
-	}
+	f.formatMethodBody(method, baseIndent)
 }
 
 // formatMethodSignature produces the canonical selector with parameters.
@@ -480,22 +440,20 @@ func formatMethodSignature(method *compiler.MethodDef) string {
 		sig += " ^<" + method.ReturnType.Name + ">"
 	}
 
-	// Append effect annotations
-	if len(method.Effects) > 0 {
-		var effectNames []string
-		for _, eff := range method.Effects {
-			if eff != nil {
-				effectNames = append(effectNames, eff.Name)
-			}
-		}
-		if len(effectNames) == 1 {
-			sig += " ! <" + effectNames[0] + ">"
-		} else if len(effectNames) > 1 {
-			sig += " ! <" + strings.Join(effectNames, ", ") + ">"
+	return sig + formatEffects(method.Effects)
+}
+
+func formatEffects(effects []*compiler.TypeExpr) string {
+	var names []string
+	for _, eff := range effects {
+		if eff != nil {
+			names = append(names, eff.Name)
 		}
 	}
-
-	return sig
+	if len(names) == 0 {
+		return ""
+	}
+	return " ! <" + strings.Join(names, ", ") + ">"
 }
 
 // splitKeywordSelector splits "at:put:" into ["at", "put"].
@@ -523,7 +481,12 @@ func (f *formatter) writeNIndent(n int) {
 // ---------------------------------------------------------------------------
 
 func (f *formatter) formatDocString(doc string, indentLevel int) {
+	f.docStrings--
 	f.writeNIndent(indentLevel)
+	if line := `"""` + doc + `"""`; !strings.Contains(doc, "\n") && strings.Contains(f.source, line) {
+		f.writeln(line)
+		return
+	}
 	f.writeln(`"""`)
 
 	lines := strings.Split(doc, "\n")
@@ -538,509 +501,4 @@ func (f *formatter) formatDocString(doc string, indentLevel int) {
 
 	f.writeNIndent(indentLevel)
 	f.writeln(`"""`)
-}
-
-// ---------------------------------------------------------------------------
-// Statement formatting
-// ---------------------------------------------------------------------------
-
-func (f *formatter) formatStmt(stmt compiler.Stmt) {
-	switch s := stmt.(type) {
-	case *compiler.ExprStmt:
-		f.formatExpr(s.Expr)
-	case *compiler.Return:
-		f.write("^")
-		f.formatExpr(s.Value)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Expression formatting
-// ---------------------------------------------------------------------------
-
-func (f *formatter) formatExpr(expr compiler.Expr) {
-	switch e := expr.(type) {
-	case *compiler.IntLiteral:
-		if e.BigValue != nil {
-			// Literals beyond int64 live only in BigValue (Value is 0).
-			f.write(e.BigValue.String())
-		} else {
-			f.write(fmt.Sprintf("%d", e.Value))
-		}
-
-	case *compiler.FloatLiteral:
-		f.write(formatFloat(e.Value))
-
-	case *compiler.StringLiteral:
-		f.write("'" + escapeString(e.Value) + "'")
-
-	case *compiler.SymbolLiteral:
-		f.formatSymbol(e)
-
-	case *compiler.CharLiteral:
-		f.write("$" + string(e.Value))
-
-	case *compiler.ArrayLiteral:
-		f.formatArrayLiteral(e)
-
-	case *compiler.DynamicArray:
-		f.write("{")
-		for i, elem := range e.Elements {
-			if i > 0 {
-				f.write(". ")
-			}
-			f.formatExpr(elem)
-		}
-		f.write("}")
-
-	case *compiler.DictionaryLiteral:
-		f.write("#{")
-		for i := range e.Keys {
-			if i > 0 {
-				f.write(". ")
-			}
-			f.formatExpr(e.Keys[i])
-			f.write(" -> ")
-			f.formatExpr(e.Values[i])
-		}
-		f.write("}")
-
-	case *compiler.Variable:
-		f.write(e.Name)
-
-	case *compiler.Assignment:
-		f.write(e.Variable)
-		f.write(" := ")
-		f.formatExpr(e.Value)
-
-	case *compiler.Self:
-		f.write("self")
-
-	case *compiler.Super:
-		f.write("super")
-
-	case *compiler.ThisContext:
-		f.write("thisContext")
-
-	case *compiler.NilLiteral:
-		f.write("nil")
-
-	case *compiler.TrueLiteral:
-		f.write("true")
-
-	case *compiler.FalseLiteral:
-		f.write("false")
-
-	case *compiler.UnaryMessage:
-		f.formatUnaryMessage(e)
-
-	case *compiler.BinaryMessage:
-		f.formatBinaryMessage(e)
-
-	case *compiler.KeywordMessage:
-		f.formatKeywordMessage(e)
-
-	case *compiler.Cascade:
-		f.formatCascade(e)
-
-	case *compiler.Block:
-		f.formatBlock(e)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Message formatting
-// ---------------------------------------------------------------------------
-
-func (f *formatter) formatUnaryMessage(msg *compiler.UnaryMessage) {
-	f.formatExprPrecedence(msg.Receiver, precedenceUnary)
-	f.write(" ")
-	f.write(msg.Selector)
-}
-
-func (f *formatter) formatBinaryMessage(msg *compiler.BinaryMessage) {
-	f.formatExprPrecedence(msg.Receiver, precedenceBinary)
-	f.write(" " + msg.Selector + " ")
-	f.formatExprPrecedence(msg.Argument, precedenceUnary)
-}
-
-func (f *formatter) formatKeywordMessage(msg *compiler.KeywordMessage) {
-	f.formatExprPrecedence(msg.Receiver, precedenceBinary)
-
-	keywords := msg.Keywords
-	args := msg.Arguments
-
-	// Measure the full message on one line
-	receiverStr := exprToStringPrec(msg.Receiver, precedenceBinary)
-	totalLen := f.indent*2 + len(receiverStr)
-	for i, kw := range keywords {
-		argStr := exprToString(args[i])
-		totalLen += 1 + len(kw) + 1 + len(argStr)
-	}
-
-	if totalLen <= maxLineWidth || len(keywords) == 1 {
-		// Single-line: receiver kw1: arg1 kw2: arg2
-		for i, kw := range keywords {
-			f.write(" ")
-			f.write(kw)
-			f.write(" ")
-			f.formatExprPrecedence(args[i], precedenceBinary)
-		}
-	} else {
-		// Multi-line: wrap each keyword on its own line, aligned
-		// First keyword on same line as receiver
-		f.write(" ")
-		f.write(keywords[0])
-		f.write(" ")
-		f.formatExprPrecedence(args[0], precedenceBinary)
-
-		// Remaining keywords indented to align
-		for i := 1; i < len(keywords); i++ {
-			f.newline()
-			f.writeIndent()
-			f.write("  ") // extra indent for continuation
-			f.write(keywords[i])
-			f.write(" ")
-			f.formatExprPrecedence(args[i], precedenceBinary)
-		}
-	}
-}
-
-func (f *formatter) formatCascade(cascade *compiler.Cascade) {
-	// Format receiver. It must bind tighter than the first message, or
-	// re-parsing re-associates it: (3 max: 4) foo; bar must not lose its
-	// parentheses. A keyword or binary first message takes a binary receiver
-	// (binary sends are left-associative); a unary one needs a unary receiver.
-	minPrec := precedenceBinary
-	if len(cascade.Messages) > 0 && cascade.Messages[0].Type == compiler.UnaryMsg {
-		minPrec = precedenceUnary
-	}
-	f.formatExprPrecedence(cascade.Receiver, minPrec)
-
-	for i, msg := range cascade.Messages {
-		if i > 0 {
-			f.write(";")
-			f.newline()
-			f.writeIndent()
-			f.write("  ") // extra indent for cascade continuation
-		}
-		f.formatCascadedMessage(msg)
-	}
-}
-
-func (f *formatter) formatCascadedMessage(msg compiler.CascadedMessage) {
-	f.formatCascadedSingle(msg)
-	for _, next := range msg.Then {
-		f.formatCascadedSingle(next)
-	}
-}
-
-func (f *formatter) formatCascadedSingle(msg compiler.CascadedMessage) {
-	switch msg.Type {
-	case compiler.UnaryMsg:
-		f.write(" ")
-		f.write(msg.Selector)
-	case compiler.BinaryMsg:
-		f.write(" " + msg.Selector + " ")
-		f.formatExprPrecedence(msg.Arguments[0], precedenceUnary)
-	case compiler.KeywordMsg:
-		for i, kw := range msg.Keywords {
-			f.write(" ")
-			f.write(kw)
-			f.write(" ")
-			f.formatExprPrecedence(msg.Arguments[i], precedenceBinary)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Block formatting
-// ---------------------------------------------------------------------------
-
-func (f *formatter) formatBlock(block *compiler.Block) {
-	// Try single-line first
-	singleLine := blockToSingleLine(block)
-	isMultiLine := len(block.Statements) > 1 ||
-		(len(block.Statements) == 1 && isComplexExpr(block.Statements[0])) ||
-		(f.indent*2+len(singleLine) > maxLineWidth) ||
-		strings.Contains(singleLine, "\n")
-
-	if !isMultiLine {
-		f.write(singleLine)
-	} else {
-		// Multi-line block
-		f.write("[")
-		if len(block.Parameters) > 0 {
-			for _, p := range block.Parameters {
-				f.write(":" + p + " ")
-			}
-			f.write("|")
-		}
-		f.newline()
-
-		f.indent++
-
-		if len(block.Temps) > 0 {
-			f.writeIndent()
-			f.write("| ")
-			f.write(strings.Join(block.Temps, " "))
-			f.writeln(" |")
-		}
-
-		for i, stmt := range block.Statements {
-			f.flushCommentsBefore(stmt.Span().Start)
-			f.writeIndent()
-			f.formatStmt(stmt)
-			if i < len(block.Statements)-1 {
-				f.write(".")
-			}
-			f.newline()
-		}
-
-		f.indent--
-		f.writeIndent()
-		f.write("]")
-	}
-}
-
-// blockToSingleLine formats a block as a single line string (for length checking).
-func blockToSingleLine(block *compiler.Block) string {
-	var sb strings.Builder
-	sb.WriteString("[")
-	if len(block.Parameters) > 0 {
-		for _, p := range block.Parameters {
-			sb.WriteString(":" + p + " ")
-		}
-		sb.WriteString("| ")
-	}
-	if len(block.Temps) > 0 {
-		sb.WriteString("| ")
-		sb.WriteString(strings.Join(block.Temps, " "))
-		sb.WriteString(" | ")
-	}
-	for i, stmt := range block.Statements {
-		if i > 0 {
-			sb.WriteString(". ")
-		}
-		sb.WriteString(stmtToString(stmt))
-	}
-	sb.WriteString("]")
-	return sb.String()
-}
-
-// isComplexExpr returns true if a statement is "complex enough" to warrant
-// multi-line block formatting. Cascades and very long expressions trigger this.
-func isComplexExpr(stmt compiler.Stmt) bool {
-	exprStmt, ok := stmt.(*compiler.ExprStmt)
-	if !ok {
-		// Return statements can also be complex
-		if ret, isRet := stmt.(*compiler.Return); isRet {
-			return len(exprToString(ret.Value)) > 70
-		}
-		return false
-	}
-
-	switch exprStmt.Expr.(type) {
-	case *compiler.Cascade:
-		return true
-	default:
-		return false
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Precedence helpers (for parenthesization)
-// ---------------------------------------------------------------------------
-
-const (
-	precedenceCascade = 0 // cascade has lowest precedence
-	precedenceKeyword = 1
-	precedenceBinary  = 2
-	precedenceUnary   = 3
-	precedencePrimary = 4
-)
-
-func exprPrecedence(expr compiler.Expr) int {
-	switch expr.(type) {
-	case *compiler.Cascade:
-		return precedenceCascade
-	case *compiler.KeywordMessage:
-		return precedenceKeyword
-	case *compiler.Assignment:
-		return precedenceKeyword // assignment is like keyword level
-	case *compiler.BinaryMessage:
-		return precedenceBinary
-	case *compiler.UnaryMessage:
-		return precedenceUnary
-	default:
-		return precedencePrimary
-	}
-}
-
-// formatExprPrecedence formats an expression, adding parentheses if the
-// expression has lower precedence than the required context.
-func (f *formatter) formatExprPrecedence(expr compiler.Expr, minPrecedence int) {
-	if exprPrecedence(expr) < minPrecedence {
-		f.write("(")
-		f.formatExpr(expr)
-		f.write(")")
-	} else {
-		f.formatExpr(expr)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Symbol formatting
-// ---------------------------------------------------------------------------
-
-func (f *formatter) formatSymbol(sym *compiler.SymbolLiteral) {
-	val := sym.Value
-	// Determine if the symbol needs quoting
-	if needsQuoting(val) {
-		f.write("#'" + escapeString(val) + "'")
-	} else {
-		f.write("#" + val)
-	}
-}
-
-// needsQuoting returns true if a symbol value requires the #'...' syntax.
-func needsQuoting(s string) bool {
-	if s == "" {
-		return true
-	}
-
-	// Check if it's a valid bare identifier/keyword symbol (e.g. #foo, #at:put:)
-	// Must start with letter/underscore, contain letters/digits/underscores,
-	// and optionally colons (for keyword symbols).
-	if isLetterRune(rune(s[0])) || s[0] == '_' {
-		for _, r := range s {
-			if !(isLetterRune(r) || isDigitRune(r) || r == '_' || r == ':') {
-				return true
-			}
-		}
-		return false
-	}
-
-	// Check if it's a valid binary symbol (e.g. #+, #>=, #~=)
-	allBinary := true
-	for _, r := range s {
-		if !isBinaryRune(r) {
-			allBinary = false
-			break
-		}
-	}
-	if allBinary {
-		return false
-	}
-
-	// Everything else needs quoting
-	return true
-}
-
-// formatLiteralArrayElement formats an element inside #(...).
-// In literal arrays, bare identifiers become symbols.
-func (f *formatter) formatLiteralArrayElement(expr compiler.Expr) {
-	switch e := expr.(type) {
-	case *compiler.SymbolLiteral:
-		// In literal arrays a bare identifier reads back as a symbol; anything
-		// else (keyword/binary selectors, quoted symbols, and the words
-		// true/false/nil, which read back as those constants) keeps its #.
-		if isBareArraySymbol(e.Value) {
-			f.write(e.Value)
-		} else {
-			f.formatSymbol(e)
-		}
-	case *compiler.ArrayLiteral:
-		f.formatArrayLiteral(e)
-	default:
-		f.formatExpr(expr)
-	}
-}
-
-func (f *formatter) formatArrayLiteral(e *compiler.ArrayLiteral) {
-	open, end := "#(", ")"
-	if e.Bytes {
-		open, end = "#[", "]"
-	}
-	f.write(open)
-	for i, elem := range e.Elements {
-		if i > 0 {
-			f.write(" ")
-		}
-		f.formatLiteralArrayElement(elem)
-	}
-	f.write(end)
-}
-
-// isBareArraySymbol reports whether a symbol can be written without # inside
-// a literal array: a plain identifier the parser reads back as a symbol.
-func isBareArraySymbol(s string) bool {
-	if s == "" || s == "true" || s == "false" || s == "nil" {
-		return false
-	}
-	if !(isLetterRune(rune(s[0])) || s[0] == '_') {
-		return false
-	}
-	for _, r := range s {
-		if !(isLetterRune(r) || isDigitRune(r) || r == '_') {
-			return false
-		}
-	}
-	return true
-}
-
-// ---------------------------------------------------------------------------
-// Helper functions
-// ---------------------------------------------------------------------------
-
-// escapeString escapes single quotes in a Smalltalk string.
-func escapeString(s string) string {
-	return strings.ReplaceAll(s, "'", "''")
-}
-
-// formatFloat produces a canonical float string.
-func formatFloat(v float64) string {
-	s := fmt.Sprintf("%g", v)
-	// Ensure there's a decimal point
-	if !strings.Contains(s, ".") && !strings.Contains(s, "e") && !strings.Contains(s, "E") {
-		s += ".0"
-	}
-	return s
-}
-
-func isLetterRune(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
-}
-
-func isDigitRune(r rune) bool {
-	return r >= '0' && r <= '9'
-}
-
-func isBinaryRune(r rune) bool {
-	switch r {
-	case '+', '-', '*', '/', '\\', '~', '<', '>', '=', '@', '%', '|', '&', '?', '!', ',':
-		return true
-	}
-	return false
-}
-
-// exprToString formats an expression into a string (for length measurement).
-func exprToString(expr compiler.Expr) string {
-	f := &formatter{indent: 0, buf: &strings.Builder{}}
-	f.formatExpr(expr)
-	return f.buf.String()
-}
-
-// exprToStringPrec formats an expression with precedence wrapping to a string.
-func exprToStringPrec(expr compiler.Expr, minPrec int) string {
-	f := &formatter{indent: 0, buf: &strings.Builder{}}
-	f.formatExprPrecedence(expr, minPrec)
-	return f.buf.String()
-}
-
-// stmtToString formats a statement to a string (for length measurement).
-func stmtToString(stmt compiler.Stmt) string {
-	f := &formatter{indent: 0, buf: &strings.Builder{}}
-	f.formatStmt(stmt)
-	return f.buf.String()
 }

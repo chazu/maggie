@@ -51,6 +51,9 @@ func (vm *VM) registerObjectPrimitives() {
 		if receiverClass == nil {
 			return False
 		}
+		if receiverClass.isMeta && v.GetClassFromValue(recv).isMeta {
+			receiverClass = v.MetaclassClass // recv is itself the class of a class
+		}
 		// Extract the target class from the argument
 		var targetClass *Class
 		if isClassValue(aClass) {

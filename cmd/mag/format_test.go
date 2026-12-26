@@ -274,15 +274,10 @@ func TestFormat_BlockWithMultipleParams(t *testing.T) {
 }
 
 func TestFormat_MultiStatementBlock(t *testing.T) {
-	input := "Foo subclass: Object\n  method: m [ ^[x := 1. y := 2. x + y] ]"
-	formatted, err := Format(input)
-	if err != nil {
-		t.Fatalf("format failed: %v", err)
-	}
-	// Multi-statement blocks should be multi-line
-	if !strings.Contains(formatted, "x := 1.\n") {
-		t.Errorf("expected multi-line block, got: %s", formatted)
-	}
+	// Statements stay on the line that they were written on
+	assertFormatsExpr(t,
+		"Foo subclass: Object\n  method: m [ ^[x := 1. y := 2. x+y] ]",
+		"^[x := 1. y := 2. x + y]")
 }
 
 func TestFormat_BlockWithTemps(t *testing.T) {
@@ -721,19 +716,11 @@ func TestFormatFile_CheckMode(t *testing.T) {
 // Precedence and parenthesization tests
 // ---------------------------------------------------------------------------
 
-func TestFormat_BinaryLeftAssocNoExtraParens(t *testing.T) {
-	// Binary messages are left-associative, so (a + b) + c = a + b + c
-	// The formatter should not add unnecessary parens
+func TestFormat_KeepsParens(t *testing.T) {
+	// Parentheses that change nothing were written for the reader
 	assertFormatsExpr(t,
-		"Foo subclass: Object\n  method: m [ ^(a + b) + c ]",
-		"^a + b + c")
-}
-
-func TestFormat_KeywordArgAcceptsBinary(t *testing.T) {
-	// Keyword message arguments naturally consume binary expressions
-	assertFormatsExpr(t,
-		"Foo subclass: Object\n  method: m [ ^self at: (a + b) ]",
-		"^self at: a + b")
+		"Foo subclass: Object\n  method: m [ ^self at: ( a+b )+c ]",
+		"^self at: (a + b) + c")
 }
 
 func TestFormat_KeywordAsReceiverNeedsParens(t *testing.T) {
@@ -1005,7 +992,7 @@ func TestFormat_ClassVarsPreserved(t *testing.T) {
 
 func TestFormat_QuotedSymbolInLiteralArray(t *testing.T) {
 	got := formatOrFail(t, "Foo subclass: Object\n  method: m [ ^#(#'hello world' #foo) ]")
-	if !strings.Contains(got, "#(#'hello world' foo)") {
+	if !strings.Contains(got, "#(#'hello world' #foo)") {
 		t.Errorf("quoted symbol in literal array lost its quotes: %s", got)
 	}
 	// Keyword/binary selectors and true/false/nil symbols must keep their #:

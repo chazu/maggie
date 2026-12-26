@@ -44,6 +44,9 @@ func (l *Lexer) Comments() []Comment {
 	return l.comments
 }
 
+// Offset returns where the last token ended.
+func (l *Lexer) Offset() int { return l.pos }
+
 // NewLexer creates a new lexer for the given input.
 func NewLexer(input string) *Lexer {
 	l := &Lexer{

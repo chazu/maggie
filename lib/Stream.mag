@@ -50,7 +50,7 @@ Stream subclass: Object
   """
   method: next: n <Integer> [
       ^self species streamContents: [:out |
-          n timesRepeat: [self atEnd ifFalse: [out nextPut: self next]]]
+        n timesRepeat: [self atEnd ifFalse: [out nextPut: self next]]]
   ]
 
   """
@@ -62,7 +62,7 @@ Stream subclass: Object
   """
   method: upTo: anObject [
       ^self species streamContents: [:out | | each |
-          [self atEnd or: [(each := self next) = anObject]] whileFalse: [out nextPut: each]]
+        [self atEnd or: [(each := self next) = anObject]] whileFalse: [out nextPut: each]]
   ]
 
   """
@@ -163,10 +163,13 @@ ReadStream subclass: Stream
       position < size ifFalse: [^nil].
       ^collection at: (position := position + 1)
   ]
+
   method: peek [ ^position < size ifTrue: [collection at: position + 1] ifFalse: [nil] ]
+
   method: atEnd ^<Boolean> [ ^position >= size ]
 
   method: upToEnd [ ^self next: size - position ]
+
   method: next: n <Integer> [
       | start |
       start := position + 1.
@@ -256,7 +259,6 @@ WriteStream subclass: Stream
   method: species ^<Class> [ ^kind ]
 
   # --- Writing ---
-
   """
   Write one element, and answer it.
 
@@ -347,7 +349,6 @@ WriteStream subclass: Stream
   method: nl ^<Self> [ self nextPut: Character lf ]
 
   # --- Reading back ---
-
   """
   Answer the number of elements written.
 
@@ -400,7 +401,9 @@ ReadWriteStream subclass: WriteStream
       self atEnd ifTrue: [^nil].
       ^self contents at: (position := position + 1)
   ]
+
   method: peek [ ^self atEnd ifTrue: [nil] ifFalse: [self contents at: position + 1] ]
+
   method: atEnd ^<Boolean> [ ^position >= self size ]
 
   """

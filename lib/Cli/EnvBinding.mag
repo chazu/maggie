@@ -51,17 +51,16 @@ binding applyTo: cfg.
 namespace: 'Cli'
 
 EnvBinding subclass: Object
-  classVars: commandBindings
   instanceVars: envName setterSelector type default required
+  classVars: commandBindings
 
   # --- Class-side construction --------------------------------------------
-
   """
   Initialise the class-side registry used by `Cli::Command` to associate
   bindings with NaN-boxed command instances. Called automatically on first
   class load.
   """
-  classMethod: initialize [
+  classMethod: initialize ! <State> [
       commandBindings := Dictionary new
   ]
 
@@ -78,8 +77,7 @@ EnvBinding subclass: Object
   b required >>> false
   ```
   """
-  classMethod: envName: aName <String> setter: aSelector <Symbol> type: aType <Symbol>
-      ^<Cli::EnvBinding> [
+  classMethod: envName: aName <String> setter: aSelector <Symbol> type: aType <Symbol> ^<Cli::EnvBinding> [
       ^self envName: aName setter: aSelector type: aType default: nil required: false
   ]
 
@@ -93,8 +91,7 @@ EnvBinding subclass: Object
   b required >>> false
   ```
   """
-  classMethod: envName: aName <String> setter: aSelector <Symbol> type: aType <Symbol>
-      default: aDefault ^<Cli::EnvBinding> [
+  classMethod: envName: aName <String> setter: aSelector <Symbol> type: aType <Symbol> default: aDefault ^<Cli::EnvBinding> [
       ^self envName: aName setter: aSelector type: aType default: aDefault required: false
   ]
 
@@ -109,8 +106,7 @@ EnvBinding subclass: Object
   b required >>> true
   ```
   """
-  classMethod: envName: aName <String> setter: aSelector <Symbol> type: aType <Symbol>
-      default: aDefault required: aBool <Boolean> ^<Cli::EnvBinding> [
+  classMethod: envName: aName <String> setter: aSelector <Symbol> type: aType <Symbol> default: aDefault required: aBool <Boolean> ^<Cli::EnvBinding> [
       | b <Cli::EnvBinding> |
       b := self new.
       b primSetEnvName: aName.
@@ -122,7 +118,6 @@ EnvBinding subclass: Object
   ]
 
   # --- Class-side coercion (pure, reusable) -------------------------------
-
   """
   Convert a raw string to a typed value according to `aType`. The applyTo:
   machinery dispatches through here; it is also exposed as a class method so
@@ -167,37 +162,36 @@ EnvBinding subclass: Object
       aType = #string ifTrue: [^trimmed].
 
       aType = #integer ifTrue: [
-          parsed := trimmed parseInteger.
-          parsed isFailure ifTrue: [
-              Error signal: 'Cli::EnvBinding: cannot coerce ', trimmed printString, ' to #integer'
-          ].
-          ^parsed value
+        parsed := trimmed parseInteger.
+        parsed isFailure ifTrue: [
+          Error signal: 'Cli::EnvBinding: cannot coerce ', trimmed printString, ' to #integer'
+        ].
+        ^parsed value
       ].
 
       aType = #bool ifTrue: [
-          | lower |
-          lower := trimmed asLowercase.
-          ^(lower = 'true') or: [(lower = '1') or: [lower = 'yes']]
+        | lower |
+        lower := trimmed asLowercase.
+        ^(lower = 'true') or: [(lower = '1') or: [lower = 'yes']]
       ].
 
       Error signal: 'Cli::EnvBinding: unknown type ', aType printString
   ]
 
   # --- Class-side registry for Cli::Command integration -------------------
-
   """
   Associate `aBinding` with `aCommand`. `Cli::Command>>envBinding:` routes
   here because NaN-boxed command instances cannot hold Maggie ivars of
   their own.
   """
-  classMethod: register: aBinding for: aCommand [
+  classMethod: register: aBinding for: aCommand ! <State> [
       | list |
-      commandBindings isNil ifTrue: [ commandBindings := Dictionary new ].
+      commandBindings isNil ifTrue: [commandBindings := Dictionary new].
       list := commandBindings at: aCommand ifAbsent: [
-          | l |
-          l := OrderedCollection new.
-          commandBindings at: aCommand put: l.
-          l
+        | l |
+        l := OrderedCollection new.
+        commandBindings at: aCommand put: l.
+        l
       ].
       list add: aBinding.
       ^aBinding
@@ -208,8 +202,8 @@ EnvBinding subclass: Object
   none were ever registered.
   """
   classMethod: bindingsFor: aCommand [
-      commandBindings isNil ifTrue: [ ^OrderedCollection new ].
-      ^commandBindings at: aCommand ifAbsent: [ OrderedCollection new ]
+      commandBindings isNil ifTrue: [^OrderedCollection new].
+      ^commandBindings at: aCommand ifAbsent: [OrderedCollection new]
   ]
 
   """
@@ -217,18 +211,17 @@ EnvBinding subclass: Object
   first `Failure` encountered, or `aTarget` on success. Called from
   `Cli::Command>>applyEnvBindings`.
   """
-  classMethod: applyBindingsFor: aCommand to: aTarget [
+  classMethod: applyBindingsFor: aCommand to: aTarget ! <IO> [
       | bindings result |
       bindings := self bindingsFor: aCommand.
       bindings do: [:b |
-          result := b applyTo: aTarget.
-          (result isKindOf: Failure) ifTrue: [^result]
+        result := b applyTo: aTarget.
+        (result isKindOf: Failure) ifTrue: [^result]
       ].
       ^aTarget
   ]
 
   # --- Instance-side accessors --------------------------------------------
-
   """Return the environment variable name."""
   method: envName ^<String> [ ^envName ]
 
@@ -245,15 +238,17 @@ EnvBinding subclass: Object
   method: required ^<Boolean> [ ^required ]
 
   # --- Instance-side private setters (used by the constructor) ------------
+  method: primSetEnvName: v <String> [ envName := v ]
 
-  method: primSetEnvName: v <String>          [ envName         := v ]
-  method: primSetSetterSelector: v <Symbol>   [ setterSelector  := v ]
-  method: primSetType: v <Symbol>             [ type            := v ]
-  method: primSetDefault: v                   [ default         := v ]
-  method: primSetRequired: v <Boolean>        [ required        := v ]
+  method: primSetSetterSelector: v <Symbol> [ setterSelector := v ]
+
+  method: primSetType: v <Symbol> [ type := v ]
+
+  method: primSetDefault: v [ default := v ]
+
+  method: primSetRequired: v <Boolean> [ required := v ]
 
   # --- Instance-side application ------------------------------------------
-
   """
   Apply the binding to `aTarget`:
 
@@ -297,7 +292,7 @@ EnvBinding subclass: Object
   (target at: 1) class name >>> #String
   ```
   """
-  method: applyTo: aTarget [
+  method: applyTo: aTarget ! <IO> [
       ^self applyRawValue: (System env: envName ifAbsent: ['']) to: aTarget
   ]
 
@@ -354,13 +349,13 @@ EnvBinding subclass: Object
   method: applyRawValue: aString to: aTarget [
       | coerced |
       (aString isNil or: [aString trimSeparators isEmpty]) ifTrue: [
-          required ifTrue: [
-              ^Failure with: envName, ' is required but not set'
-          ].
-          default ifNotNil: [
-              aTarget perform: setterSelector with: default
-          ].
-          ^aTarget
+        required ifTrue: [
+          ^Failure with: envName, ' is required but not set'
+        ].
+        default ifNotNil: [
+          aTarget perform: setterSelector with: default
+        ].
+        ^aTarget
       ].
       coerced := self class coerce: aString type: type.
       aTarget perform: setterSelector with: coerced.
@@ -375,7 +370,6 @@ EnvBinding subclass: Object
   ```
   """
   method: printOn: aStream [ aStream nextPutAll: 'Cli::EnvBinding('; nextPutAll: envName; nextPut: $ ; print: setterSelector; nextPut: $ ; print: type; nextPut: $) ]
-
 
 # ===========================================================================
 # Cli::Command extensions
@@ -410,7 +404,7 @@ Command subclass: Object
   (Cli::EnvBinding bindingsFor: cmd) size >>> 1
   ```
   """
-  method: envBinding: aBinding <Cli::EnvBinding> ^<Cli::Command> [
+  method: envBinding: aBinding <Cli::EnvBinding> ^<Cli::Command> ! <State> [
       Cli::EnvBinding register: aBinding for: self.
       ^self
   ]
@@ -429,6 +423,6 @@ Command subclass: Object
   (target at: 1) >>> 'fallback'
   ```
   """
-  method: applyEnvBindings: aTarget [
+  method: applyEnvBindings: aTarget ! <IO> [
       ^Cli::EnvBinding applyBindingsFor: self to: aTarget
   ]

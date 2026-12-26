@@ -12,13 +12,75 @@ typical development workflow.
 Guide16Tooling subclass: Object
 
   """
+  ## Checking Everything
+
+  `mag check` looks for all that is wrong with a project, without changing
+  anything: formatting, undefined names, types, effects, the examples in
+  comments, and the tests.
+
+  ```example
+  mag check                  # the project, or without one, this directory
+  mag check src/Main.mag     # one file, as a part of the project
+  mag check --no-run         # run no examples and tests
+  mag check --json           # for a program to read
+  ```
+
+  It prints one line for each problem, and exits with 1 if there are any:
+
+  ```example
+  src/Cart.mag:20:7: effect: total is declared <Pure>, but println has the effect <IO>: Object>>println
+  src/Cart.mag:24:18: name: no class implements 'ad:'
+  2 problems in 3 files, 4 examples run, tests passed
+  ```
+
+  | Kind | Problem |
+  | --- | --- |
+  | `syntax` | the file does not parse |
+  | `format` | `mag fmt` would change the file |
+  | `load` | the program does not load, for example because a superclass is missing |
+  | `name` | a name is not defined, or nothing implements a message |
+  | `type` | the types do not fit |
+  | `effect` | a method does more than it declares |
+  | `example` | a `test` in a comment does not hold |
+  | `test` | `mag test` fails |
+
+  With `--json` the answer is one object. `skipped` lists the kinds that were not
+  looked for, because of an earlier problem or `--no-run`, and `output` has a
+  stack trace or the end of what a test printed.
+
+  ```example
+  {
+    "ok": false,
+    "files": 3,
+    "examples": 4,
+    "tests": "passed",
+    "skipped": [],
+    "problems": [
+      {
+        "kind": "name",
+        "file": "src/Cart.mag",
+        "line": 24,
+        "column": 18,
+        "message": "no class implements 'ad:'"
+      }
+    ]
+  }
+  ```
+
+  Examples and tests run in processes of their own, which are ended after a
+  minute, or what `--timeout` says in milliseconds. They may use what the
+  project's permissions allow, or flags such as `--allow-read=data`.
+  """
+  method: s00_checking [
+      ^nil
+  ]
+
+  """
   ## Source Formatting
 
-  The `mag fmt` command formats Maggie source files to a canonical style.
-  It parses each `.mag` file, walks the AST, and emits consistently
-  formatted output -- canonical indentation, consistent spacing around
-  operators, and normalized block layout. This is similar to `gofmt` for
-  Go or `rustfmt` for Rust.
+  The `mag fmt` command formats Maggie source files: indentation, spaces
+  and blank lines become the same everywhere. Like `gofmt`, it leaves it to
+  you where lines break.
 
   By default, `mag fmt` formats all `.mag` files in the current directory
   recursively. You can also pass specific files or directories as arguments.
@@ -46,18 +108,16 @@ Guide16Tooling subclass: Object
   mag fmt --check src/ || echo "Run 'mag fmt' to fix formatting"
   ```
 
-  The formatter normalizes several aspects of the source:
+  What it does:
 
-  - Indentation: two spaces per level
-  - Method signatures: canonical keyword/parameter layout
-  - Block formatting: single-line for short blocks, multi-line for long ones
-  - Docstrings: consistent triple-quote placement
-  - Trailing whitespace: removed
-  - File ending: exactly one trailing newline
+  - Indentation: two spaces for a block, four for the rest of a statement that
+    goes on in the next line
+  - One space between tokens, and none inside of brackets
+  - At most one blank line inside of a method, and one between methods
+  - A method's name with its parameters, types and effects on one line
+  - No period after the last statement, no spaces at the end of lines
 
-  The formatter never changes the semantics of your code -- it only
-  adjusts whitespace and layout. If a file is already canonical, it is
-  left untouched (no spurious modification timestamps).
+  Literals, comments, parentheses and line breaks stay as you wrote them.
   """
   method: s01_formatting [
       ^nil
@@ -541,10 +601,10 @@ Guide16Tooling subclass: Object
   Here is a typical development workflow using Maggie's tooling:
 
   1. **Write code** in `.mag` files organized by directory-as-namespace
-  2. **Format** with `mag fmt` (or `mag fmt --check` in CI)
+  2. **Format** with `mag fmt`
   3. **Add docstrings** with `test` and `example` blocks
-  4. **Run doctests** with `mag doctest` to verify examples
-  5. **Run tests** with `mag test` (uses `[test]` config from manifest)
+  4. **Check everything** with `mag check`, also in CI
+  5. **Run only the tests** with `mag test` or `mag doctest`
   6. **Browse docs** with `mag doc --serve`
   7. **Debug interactively** in the REPL with `mag -i`
   8. **Use your editor** with LSP support via `mag --lsp`

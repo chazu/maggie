@@ -304,7 +304,7 @@ func TestExtractTempDecl(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// runDoctestBlockSharedScope
+// doctestScope
 // ---------------------------------------------------------------------------
 
 // A test block made only of setup lines must still execute: an error in it
@@ -312,7 +312,7 @@ func TestExtractTempDecl(t *testing.T) {
 func TestDoctestSetupOnlyBlockRuns(t *testing.T) {
 	vmInst := newTestVM(t)
 
-	ok := runDoctestBlockSharedScope(vmInst, parseDoctestAssertions("| x |\nx := 3 + 4"), false)
+	ok := doctestScope{vm: vmInst}.runBlock(parseDoctestAssertions("| x |\nx := 3 + 4"))
 	for _, r := range ok {
 		if !r.Passed {
 			t.Errorf("valid setup line %q failed: %s", r.Assertion.Line, r.Error)
@@ -323,7 +323,7 @@ func TestDoctestSetupOnlyBlockRuns(t *testing.T) {
 		"runtime": "1 / 0",
 		"compile": "3 +",
 	} {
-		results := runDoctestBlockSharedScope(vmInst, parseDoctestAssertions(content), false)
+		results := doctestScope{vm: vmInst}.runBlock(parseDoctestAssertions(content))
 		if len(results) != 1 || results[0].Passed {
 			t.Errorf("%s: failing setup-only block reported %+v, want one failure", name, results)
 		}

@@ -2,5 +2,5 @@
  limits on its time and memory."
 | sandbox |
 sandbox := Sandbox new time: 500;
-   memory: 50000000.
-#('(1 to: 10) inject: 0 into: [:a :b | a + b]' 'File readFileContents: ''my-secrets.txt''' '[File] fork wait' '[true] whileTrue: []' 'Array new: 100000000' '3 zork') do: [:source | (source , ' --> ' , (sandbox evaluate: source) printString) println]
+    memory: 50000000.
+#('(1 to: 10) inject: 0 into: [:a :b | a + b]' 'File readFileContents: ''my-secrets.txt''' '[File] fork wait' '[true] whileTrue: []' 'Array new: 100000000' '3 zork') do: [:source | (source, ' --> ', (sandbox evaluate: source) printString) println]

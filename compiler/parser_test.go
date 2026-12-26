@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -1702,5 +1703,62 @@ E subclass: Object
 	got := fmt.Sprint(sf.Classes[0].InstanceVariables, sf.Classes[1].ClassVariables, sf.Classes[2].InstanceVariables)
 	if want := "[a b] [C D] [trait protocol]"; got != want {
 		t.Errorf("got %s, but want %s", got, want)
+	}
+}
+
+// A docstring is of the definition after it, also if that is not the first in
+// the file.
+func TestDocstringsOfLaterDefinitions(t *testing.T) {
+	sf, err := ParseSourceFileFromString(`"""file"""
+namespace: 'N'
+"""a"""
+A subclass: Object
+  instanceVars: x
+  """m"""
+  method: m [ ^x ]
+"""b"""
+B subclass: Object
+"""t"""
+T trait
+  method: m [ ^1 ]
+"""p"""
+P protocol
+  size.
+"""c"""
+C subclass: Object
+  """inside"""
+  instanceVars: y
+  """d"""
+D subclass: Object
+  instanceVars: y
+  """inside"""
+  classVars: Z
+Q protocol
+  """inside"""
+  size.
+A new m println
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []string{sf.DocString, sf.Classes[0].DocString, sf.Classes[0].Methods[0].DocString, sf.Classes[1].DocString,
+		sf.Traits[0].DocString, sf.Protocols[0].DocString, sf.Classes[2].DocString, sf.Classes[3].DocString, sf.Protocols[1].DocString}
+	want := []string{"file", "a", "m", "b", "t", "p", "c", "d", "inside"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if sf.Script == nil {
+		t.Error("the script is missing")
+	}
+}
+
+// A script can follow a list of variables.
+func TestScriptAfterVariables(t *testing.T) {
+	sf, err := ParseSourceFileFromString("A subclass: Object\n  instanceVars: a\n    b\nA new println")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sf.Script == nil || len(sf.Classes[0].InstanceVariables) != 2 {
+		t.Errorf("got variables %v", sf.Classes[0].InstanceVariables)
 	}
 }

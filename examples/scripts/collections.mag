@@ -4,7 +4,7 @@
 text := System args isEmpty ifTrue: [
   'the quick brown fox jumps over the lazy dog. The dog sleeps; the fox, quick as ever, does not.'
 ]
-  ifFalse: [(File readFileContents: System args first) value].
+    ifFalse: [(File readFileContents: System args first) value].
 
 "A stream of characters, cut into words wherever there is something else."
 words := OrderedCollection new.
@@ -24,4 +24,4 @@ counts := words asBag.
   m := counts occurrencesOf: a.
   n := counts occurrencesOf: b.
   m > n or: [m = n and: [a < b]]
-]) asArray first: 5) do: [:word | ((counts occurrencesOf: word) printString , ' ' , word) println]
+]) asArray first: 5) do: [:word | ((counts occurrencesOf: word) printString, ' ', word) println]

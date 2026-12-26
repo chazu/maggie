@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.17.0 (2026-12-26) — Checks
+
+**`mag check`** looks for everything at once: formatting, undefined names, types,
+effects, examples in comments and tests. `--json` answers one object, in which each
+problem has a kind, a file, a line and a message, for editors and agents.
+
+**Effects are checked.** `! <Pure>`, `! <IO>` and so on were compared with a short
+list of names before. Now `mag typecheck` works out what each method does, through
+all that it calls, in subclasses and other files too, and reports what a method does
+that it does not declare, with the way to it. The library declares its effects, and
+tests hold it to that. Programs with effect declarations may get new reports. The
+guide's chapter on classes has the rules.
+
+**`mag fmt` leaves more alone.** It keeps your line breaks, parentheses and literals,
+where it turned `16rFF` into `255`, joined lines and moved comments out of methods. It
+also deleted docstrings and lost the effects in protocols.
+
+Fixed:
+- The docstring of every class but the first in a file was ignored, and so were the
+  tests in it.
+- Examples in a class in a namespace did not see the names that the class sees.
+- In a script, a statement right after `instanceVars:` was read as more variables.
+- The type checker reported messages that a subclass understands, and took the type
+  of a variable from its first assignment, where a block could change it.
+
+Added: `halt`. `Point class isKindOf: Metaclass` answers true.
+
 ## 0.16.0 (2026-12-26) — Permissions
 
 **Programs can use nothing outside themselves unless you allow it.** That is files,

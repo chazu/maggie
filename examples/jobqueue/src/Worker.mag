@@ -33,9 +33,9 @@ Worker subclass: Object
       aJob source = 'crash' ifTrue: [Error signal: 'the worker crashed'].
       process := [(Compiler evaluate: aJob source) printString] forkSandboxed.
       [
-          [queue finish: aJob as: #done with: (process wait: timeLimit ifTimeout: [Error signal: 'took too long'])]
-              on: Error
-              do: [:e | queue finish: aJob as: #failed with: e class name, ': ', e messageText]
+        [queue finish: aJob as: #done with: (process wait: timeLimit ifTimeout: [Error signal: 'took too long'])]
+            on: Error
+            do: [:e | queue finish: aJob as: #failed with: e class name, ': ', e messageText]
       ] ensure: [process terminate]
   ]
 

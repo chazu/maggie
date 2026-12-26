@@ -41,8 +41,11 @@ ChildSpec subclass: Object
   ]
 
   method: id [ ^id ]
+
   method: startBlock ^<Block> [ ^startBlock ]
+
   method: restart ^<Symbol> [ ^restart ]
+
   method: shutdown ^<Integer> [ ^shutdown ]
 
   """Whether to start the child again after it ended for the given reason."""
@@ -52,7 +55,6 @@ ChildSpec subclass: Object
   ]
 
   method: printOn: aStream [ aStream nextPutAll: 'a ChildSpec('; print: id; nextPutAll: ', '; print: restart; nextPut: $) ]
-
 
 """
 A process that starts other processes and starts them again when they end, as in
@@ -87,8 +89,7 @@ Any process may send these messages. The supervisor's own process carries out
 the changes, one at a time.
 """
 Supervisor subclass: Object
-  instanceVars: strategy <Symbol> specs <OrderedCollection> maxRestarts <Integer> maxSeconds <Integer>
-                process <Process> children <Dictionary> restartTimes <OrderedCollection> ready <Channel> ended <Channel>
+  instanceVars: strategy <Symbol> specs <OrderedCollection> maxRestarts <Integer> maxSeconds <Integer> process <Process> children <Dictionary> restartTimes <OrderedCollection> ready <Channel> ended <Channel>
 
   classMethod: new: aStrategy <Symbol> children: someSpecs <Collection> ^<Supervisor> [
       ^self new: aStrategy children: someSpecs maxRestarts: 3 maxSeconds: 5
@@ -139,13 +140,13 @@ Supervisor subclass: Object
       restartTimes := OrderedCollection new.
       ended := gate := Channel new.
       [
-          specs copy do: [:spec | self primStartSpec: spec].
-          ready notNil ifTrue: [ready close. ready := nil].
-          [gate isClosed] whileFalse: [self primHandle: Process receive]
+        specs copy do: [:spec | self primStartSpec: spec].
+        ready notNil ifTrue: [ready close. ready := nil].
+        [gate isClosed] whileFalse: [self primHandle: Process receive]
       ] ensure: [
-          ready notNil ifTrue: [ready close. ready := nil].
-          self primStopChildren: specs.
-          gate isClosed ifFalse: [gate close]
+        ready notNil ifTrue: [ready close. ready := nil].
+        self primStopChildren: specs.
+        gate isClosed ifFalse: [gate close]
       ]
   ]
 
@@ -153,7 +154,7 @@ Supervisor subclass: Object
   Stop the children, last one first, then the supervisor. Answer once they have
   all ended.
   """
-  method: stop [
+  method: stop ! <Process> [
       | supervising |
       self isRunning ifFalse: [^self].
       supervising := process.
@@ -190,7 +191,7 @@ Supervisor subclass: Object
   sup stop
   ```
   """
-  method: startChild: aSpec <ChildSpec> [
+  method: startChild: aSpec <ChildSpec> ! <Process> [
       self primDo: [self primAddSpec: aSpec. self isRunning ifTrue: [self primStartSpec: aSpec]]
   ]
 
@@ -205,12 +206,12 @@ Supervisor subclass: Object
   sup stop
   ```
   """
-  method: terminateChild: anId [
+  method: terminateChild: anId ! <Process> [
       self primDo: [
-          | spec |
-          spec := specs detect: [:each | each id = anId].
-          self primStopChildren: {spec}.
-          specs remove: spec
+        | spec |
+        spec := specs detect: [:each | each id = anId].
+        self primStopChildren: {spec}.
+        specs remove: spec
       ]
   ]
 
@@ -231,28 +232,28 @@ Supervisor subclass: Object
 
   "Evaluate a block in the supervisor's process, and answer or signal what it
   does. Without such a process, evaluate it here."
-  method: primDo: aBlock [
+  method: primDo: aBlock ! <Process> [
       | reply |
       (self isRunning not or: [process == Process current]) ifTrue: [^aBlock value].
       reply := Channel new: 1.
       (process send: #do with: {aBlock. reply}) ifFalse: [^aBlock value].
       ^(Channel select: {
-          reply onReceive: [:answer | answer].
-          ended onReceive: [:nothing | reply tryReceiveIfEmpty: [[aBlock value]]]
+        reply onReceive: [:answer | answer].
+        ended onReceive: [:nothing | reply tryReceiveIfEmpty: [[aBlock value]]]
       }) value
   ]
 
-  method: primHandle: message [
+  method: primHandle: message ! <Process> [
       | answer |
       message selector == #do ifTrue: [
-          answer := [| value | value := message payload first value. [value]]
-              on: Error do: [:e | [e signal]].
-          ^message payload last send: answer
+        answer := [| value | value := message payload first value. [value]]
+            on: Error do: [:e | [e signal]].
+        ^message payload last send: answer
       ].
       message selector == #processDown: ifTrue: [self primChildEnded: (message payload at: 2) reason: (message payload at: 3)]
   ]
 
-  method: primStartSpec: aSpec [
+  method: primStartSpec: aSpec ! <Process> [
       | child |
       child := aSpec startBlock fork.
       children at: aSpec id put: child.
@@ -261,7 +262,7 @@ Supervisor subclass: Object
 
   "Children that were replaced or stopped on purpose are no longer in the
   dictionary when the news of their end arrives."
-  method: primChildEnded: child reason: reason [
+  method: primChildEnded: child reason: reason ! <Process> [
       | id spec |
       id := children keyAtValue: child ifAbsent: [^self].
       spec := specs detect: [:each | each id = id].
@@ -281,28 +282,28 @@ Supervisor subclass: Object
       restartTimes add: now.
       [now - restartTimes first > (maxSeconds * 1000)] whileTrue: [restartTimes removeFirst].
       restartTimes size > maxRestarts ifTrue: [
-          Error signal: 'too many restarts; the last child to end was ', aSpec id printString, ' (', reason, ')'
+        Error signal: 'too many restarts; the last child to end was ', aSpec id printString, ' (', reason, ')'
       ]
   ]
 
-  method: primRestart: someSpecs [
+  method: primRestart: someSpecs ! <Process> [
       self primStopChildren: someSpecs.
       someSpecs do: [:spec | self primStartSpec: spec]
   ]
 
-  method: primStopChildren: someSpecs [
+  method: primStopChildren: someSpecs ! <Process> [
       someSpecs reverseDo: [:spec |
-          | child |
-          child := children removeKey: spec id ifAbsent: [nil].
-          child notNil ifTrue: [
-              child terminate.
-              self primWaitFor: child spec: spec
-          ]
+        | child |
+        child := children removeKey: spec id ifAbsent: [nil].
+        child notNil ifTrue: [
+          child terminate.
+          self primWaitFor: child spec: spec
+        ]
       ]
   ]
 
   "Let the child's ensure: blocks finish."
-  method: primWaitFor: child spec: spec [
+  method: primWaitFor: child spec: spec ! <Process> [
       ^[child wait: spec shutdown ifTimeout: [nil]] on: Error do: [:e | nil]
   ]
 

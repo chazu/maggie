@@ -11,7 +11,6 @@ A Float prints with the fewest digits that read back as the same number.
 Float subclass: Number
 
   # --- Constants ---
-
   """
   Answer the ratio of a circle's circumference to its diameter.
 
@@ -49,7 +48,6 @@ Float subclass: Number
   classMethod: nan ^<Float> [ <primitive> ]
 
   # --- Testing ---
-
   method: isFloat ^<Boolean> [ ^true ]
 
   """
@@ -71,7 +69,6 @@ Float subclass: Number
   method: isInfinite ^<Boolean> [ <primitive> ]
 
   # --- Arithmetic and comparison ---
-
   """
   Answer the sum.
 
@@ -208,7 +205,6 @@ Float subclass: Number
   method: negated ^<Number> [ ^self * -1.0 ]
 
   # --- Rounding ---
-
   """
   Answer the nearest Integer towards zero.
 
@@ -246,7 +242,6 @@ Float subclass: Number
   method: ceiling ^<Integer> [ <primitive> ]
 
   # --- Converting ---
-
   method: asFloat ^<Float> [ ^self ]
 
   """

@@ -21,6 +21,7 @@ Set subclass: Collection
   classMethod: new ^<Set> [ ^super new setElements: Dictionary new ]
 
   method: setElements: aDictionary ^<Self> [ elements := aDictionary ]
+
   method: postCopy ^<Self> [ elements := elements copy ]
 
   """

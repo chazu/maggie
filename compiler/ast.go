@@ -401,6 +401,7 @@ type SourceFile struct {
 	Methods   []*MethodDef // extension methods
 	Script    *MethodDef   // the statements after the definitions, or nil
 	Comments  []Comment    // free-floating comments, sorted by position
+	DocString string       // the docstring before the namespace and imports
 }
 
 // CommentStyle indicates the syntactic style of a source comment.

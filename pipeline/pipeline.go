@@ -42,7 +42,20 @@ type Pipeline struct {
 	// Elsewhere statements are an error: nothing would run them.
 	AllowScripts bool
 	Scripts      []*vm.CompiledMethod
+
+	// OnCompiled, if set, gets the files of each batch once they are compiled.
+	OnCompiled func(files []ParsedFile)
 }
+
+// SourceError is an error in a file, and where in it.
+type SourceError struct {
+	Path string
+	Pos  compiler.Position // of the definition with the error
+	Err  error
+}
+
+func (e *SourceError) Error() string { return e.Err.Error() }
+func (e *SourceError) Unwrap() error { return e.Err }
 
 // logf prints to Verbose if non-nil.
 func (p *Pipeline) logf(format string, args ...interface{}) {
@@ -63,6 +76,24 @@ func CollectFiles(path string, exclude ...[]string) ([]ParsedFile, error) {
 }
 
 func collectFilesImpl(path string, exclude []string) ([]ParsedFile, error) {
+	filePaths, basePath, err := FindFiles(path, exclude)
+	if err != nil {
+		return nil, err
+	}
+	var result []ParsedFile
+	for _, fp := range filePaths {
+		pf, err := ReadFile(fp, basePath)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, pf)
+	}
+	return result, nil
+}
+
+// FindFiles resolves a path (file, directory, or .../...) into the .mag files
+// there, and the directory that their namespaces derive from.
+func FindFiles(path string, exclude []string) (filePaths []string, basePath string, err error) {
 	// Check for recursive pattern
 	recursive := false
 	if strings.HasSuffix(path, "/...") {
@@ -71,20 +102,19 @@ func collectFilesImpl(path string, exclude []string) ([]ParsedFile, error) {
 	}
 
 	// Resolve path
-	path, err := filepath.Abs(path)
+	path, err = filepath.Abs(path)
 	if err != nil {
-		return nil, fmt.Errorf("invalid path %q: %w", path, err)
+		return nil, "", fmt.Errorf("invalid path %q: %w", path, err)
 	}
 
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot access %q: %w", path, err)
+		return nil, "", fmt.Errorf("cannot access %q: %w", path, err)
 	}
 
 	// basePath is the root from which namespaces are derived
-	basePath := path
+	basePath = path
 
-	var filePaths []string
 	if info.IsDir() {
 		if recursive {
 			err = filepath.Walk(path, func(p string, info os.FileInfo, err error) error {
@@ -97,12 +127,12 @@ func collectFilesImpl(path string, exclude []string) ([]ParsedFile, error) {
 				return nil
 			})
 			if err != nil {
-				return nil, fmt.Errorf("walking %q: %w", path, err)
+				return nil, "", fmt.Errorf("walking %q: %w", path, err)
 			}
 		} else {
 			entries, err := os.ReadDir(path)
 			if err != nil {
-				return nil, fmt.Errorf("reading %q: %w", path, err)
+				return nil, "", fmt.Errorf("reading %q: %w", path, err)
 			}
 			for _, e := range entries {
 				if !e.IsDir() && strings.HasSuffix(e.Name(), ".mag") {
@@ -115,7 +145,7 @@ func collectFilesImpl(path string, exclude []string) ([]ParsedFile, error) {
 		if strings.HasSuffix(path, ".mag") {
 			filePaths = append(filePaths, path)
 		} else {
-			return nil, fmt.Errorf("%q is not a .mag file", path)
+			return nil, "", fmt.Errorf("%q is not a .mag file", path)
 		}
 	}
 
@@ -124,43 +154,43 @@ func collectFilesImpl(path string, exclude []string) ([]ParsedFile, error) {
 		filePaths = filterExcluded(filePaths, basePath, exclude)
 	}
 
-	var result []ParsedFile
-	for _, fp := range filePaths {
-		content, err := os.ReadFile(fp)
-		if err != nil {
-			return nil, fmt.Errorf("reading %q: %w", fp, err)
-		}
+	return filePaths, basePath, nil
+}
 
-		sf, err := compiler.ParseSourceFileFromString(string(content))
-		if err != nil {
-			return nil, fmt.Errorf("parse error in %s: %v", fp, err)
-		}
-
-		// Derive namespace: file declaration > directory derivation
-		namespace := ""
-		if sf.Namespace != nil {
-			namespace = sf.Namespace.Name
-		} else if basePath != "" {
-			namespace = DeriveNamespace(fp, basePath)
-		}
-
-		// Collect import paths
-		var imports []string
-		for _, imp := range sf.Imports {
-			imports = append(imports, imp.Path)
-		}
-
-		result = append(result, ParsedFile{
-			SF:                sf,
-			Namespace:         namespace,
-			Imports:           imports,
-			Path:              fp,
-			BasePath:          basePath,
-			NamespaceDeclared: sf.Namespace != nil,
-		})
+// ReadFile parses one file. basePath is the directory that its namespace derives
+// from, or "" for a file that was named by itself.
+func ReadFile(path, basePath string) (ParsedFile, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return ParsedFile{}, fmt.Errorf("reading %q: %w", path, err)
+	}
+	sf, err := compiler.ParseSourceFileFromString(string(content))
+	if err != nil {
+		return ParsedFile{}, fmt.Errorf("parse error in %s: %v", path, err)
 	}
 
-	return result, nil
+	// Derive namespace: file declaration > directory derivation
+	namespace := ""
+	if sf.Namespace != nil {
+		namespace = sf.Namespace.Name
+	} else if basePath != "" {
+		namespace = DeriveNamespace(path, basePath)
+	}
+
+	// Collect import paths
+	var imports []string
+	for _, imp := range sf.Imports {
+		imports = append(imports, imp.Path)
+	}
+
+	return ParsedFile{
+		SF:                sf,
+		Namespace:         namespace,
+		Imports:           imports,
+		Path:              path,
+		BasePath:          basePath,
+		NamespaceDeclared: sf.Namespace != nil,
+	}, nil
 }
 
 // filterExcluded removes file paths matching any of the glob patterns.
@@ -292,12 +322,12 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 						// yet, so adopt its ivars (pass 1c sizes the slots).
 						class.InstVars = append([]string(nil), classDef.InstanceVariables...)
 					case createdHere[class]:
-						return 0, fmt.Errorf("class %s: conflicting instance variables %v and %v\n  declared in: %s",
-							class.FullName(), class.InstVars, classDef.InstanceVariables, pf.Path)
+						return 0, &SourceError{pf.Path, classDef.SpanVal.Start, fmt.Errorf("class %s: conflicting instance variables %v and %v\n  declared in: %s",
+							class.FullName(), class.InstVars, classDef.InstanceVariables, pf.Path)}
 					default:
 						// Existing instances keep their slot layout.
-						return 0, fmt.Errorf("class %s: already defined with instance variables %v; redefining it with %v is not supported in a running image (restart to reload it)\n  declared in: %s",
-							class.FullName(), class.InstVars, classDef.InstanceVariables, pf.Path)
+						return 0, &SourceError{pf.Path, classDef.SpanVal.Start, fmt.Errorf("class %s: already defined with instance variables %v; redefining it with %v is not supported in a running image (restart to reload it)\n  declared in: %s",
+							class.FullName(), class.InstVars, classDef.InstanceVariables, pf.Path)}
 					}
 				}
 				if classDef.DocString != "" && class.DocString == "" {
@@ -337,20 +367,20 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 			resolved = vmInst.Classes.Lookup(ce.classDef.Superclass)
 		}
 		if resolved == nil {
-			return 0, fmt.Errorf("class %s: superclass %s not found\n  declared in: %s\n  namespace: %s\n  imports searched: %v",
-				ce.classDef.Name, ce.classDef.Superclass, ce.pf.Path, ce.pf.Namespace, ce.pf.Imports)
+			return 0, &SourceError{ce.pf.Path, ce.classDef.SpanVal.Start, fmt.Errorf("class %s: superclass %s not found\n  declared in: %s\n  namespace: %s\n  imports searched: %v",
+				ce.classDef.Name, ce.classDef.Superclass, ce.pf.Path, ce.pf.Namespace, ce.pf.Imports)}
 		}
 		if resolved.IsSubclassOf(ce.class) {
-			return 0, fmt.Errorf("class %s: circular superclass chain through %s\n  declared in: %s",
-				ce.classDef.Name, resolved.FullName(), ce.pf.Path)
+			return 0, &SourceError{ce.pf.Path, ce.classDef.SpanVal.Start, fmt.Errorf("class %s: circular superclass chain through %s\n  declared in: %s",
+				ce.classDef.Name, resolved.FullName(), ce.pf.Path)}
 		}
 
 		// Re-parenting a class that already existed before this load must
 		// not change its slot layout: existing instances (and subclasses'
 		// NumSlots) were laid out for the old chain.
 		if !createdHere[ce.class] && len(resolved.AllInstVarNames())+len(ce.class.InstVars) != ce.class.NumSlots {
-			return 0, fmt.Errorf("class %s: changing its superclass to %s would change the layout of existing instances; this is not supported in a running image (restart to reload it)\n  declared in: %s",
-				ce.class.FullName(), resolved.FullName(), ce.pf.Path)
+			return 0, &SourceError{ce.pf.Path, ce.classDef.SpanVal.Start, fmt.Errorf("class %s: changing its superclass to %s would change the layout of existing instances; this is not supported in a running image (restart to reload it)\n  declared in: %s",
+				ce.class.FullName(), resolved.FullName(), ce.pf.Path)}
 		}
 
 		ce.class.Superclass = resolved
@@ -392,7 +422,7 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 			for _, methodDef := range traitDef.Methods {
 				method, err := compiler.CompileMethodDefWithContext(methodDef, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), nil, pf.Namespace, pf.Imports, vmInst.Classes)
 				if err != nil {
-					return compiled, fmt.Errorf("error compiling trait %s>>%s in %s: %v", traitDef.Name, methodDef.Selector, pf.Path, err)
+					return compiled, &SourceError{pf.Path, methodDef.SpanVal.Start, fmt.Errorf("error compiling trait %s>>%s in %s: %v", traitDef.Name, methodDef.Selector, pf.Path, err)}
 				}
 
 				if methodDef.SourceText != "" {
@@ -443,7 +473,7 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 
 			method, err := compiler.CompileMethodDefWithContext(methodDef, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), allIvars, pf.Namespace, pf.Imports, vmInst.Classes)
 			if err != nil {
-				return compiled, fmt.Errorf("error compiling %s>>%s: %v", classDef.Name, methodDef.Selector, err)
+				return compiled, &SourceError{pf.Path, methodDef.SpanVal.Start, fmt.Errorf("error compiling %s>>%s: %v", classDef.Name, methodDef.Selector, err)}
 			}
 
 			if methodDef.SourceText != "" {
@@ -483,7 +513,7 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 
 			method, err := compiler.CompileMethodDefWithContext(methodDef, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), nil, pf.Namespace, pf.Imports, vmInst.Classes)
 			if err != nil {
-				return compiled, fmt.Errorf("error compiling %s class>>%s: %v", classDef.Name, methodDef.Selector, err)
+				return compiled, &SourceError{pf.Path, methodDef.SpanVal.Start, fmt.Errorf("error compiling %s class>>%s: %v", classDef.Name, methodDef.Selector, err)}
 			}
 
 			if methodDef.SourceText != "" {
@@ -504,7 +534,7 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 		for _, traitName := range classDef.Traits {
 			errMsg := class.IncludeTraitByName(traitName, vmInst.Traits, vmInst.Selectors, vmInst.Symbols)
 			if errMsg != "" {
-				return compiled, fmt.Errorf("error including trait %s in %s (%s): %s", traitName, classDef.Name, pf.Path, errMsg)
+				return compiled, &SourceError{pf.Path, classDef.SpanVal.Start, fmt.Errorf("error including trait %s in %s (%s): %s", traitName, classDef.Name, pf.Path, errMsg)}
 			}
 			if p.Verbose != nil {
 				trait := vmInst.Traits.Lookup(traitName)
@@ -526,15 +556,18 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 		}
 		pos := pf.SF.Script.Span().Start
 		if !p.AllowScripts || pf.BasePath != "" {
-			return compiled, fmt.Errorf("%s:%d:%d: statement outside a class; only a file named on the command line can be a script", pf.Path, pos.Line, pos.Column)
+			return compiled, &SourceError{pf.Path, pos, fmt.Errorf("%s:%d:%d: statement outside a class; only a file named on the command line can be a script", pf.Path, pos.Line, pos.Column)}
 		}
 		method, err := compiler.CompileMethodDefWithContext(pf.SF.Script, vmInst.Selectors, vmInst.Symbols, vmInst.Registry(), nil, pf.Namespace, pf.Imports, vmInst.Classes)
 		if err != nil {
-			return compiled, fmt.Errorf("error compiling %s: %v", pf.Path, err)
+			return compiled, &SourceError{pf.Path, pos, fmt.Errorf("error compiling %s: %v", pf.Path, err)}
 		}
 		p.Scripts = append(p.Scripts, method)
 	}
 
+	if p.OnCompiled != nil {
+		p.OnCompiled(files)
+	}
 	if p.Warn != nil {
 		for i := range files {
 			for _, w := range compiler.CheckSourceFile(vmInst, files[i].SF, files[i].Namespace) {

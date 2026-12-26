@@ -56,7 +56,7 @@ Guide08ErrorHandling subclass: Object
   method: s01_onDo [
       [42] on: Error do: [:e | 'caught'].
       [10 + 5] on: Error do: [:e | 0].
-      ^['hello' , ' world'] on: Error do: [:e | 'error']
+      ^['hello', ' world'] on: Error do: [:e | 'error']
   ]
 
   """
@@ -98,7 +98,7 @@ Guide08ErrorHandling subclass: Object
   method: s02_ensure [
       | log |
       log := 'start'.
-      [log := log , '-work'] ensure: [log := log , '-done'].
+      [log := log, '-work'] ensure: [log := log, '-done'].
       ^log
   ]
 
@@ -263,7 +263,7 @@ Guide08ErrorHandling subclass: Object
   """
   method: s06_branchingOnResults [
       (Success with: 42) ifSuccess: [:v | v + 1].
-      (Failure with: 'bad') ifFailure: [:e | 'Error: ' , e].
+      (Failure with: 'bad') ifFailure: [:e | 'Error: ', e].
       ^(Success with: 5) onSuccess: [:v | v * 10] onFailure: [:e | -1]
   ]
 

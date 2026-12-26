@@ -21,7 +21,9 @@ Association subclass: Object
   method: setKey: aKey value: aValue ^<Self> [ key := aKey. value := aValue ]
 
   method: key [ ^key ]
+
   method: value [ ^value ]
+
   method: value: anObject ^<Self> [ value := anObject ]
 
   """

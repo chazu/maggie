@@ -26,7 +26,6 @@ File appendToFile: path contents: ' two'.
 File subclass: Object
 
   # --- Reading and writing ---
-
   """
   Read a whole file. A Success has its contents, a String.
 
@@ -90,7 +89,6 @@ File subclass: Object
   classMethod: appendToFile: path <String> contents: aString <String> ^<Result> ! <IO> [ <primitive> ]
 
   # --- Asking about files ---
-
   """
   Answer whether there is a file or directory at a path.
 
@@ -141,7 +139,6 @@ File subclass: Object
   classMethod: modificationTime: path <String> ^<Result> ! <IO> [ <primitive> ]
 
   # --- Changing files ---
-
   """
   Copy a file. A Success has the new path.
 
@@ -192,7 +189,6 @@ File subclass: Object
   classMethod: deleteAll: path <String> ^<Result> ! <IO> [ <primitive> ]
 
   # --- Directories ---
-
   """
   Create a directory, and those above it that are missing. A Success has the path.
 
@@ -270,7 +266,6 @@ File subclass: Object
   classMethod: homeDirectory ^<Result> ! <IO> [ <primitive> ]
 
   # --- Paths ---
-
   """
   Answer the last part of a path.
 

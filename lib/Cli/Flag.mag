@@ -28,7 +28,6 @@ Flag subclass: Object
   instanceVars: name type default doc required
 
   # --- Class-side constructors ---------------------------------------------
-
   """
   Build an optional flag spec (non-required). Equivalent to calling the
   five-keyword form with `required: false`.
@@ -69,7 +68,6 @@ Flag subclass: Object
   ]
 
   # --- Private init --------------------------------------------------------
-
   """Initialize all ivars in one shot. Called only by the class-side constructors."""
   method: primInitName: aName <String> type: aType <Symbol> default: aDefault doc: aDoc <String> required: aBool <Boolean> [
       name := aName.
@@ -80,7 +78,6 @@ Flag subclass: Object
   ]
 
   # --- Accessors -----------------------------------------------------------
-
   """
   The flag's public name (used on the command line as `--name`).
 
@@ -133,7 +130,6 @@ Flag subclass: Object
   method: required ^<Boolean> [ ^required ]
 
   # --- Printing ------------------------------------------------------------
-
   """
   Return a debug string for the flag in the form
   `Flag name=foo type=#string default=bar`. Required flags get an
@@ -179,7 +175,6 @@ Flag subclass: Object
   ]
 
   # --- Equality -----------------------------------------------------------
-
   """
   Value-object equality. Two `Cli::Flag` specs are `=`-equal when
   every ivar — name, type, default, doc, required — matches.

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func reorderArgs(args []string) []string {
 		"build": true, "deps": true, "fmt": true, "new": true,
 		"wrap": true, "node": true, "doc": true, "doctest": true,
 		"help": true, "lsp": true, "test": true, "run": true,
-		"typecheck": true, "api": true,
+		"typecheck": true, "api": true, "check": true,
 	}
 	// Known top-level flags that take a value argument
 	valueFlags := map[string]bool{
@@ -145,6 +146,7 @@ func run() (exitCode int) {
 	flag.Usage = func() {
 		p := progName()
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] [paths...] [-- program arguments...]\n", p)
+		fmt.Fprintf(os.Stderr, "       %s check [--json] [files or dirs...]    (formatting, names, types, effects and tests)\n", p)
 		fmt.Fprintf(os.Stderr, "       %s deps [resolve|update|list]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s fmt [--check] [files or dirs...]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s wrap [packages...]                 (generate Go bindings)\n", p)
@@ -243,6 +245,8 @@ func run() (exitCode int) {
 		case "run":
 			handleRunCommand(args[1:], *verbose)
 			return
+		case "check":
+			return handleCheckCommand(args[1:], os.Stdout)
 		case "typecheck":
 			typecheckArgs = args[1:]
 		case "help":
@@ -281,6 +285,8 @@ func run() (exitCode int) {
 	wireVM(vmInst, *verbose)
 
 	pipe := newPipeline(vmInst, *verbose)
+	imports := map[string][]string{}
+	pipe.OnCompiled = func(files []pipeline.ParsedFile) { maps.Copy(imports, importsOfClasses(files)) }
 	pipe.AllowScripts = true
 
 	if !*noRC {
@@ -397,7 +403,7 @@ func run() (exitCode int) {
 		return 0
 	}
 	if docMode == "doctest" {
-		handleDoctestCommand(vmInst, docArgs)
+		handleDoctestCommand(vmInst, imports, docArgs)
 		return 0
 	}
 

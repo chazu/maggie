@@ -16,7 +16,6 @@ String subclass: SequenceableCollection
   include: Comparable
 
   # --- Creating ---
-
   """
   Answer a String of spaces.
 
@@ -76,7 +75,6 @@ String subclass: SequenceableCollection
   method: species ^<Class> [ ^String ]
 
   # --- Accessing ---
-
   """
   Answer the number of characters.
 
@@ -107,7 +105,6 @@ String subclass: SequenceableCollection
   method: copyFrom: start <Integer> to: stop <Integer> ^<String> [ <primitive> ]
 
   # --- Testing ---
-
   method: isString ^<Boolean> [ ^true ]
 
   """
@@ -130,7 +127,6 @@ String subclass: SequenceableCollection
   method: isAllLetters ^<Boolean> [ ^self notEmpty and: [self allSatisfy: [:each | each isLetter]] ]
 
   # --- Comparing ---
-
   """
   Answer whether other is a String of the same characters. A Symbol is not.
 
@@ -160,7 +156,6 @@ String subclass: SequenceableCollection
   method: < other <String> ^<Boolean> [ <primitive> ]
 
   # --- Searching ---
-
   """
   Answer the position of the first occurrence of a character, or 0.
 
@@ -208,7 +203,6 @@ String subclass: SequenceableCollection
   method: endsWith: aString <String> ^<Boolean> [ <primitive> ]
 
   # --- Copying ---
-
   """
   Answer the receiver followed by another string.
 
@@ -325,16 +319,15 @@ String subclass: SequenceableCollection
   """
   method: bindWithArguments: anArray <Array> ^<String> [
       ^String streamContents: [:out | | in |
-          in := self readStream.
-          [in atEnd] whileFalse: [
-              out nextPutAll: (in upTo: $%).
-              (in peek notNil and: [in peek isDigit])
-                  ifTrue: [out display: (anArray at: in next digitValue)]
-                  ifFalse: [in atEnd ifFalse: [out nextPut: in next]]]]
+        in := self readStream.
+        [in atEnd] whileFalse: [
+          out nextPutAll: (in upTo: $%).
+          (in peek notNil and: [in peek isDigit])
+              ifTrue: [out display: (anArray at: in next digitValue)]
+              ifFalse: [in atEnd ifFalse: [out nextPut: in next]]]]
   ]
 
   # --- Splitting and joining ---
-
   """
   Answer the parts between occurrences of separator, which is a String or a
   Character. Parts may be empty.
@@ -385,7 +378,6 @@ String subclass: SequenceableCollection
   method: join: aCollection ^<String> [ ^aCollection asOrderedCollection join: self ]
 
   # --- Enumerating ---
-
   """
   Evaluate block for each character, in order.
 
@@ -396,7 +388,6 @@ String subclass: SequenceableCollection
   method: do: block [ <primitive> ]
 
   # --- Converting ---
-
   """
   Answer the Symbol with the same characters.
 
@@ -494,7 +485,6 @@ String subclass: SequenceableCollection
   method: parseFloat ^<Result> [ <primitive> ]
 
   # --- Printing ---
-
   """
   Answer the receiver as a literal: in quotes, with quotes inside doubled.
 
@@ -507,13 +497,12 @@ String subclass: SequenceableCollection
   method: printOn: aStream [ aStream nextPutAll: self printString ]
 
   """Write the characters to standard output."""
-  method: print ^<Self> [ <primitive> ]
+  method: print ^<Self> ! <IO> [ <primitive> ]
 
   """Write the characters and a line break to standard output."""
-  method: println ^<Self> [ <primitive> ]
+  method: println ^<Self> ! <IO> [ <primitive> ]
 
   # --- Encoding and regular expressions ---
-
   """
   Answer two hexadecimal digits for each byte of the UTF-8 encoding.
 

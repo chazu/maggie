@@ -237,41 +237,6 @@ func TestCheckerInferenceNoDiagnosticsForMatchingTypes(t *testing.T) {
 	}
 }
 
-func TestCheckerHarvestReturnTypes(t *testing.T) {
-	v := testVM()
-	c := NewChecker(v)
-
-	// Define a class with an annotated method, then use it in inference
-	source := `Counter subclass: Object
-  method: count ^<SmallInteger> [
-    ^42
-  ]
-  method: label ^<String> [
-    ^'items'
-  ]
-`
-	p := compiler.NewParser(source)
-	sf := p.ParseSourceFile()
-	c.CheckSourceFile(sf)
-
-	// Verify the return types were harvested
-	typ, ok := c.ReturnTypes.Lookup("Counter", "count")
-	if !ok {
-		t.Fatal("expected harvested return type for Counter>>count")
-	}
-	if typ.String() != "SmallInteger" {
-		t.Errorf("expected SmallInteger, got %s", typ)
-	}
-
-	typ, ok = c.ReturnTypes.Lookup("Counter", "label")
-	if !ok {
-		t.Fatal("expected harvested return type for Counter>>label")
-	}
-	if typ.String() != "String" {
-		t.Errorf("expected String, got %s", typ)
-	}
-}
-
 func TestCheckerInferenceDoesNotUnderstand(t *testing.T) {
 	v := testVM()
 	c := NewChecker(v)

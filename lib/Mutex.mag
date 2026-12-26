@@ -66,7 +66,7 @@ Mutex subclass: Object
   m isLocked  "=> false"
   ```
   """
-  method: unlock [ <primitive> ]
+  method: unlock ! <Process> [ <primitive> ]
 
   """
   Try to acquire the lock without blocking. Returns `true` if
@@ -81,7 +81,7 @@ Mutex subclass: Object
   m tryLock                     "=> false"
   ```
   """
-  method: tryLock ^<Boolean> [ <primitive> ]
+  method: tryLock ^<Boolean> ! <Process> [ <primitive> ]
 
   """
   Return `true` if the mutex is currently locked.
@@ -123,9 +123,9 @@ Mutex subclass: Object
   m ifAvailable: [42]            "=> nil"
   ```
   """
-  method: ifAvailable: aBlock [
+  method: ifAvailable: aBlock ! <Process> [
       self tryLock ifTrue: [
-          ^[aBlock value] ensure: [self unlock]
+        ^[aBlock value] ensure: [self unlock]
       ].
       ^nil
   ]

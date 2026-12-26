@@ -2,8 +2,8 @@
  a Result. What only a mistake can cause, such as a bad index, is an exception."
 | parse |
 parse := [:text |
-  text parseInteger onSuccess: [:n | ('twice ' , text , ' is ' , (n * 2) printString) println]
-    onFailure: [:reason | ('not a number: ' , text) println]
+  text parseInteger onSuccess: [:n | ('twice ', text, ' is ', (n * 2) printString) println]
+      onFailure: [:reason | ('not a number: ', text) println]
 ].
 parse value: '21'.
 parse value: 'twenty-one'.

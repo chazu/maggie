@@ -8,22 +8,22 @@ Greeter subclass: Object
   instanceVars: name
 
   classMethod: new: aName [
-    ^self basicNew init: aName
+      ^self basicNew init: aName
   ]
 
   method: init: aName [
-    name := aName.
-    ^self
+      name := aName.
+      ^self
   ]
 
   method: name [
-    ^name
+      ^name
   ]
 
   method: greet [
-    ^'Hello, ' , name , '!'
+      ^'Hello, ', name, '!'
   ]
 
   method: greetFormally [
-    ^'Good day, ' , name , '. How do you do?'
+      ^'Good day, ', name, '. How do you do?'
   ]

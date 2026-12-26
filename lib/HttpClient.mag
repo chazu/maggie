@@ -48,9 +48,7 @@ HttpClient subclass: Object
   Send a request with any method, and a Dictionary of headers. Signals an Error
   if an argument is of the wrong type.
   """
-  method: request: aMethod <String> url: url <String> body: body <String> headers: headers <Dictionary> ^<Result> ! <Network> [
-      <primitive>
-  ]
+  method: request: aMethod <String> url: url <String> body: body <String> headers: headers <Dictionary> ^<Result> ! <Network> [ <primitive> ]
 
   method: get: url <String> ^<Result> ! <Network> [
       ^self request: 'GET' url: url body: '' headers: Dictionary new

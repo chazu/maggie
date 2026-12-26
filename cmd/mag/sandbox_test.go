@@ -111,6 +111,7 @@ func TestSandboxedEffects(t *testing.T) {
 	// These have an effect only on the process, or on what it was given.
 	harmless := []string{"Compiler class>>evaluate:", "Compiler class>>evaluate:in:", "Compiler class>>evaluate:withLocals:",
 		"Compiler class>>setGlobal:to:"}
+	prints := []string{"print", "println", "help", "help:"} // a sandbox limits how much
 	given := []string{"RemoteChannel", "RemoteProcess"}
 
 	v := newTestVM(t)
@@ -135,7 +136,7 @@ func TestSandboxedEffects(t *testing.T) {
 					outside := slices.ContainsFunc(m.Effects, func(e *compiler.TypeExpr) bool {
 						return e.Name == "IO" || e.Name == "Network" || e.Name == "State"
 					})
-					if !outside || slices.Contains(harmless, name) {
+					if !outside || slices.Contains(harmless, name) || slices.Contains(prints, m.Selector) || c.Name == "Transcript" {
 						continue
 					}
 					receiver := c.Name
@@ -149,7 +150,7 @@ func TestSandboxedEffects(t *testing.T) {
 					args := make([]string, len(m.Parameters))
 					for i := range args {
 						args[i] = "'x'"
-						if i < len(m.ParamTypes) && m.ParamTypes[i] != nil && m.ParamTypes[i].Name == "Node" {
+						if i < len(m.ParamTypes) && m.ParamTypes[i] != nil && m.ParamTypes[i].Name == "Node" || m.Parameters[i] == "node" {
 							args[i] = "Node loopback"
 						}
 					}
@@ -295,5 +296,63 @@ func TestSandboxIsolated(t *testing.T) {
 	evaluate(t, v, "| p | p := [Sandbox new evaluateIsolated: '[true] whileTrue'] fork. Process sleep: 200. p terminate. [p wait] on: Error do: [:e | nil]")
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("it took %v", time.Since(start))
+	}
+}
+
+// TestEffectsOfPrimitives checks what the effects of every program are worked
+// out from: a method of the library that asks for permission declares an effect.
+// TestLibraryDeclaresItsEffects, in types, checks those written in Maggie.
+func TestEffectsOfPrimitives(t *testing.T) {
+	v := newTestVM(t)
+	v.SetPermissions(&vm.Permissions{})
+	receivers := map[string]string{"String": "'x'", "ExternalProcess": "(ExternalProcess command: 'x')", "HttpServer": "(HttpServer new: 0)",
+		"HttpClient": "HttpClient new", "Cli::Command": "(Cli::Command named: 'x')", "Compiler": "Compiler", "Node": "Node"}
+	files, err := filepath.Glob("../../lib/*.mag")
+	if err != nil {
+		t.Fatal(err)
+	}
+	more, err := filepath.Glob("../../lib/Cli/*.mag")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tried, declared := 0, 0
+	for _, file := range append(files, more...) {
+		sf, errs := parseTypecheckFile(file)
+		if errs > 0 {
+			t.Fatal(file)
+		}
+		for _, c := range sf.Classes {
+			name := c.Name
+			if sf.Namespace != nil {
+				name = sf.Namespace.Name + "::" + name
+			}
+			for side, methods := range [][]*compiler.MethodDef{c.Methods, c.ClassMethods} {
+				receiver := name
+				if side == 0 {
+					receiver = receivers[name]
+				}
+				if receiver == "" {
+					continue
+				}
+				for _, m := range methods {
+					if len(m.Effects) > 0 {
+						declared++
+						continue
+					}
+					args := make([]string, len(m.Parameters))
+					for i := range args {
+						args[i] = "'x'"
+					}
+					program := fmt.Sprintf("[%s perform: #%s withArguments: {%s}. 0] on: Exception do: [:e | e class name]", receiver, m.Selector, strings.Join(args, ". "))
+					tried++
+					if got := evaluate(t, v, program); strings.Contains(got, "PermissionDenied") {
+						t.Errorf("%s>>%s asks for permission and declares no effect", name, m.Selector)
+					}
+				}
+			}
+		}
+	}
+	if tried < 150 || declared < 50 {
+		t.Errorf("tried only %d messages, and passed over %d that declare an effect", tried, declared)
 	}
 }

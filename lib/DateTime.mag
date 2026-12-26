@@ -147,8 +147,10 @@ DateTime subclass: Magnitude
   """Return the second (0-59)."""
   method: second ^<Integer> [ <primitive> ]
 
-  """Format the receiver using a Go layout string. Always answers a String;
-  an empty or non-String layout is a programmer error and signals."""
+  """
+  Format the receiver using a Go layout string. Always answers a String;
+  an empty or non-String layout is a programmer error and signals.
+  """
   method: format: layout <String> ^<String> [ <primitive> ]
 
   """Return the Unix epoch timestamp in seconds."""
@@ -169,8 +171,10 @@ DateTime subclass: Magnitude
   """Return a new DateTime offset by the given number of days."""
   method: addDays: n <Integer> ^<DateTime> [ <primitive> ]
 
-  """Return the difference in seconds between self and another DateTime
-  (self - other). Positive if self is later."""
+  """
+  Return the difference in seconds between self and another DateTime
+  (self - other). Positive if self is later.
+  """
   method: differenceFrom: other <DateTime> ^<Integer> [ <primitive> ]
 
   """Return an ISO 8601 (RFC3339) string representation."""

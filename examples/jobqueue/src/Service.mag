@@ -26,16 +26,17 @@ Service subclass: Object
       "A crash is routine for a worker, so let it start again many times."
       workers := Supervisor new: #oneForOne
           children: ((1 to: count) collect: [:n |
-              ChildSpec id: n start: [(Worker on: queue timeLimit: ms) run] restart: #transient])
+            ChildSpec id: n start: [(Worker on: queue timeLimit: ms) run] restart: #transient])
           maxRestarts: 1000
           maxSeconds: 1.
       supervisor := Supervisor new: #oneForOne children: {
-          ChildSpec id: 'workers' start: [workers run].
-          ChildSpec id: 'http' start: [server start]
+        ChildSpec id: 'workers' start: [workers run].
+        ChildSpec id: 'http' start: [server start]
       }
   ]
 
   method: queue [ ^queue ]
+
   method: url [ ^'http://localhost:', server port printString ]
 
   "Answer a Result: a Failure if the port is taken."

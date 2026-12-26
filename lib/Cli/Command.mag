@@ -52,11 +52,11 @@ the process exit code. An unhandled exception yields exit code 1. Any
 other return value yields exit code 0. See the Go primitive for details.
 """
 Command subclass: Object
+
   # No instanceVars: a command's state (name, docs, run block, flags,
   # subcommands) lives in the Go-side cobra wrapper, which has no slots.
 
   # --- Class-side constructors ---------------------------------------------
-
   """
   Create a command with the given name. What follows the first space only shows
   up in the usage line, as in `'greet [name]'`.
@@ -92,7 +92,6 @@ Command subclass: Object
   ]
 
   # --- Instance-side primitives (Go-backed) --------------------------------
-
   """
   Stash a short documentation string on the command (cobra's `Short`
   field). Displayed in one-line help output. Returns the receiver
@@ -171,7 +170,7 @@ Command subclass: Object
   cmd execute >>> 0
   ```
   """
-  method: execute ^<Integer> [ <primitive> ]
+  method: execute ^<Integer> ! <IO> [ <primitive> ]
 
   """
   Redirect cobra's output and error writers. Accepts a `GoObject`
@@ -209,7 +208,6 @@ Command subclass: Object
   method: setArgs: anArray <Array> ^<Cli::Command> [ <primitive> ]
 
   # --- Instance-side pure-Maggie helpers -----------------------------------
-
   """
   Register a flag by name, type (`#string`, `#bool`, or `#int`), default
   value, and doc string.
@@ -296,7 +294,6 @@ Command subclass: Object
       kind = #int ifTrue: [^self primIntFlag: aName].
       ^self error: 'Cli::Command flagValue: unknown flag type ', kind printString
   ]
-
 
 """
 Signalled by `execute` when the command line is not valid, and by commands that

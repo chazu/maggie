@@ -3,5 +3,5 @@ namespace: 'MultiTarget'
 AdminHelper subclass: Object
 
   classMethod: info [
-    'Admin helper loaded' println
+      'Admin helper loaded' println
   ]

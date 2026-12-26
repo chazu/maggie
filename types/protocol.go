@@ -47,6 +47,7 @@ func (r *ProtocolRegistry) RegisterFromAST(def *compiler.ProtocolDef) *ProtocolT
 	for _, entry := range def.Entries {
 		sig := &MethodSig{
 			ReturnType: typeExprToType(entry.ReturnType),
+			Effects:    ParseEffects(entry.Effects),
 		}
 		for _, paramType := range entry.ParamTypes {
 			sig.ParamTypes = append(sig.ParamTypes, typeExprToType(paramType))

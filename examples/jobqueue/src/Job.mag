@@ -24,10 +24,15 @@ Job subclass: Object
   ]
 
   method: id [ ^id ]
+
   method: source [ ^source ]
+
   method: state [ ^state ]
+
   method: attempts [ ^attempts ]
+
   method: result [ ^result ]
+
   method: isFinished [ ^finished isClosed ]
 
   method: begin [
@@ -46,8 +51,8 @@ Job subclass: Object
   "Wait until the job is finished or the time is up. Answer whether it is finished."
   method: waitAtMost: ms [
       ^Channel select: {
-          finished onReceive: [:ignored | true].
-          (CancellationContext withTimeout: ms) doneChannel onReceive: [:ignored | self isFinished]
+        finished onReceive: [:ignored | true].
+        (CancellationContext withTimeout: ms) doneChannel onReceive: [:ignored | self isFinished]
       }
   ]
 

@@ -1,12 +1,7 @@
 package types
 
-import (
-	"github.com/chazu/maggie/compiler"
-)
-
 // ReturnTypeTable maps (className, selector) pairs to their return types.
-// It is populated with built-in entries for core classes and can be
-// extended by harvesting ^<Type> annotations from parsed methods.
+// It holds what is known of the core classes beyond their ^<Type> annotations.
 type ReturnTypeTable struct {
 	entries map[returnTypeKey]MaggieType
 }
@@ -46,18 +41,6 @@ func (rt *ReturnTypeTable) Lookup(className, selector string) (MaggieType, bool)
 // Register adds a return type entry for a (className, selector) pair.
 func (rt *ReturnTypeTable) Register(className, selector string, retType MaggieType) {
 	rt.entries[returnTypeKey{className, selector}] = retType
-}
-
-// HarvestFromMethod extracts a return type annotation from a parsed method
-// and registers it in the table.
-func (rt *ReturnTypeTable) HarvestFromMethod(className string, md *compiler.MethodDef) {
-	if md.ReturnType == nil {
-		return
-	}
-	retType := typeExprToType(md.ReturnType)
-	if !IsDynamic(retType) {
-		rt.Register(className, md.Selector, retType)
-	}
 }
 
 // populateBuiltins registers the ~40 core return type entries.

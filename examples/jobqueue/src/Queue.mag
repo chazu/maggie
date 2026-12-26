@@ -33,20 +33,20 @@ Queue subclass: Object
   "Answer a Success with the new Job, or a Failure if the queue is full or closed."
   method: submit: source [
       ^lock critical: [
-          | job |
-          job := Job new setId: lastId + 1 source: source.
-          (waiting trySend: job)
-              ifTrue: [
-                  lastId := job id.
-                  jobs at: job id put: job.
-                  jobs size > keep ifTrue: [self forgetOne].
-                  self count: #accepted.
-                  Success with: job
-              ]
-              ifFalse: [
-                  self count: #rejected.
-                  Failure with: 'the queue is full'
-              ]
+        | job |
+        job := Job new setId: lastId + 1 source: source.
+        (waiting trySend: job)
+            ifTrue: [
+              lastId := job id.
+              jobs at: job id put: job.
+              jobs size > keep ifTrue: [self forgetOne].
+              self count: #accepted.
+              Success with: job
+            ]
+            ifFalse: [
+              self count: #rejected.
+              Failure with: 'the queue is full'
+            ]
       ]
   ]
 

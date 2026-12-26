@@ -86,6 +86,10 @@ Escape new undefinedName ==> !UndefinedVariable
 Object superclass ==> nil
 Square superclass ==> Shape
 Square new isKindOf: Shape ==> true
+Square class isKindOf: Metaclass ==> true
+Square class isKindOf: Class ==> true
+Square isKindOf: Metaclass ==> false
+[self halt. 3] on: Halt do: [:e | e resume] ==> 3
 Square new isMemberOf: Shape ==> false
 Square inheritsFrom: Shape ==> true
 Square name ==> #Square

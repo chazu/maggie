@@ -47,7 +47,9 @@ Array subclass: SequenceableCollection
   ]
 
   method: species ^<Class> [ ^Array ]
+
   method: primWithElements: anArray <Array> [ ^anArray ]
+
   method: isArray ^<Boolean> [ ^true ]
 
   """

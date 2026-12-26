@@ -19,6 +19,7 @@ Bag subclass: Collection
   classMethod: new ^<Bag> [ ^super new setCounts: Dictionary new ]
 
   method: setCounts: aDictionary ^<Self> [ counts := aDictionary ]
+
   method: postCopy ^<Self> [ counts := counts copy ]
 
   """

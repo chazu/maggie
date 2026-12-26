@@ -2,31 +2,31 @@
 Transcript subclass: Object
 
   """Write anObject's displayString."""
-  classMethod: show: anObject ^<Self> [ anObject displayString print ]
+  classMethod: show: anObject ^<Self> ! <IO> [ anObject displayString print ]
 
   """Write anObject's displayString."""
-  classMethod: display: anObject ^<Self> [ anObject displayString print ]
+  classMethod: display: anObject ^<Self> ! <IO> [ anObject displayString print ]
 
   """Write anObject's printString."""
-  classMethod: print: anObject ^<Self> [ anObject printString print ]
+  classMethod: print: anObject ^<Self> ! <IO> [ anObject printString print ]
 
   """Write anObject's displayString and a line break."""
-  classMethod: showln: anObject ^<Self> [ anObject displayString println ]
+  classMethod: showln: anObject ^<Self> ! <IO> [ anObject displayString println ]
 
   """Write anObject's displayString; easy to repeat."""
-  classMethod: << anObject ^<Self> [ anObject displayString print ]
+  classMethod: << anObject ^<Self> ! <IO> [ anObject displayString print ]
 
   """Write the characters of a String."""
-  classMethod: nextPutAll: aString <String> [ ^aString print ]
+  classMethod: nextPutAll: aString <String> ! <IO> [ ^aString print ]
 
   """Write a Character."""
-  classMethod: nextPut: aCharacter <Character> [ aCharacter asString print. ^aCharacter ]
+  classMethod: nextPut: aCharacter <Character> ! <IO> [ aCharacter asString print. ^aCharacter ]
 
   """Write a line break."""
-  classMethod: cr ^<Self> [ String lf print ]
+  classMethod: cr ^<Self> ! <IO> [ String lf print ]
 
   """Write a tab."""
-  classMethod: tab ^<Self> [ String tab print ]
+  classMethod: tab ^<Self> ! <IO> [ String tab print ]
 
   """Write a space."""
-  classMethod: space ^<Self> [ ' ' print ]
+  classMethod: space ^<Self> ! <IO> [ ' ' print ]

@@ -10,13 +10,13 @@ Collections whose elements have positions, counted from 1.
 SequenceableCollection subclass: Collection
 
   # --- What each kind of sequence defines ---
-
   method: at: index <Integer> [ ^self subclassResponsibility ]
+
   method: at: index <Integer> put: anObject [ ^self subclassResponsibility ]
+
   method: size ^<Integer> [ ^self subclassResponsibility ]
 
   # --- Creating ---
-
   """
   Answer what block writes on a stream.
 
@@ -39,7 +39,6 @@ SequenceableCollection subclass: Collection
   method: primWithElements: anArray <Array> [ ^self species withAll: anArray ]
 
   # --- Accessing ---
-
   """
   Answer the element at a position, or the value of block if it is out of range.
 
@@ -179,12 +178,11 @@ SequenceableCollection subclass: Collection
   method: primHasElementsOf: aCollection at: index ^<Boolean> [
       (index < 1 or: [index + aCollection size - 1 > self size]) ifTrue: [^false].
       1 to: aCollection size do: [:i |
-          (self at: index + i - 1) = (aCollection at: i) ifFalse: [^false]].
+        (self at: index + i - 1) = (aCollection at: i) ifFalse: [^false]].
       ^true
   ]
 
   # --- Comparing ---
-
   """
   Answer whether other has the same class and equal elements in the same order.
 
@@ -211,7 +209,6 @@ SequenceableCollection subclass: Collection
   ]
 
   # --- Copying ---
-
   """
   Answer the elements from one position to another. An empty range, such as
   3 to: 2, is allowed.
@@ -272,9 +269,9 @@ SequenceableCollection subclass: Collection
       result := OrderedCollection new.
       i := 1.
       [i <= self size] whileTrue: [
-          (self primHasElementsOf: old at: i)
-              ifTrue: [result addAll: new. i := i + old size]
-              ifFalse: [result add: (self at: i). i := i + 1]].
+        (self primHasElementsOf: old at: i)
+            ifTrue: [result addAll: new. i := i + old size]
+            ifFalse: [result add: (self at: i). i := i + 1]].
       ^self primWithElements: result asArray
   ]
 
@@ -309,7 +306,6 @@ SequenceableCollection subclass: Collection
   method: sorted: sortBlock [ ^self primWithElements: (self primSortedBy: sortBlock) ]
 
   # --- Enumerating ---
-
   """
   Evaluate block for each element, in order.
 
@@ -400,7 +396,6 @@ SequenceableCollection subclass: Collection
   ]
 
   # --- Changing ---
-
   """
   Exchange the elements at two positions.
 
@@ -416,7 +411,6 @@ SequenceableCollection subclass: Collection
   ]
 
   # --- Converting ---
-
   """
   Answer a stream over the elements.
 

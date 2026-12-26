@@ -115,25 +115,3 @@ func TestIsValidEffect(t *testing.T) {
 		}
 	}
 }
-
-func TestGlobalEffectsTable(t *testing.T) {
-	// Spot-check a few entries
-	if GlobalEffects["File"] != EffectIO {
-		t.Error("File should map to IO")
-	}
-	if GlobalEffects["HTTP"] != EffectNetwork {
-		t.Error("HTTP should map to Network")
-	}
-	if GlobalEffects["Channel"] != EffectProcess {
-		t.Error("Channel should map to Process")
-	}
-}
-
-func TestSelectorEffectsTable(t *testing.T) {
-	if SelectorEffects["Compiler"]["evaluate:"] != EffectState {
-		t.Error("Compiler>>evaluate: should map to State")
-	}
-	if SelectorEffects["Compiler"]["setGlobal:to:"] != EffectState {
-		t.Error("Compiler>>setGlobal:to: should map to State")
-	}
-}

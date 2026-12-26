@@ -23,7 +23,6 @@ request isCancelled >>> true
 CancellationContext subclass: Object
 
   # --- Making one ---
-
   """
   Answer a context that is never cancelled.
 
@@ -50,7 +49,7 @@ CancellationContext subclass: Object
   (CancellationContext withTimeout: 1) wait; isCancelled >>> true
   ```
   """
-  classMethod: withTimeout: ms <Integer> ^<CancellationContext> [ <primitive> ]
+  classMethod: withTimeout: ms <Integer> ^<CancellationContext> ! <Process> [ <primitive> ]
 
   """
   Answer a context that is cancelled when the receiver is, or by itself.
@@ -69,10 +68,9 @@ CancellationContext subclass: Object
   (CancellationContext withCancel withTimeout: 1) wait; isCancelled >>> true
   ```
   """
-  method: withTimeout: ms <Integer> ^<CancellationContext> [ <primitive> ]
+  method: withTimeout: ms <Integer> ^<CancellationContext> ! <Process> [ <primitive> ]
 
   # --- Using it ---
-
   """
   Cancel the receiver and the contexts made from it.
 
@@ -80,7 +78,7 @@ CancellationContext subclass: Object
   CancellationContext withCancel cancel; cancel; isCancelled >>> true
   ```
   """
-  method: cancel ^<Self> [ <primitive> ]
+  method: cancel ^<Self> ! <Process> [ <primitive> ]
 
   """
   Answer whether the receiver was cancelled or its time is over.
@@ -136,7 +134,6 @@ CancellationContext subclass: Object
   method: doneChannel ^<Channel> [ <primitive> ]
 
   # --- Asking about it ---
-
   """
   Answer when the receiver will be cancelled, in milliseconds since 1970, or nil
   if that is not known.

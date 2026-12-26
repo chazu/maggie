@@ -39,7 +39,7 @@ Soak subclass: Object
       self check: (stats at: #accepted) = ((stats at: #done) + (stats at: #failed)) or: 'jobs were lost: ', stats printString.
       self check: (stats at: #accepted) = tally size or: 'clients saw ', tally size printString, ' jobs of ', stats printString.
       #('sum' 'mistake' 'loop' 'escape' 'crash') do: [:kind |
-          self check: (tally occurrencesOf: kind) > 0 or: 'nobody tried a ', kind
+        self check: (tally occurrencesOf: kind) > 0 or: 'nobody tried a ', kind
       ].
       (errors isEmpty ifTrue: ['All was well.'] ifFalse: [errors size printString, ' errors']) println.
       (errors size > 20 ifTrue: [errors first: 20] ifFalse: [errors]) do: [:text | text println].
@@ -52,7 +52,7 @@ Soak subclass: Object
       | http |
       http := HttpClient new.
       [
-          [DateTime now epochMillis < deadline] whileTrue: [self oneJob: random with: http]
+        [DateTime now epochMillis < deadline] whileTrue: [self oneJob: random with: http]
       ] on: Error do: [:e | self check: false or: 'client: ', e class name, ': ', e messageText]
   ]
 
@@ -79,9 +79,9 @@ Soak subclass: Object
       job := (Json decode: response body) value.
       lock critical: [tally add: kind].
       [#('done' 'failed') includes: (job at: 'state')] whileFalse: [
-          response := (http get: service url, '/jobs/', (job at: 'id') printString, '?wait=1000') value.
-          response status = 200 ifFalse: [^self check: false or: 'job got lost: ', response body].
-          job := (Json decode: response body) value
+        response := (http get: service url, '/jobs/', (job at: 'id') printString, '?wait=1000') value.
+        response status = 200 ifFalse: [^self check: false or: 'job got lost: ', response body].
+        job := (Json decode: response body) value
       ].
       self
           check: ((job at: 'state') = state and: [(job at: 'result') = result and: [(job at: 'source') = source]])

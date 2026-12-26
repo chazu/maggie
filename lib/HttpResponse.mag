@@ -37,9 +37,7 @@ HttpResponse subclass: Object
   HttpResponse new: 500 body: 'Internal Server Error'
   ```
   """
-  classMethod: new: status <Integer> body: body <String> ^<HttpResponse> [
-      <primitive>
-  ]
+  classMethod: new: status <Integer> body: body <String> ^<HttpResponse> [ <primitive> ]
 
   """
   Set a response header. Returns self for chaining.
@@ -48,9 +46,7 @@ HttpResponse subclass: Object
   response header: 'X-Custom' value: 'my-value'
   ```
   """
-  method: header: name <String> value: value <String> ^<Self> [
-      <primitive>
-  ]
+  method: header: name <String> value: value <String> ^<Self> [ <primitive> ]
 
   """
   Set the Content-Type header. Convenience method equivalent to
@@ -60,9 +56,7 @@ HttpResponse subclass: Object
   response contentType: 'application/json'
   ```
   """
-  method: contentType: mime <String> ^<Self> [
-      <primitive>
-  ]
+  method: contentType: mime <String> ^<Self> [ <primitive> ]
 
   """
   The value of a header, or nil if there is none. Case does not matter.
@@ -74,9 +68,7 @@ HttpResponse subclass: Object
   response header: 'Location' >>> nil
   ```
   """
-  method: header: name <String> [
-      <primitive>
-  ]
+  method: header: name <String> [ <primitive> ]
 
   """
   Return the status code of this response.
@@ -85,9 +77,7 @@ HttpResponse subclass: Object
   (HttpResponse new: 200 body: 'OK') status   "=> 200"
   ```
   """
-  method: status ^<Integer> [
-      <primitive>
-  ]
+  method: status ^<Integer> [ <primitive> ]
 
   """
   Return the body string of this response.
@@ -96,6 +86,4 @@ HttpResponse subclass: Object
   (HttpResponse new: 200 body: 'hello') body   "=> 'hello'"
   ```
   """
-  method: body ^<String> [
-      <primitive>
-  ]
+  method: body ^<String> [ <primitive> ]

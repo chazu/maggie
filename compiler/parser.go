@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"cmp"
 	"fmt"
 	"math/big"
 	"strconv"
@@ -14,13 +15,15 @@ import (
 
 // Parser parses Smalltalk source code into an AST.
 type Parser struct {
-	lexer     *Lexer
-	curToken  Token
-	peekToken Token
-	errors    []string
-	warnings  []string
-	input     string // original source text (for source preservation)
-	depth     int    // of the expressions being parsed, one inside the other
+	lexer         *Lexer
+	curToken      Token
+	peekToken     Token
+	errors        []string
+	problems      []Warning // the errors, with their positions
+	nextDocString string    // see handOver
+	warnings      []string
+	input         string // original source text (for source preservation)
+	depth         int    // of the expressions being parsed, one inside the other
 }
 
 // NewParser creates a new parser for the given input.
@@ -122,11 +125,17 @@ func (p *Parser) expect(t TokenType) bool {
 func (p *Parser) errorf(format string, args ...interface{}) {
 	msg := fmt.Sprintf("line %d: %s", p.curToken.Pos.Line, fmt.Sprintf(format, args...))
 	p.errors = append(p.errors, msg)
+	p.problems = append(p.problems, Warning{Pos: p.curToken.Pos, Message: fmt.Sprintf(format, args...)})
 }
 
 // Errors returns accumulated parse errors.
 func (p *Parser) Errors() []string {
 	return p.errors
+}
+
+// Problems returns the parse errors with their positions.
+func (p *Parser) Problems() []Warning {
+	return p.problems
 }
 
 // warnf records a parse warning.
@@ -1233,6 +1242,7 @@ func (p *Parser) ParseSourceFile() *SourceFile {
 	// Parse namespace and import declarations (must come before class/trait defs).
 	// Skip docstrings that may appear before or between them, preserving the
 	// last one as a pending docstring for the first class/trait definition.
+	// One that a namespace or import follows is of the file.
 	var pendingDocString string
 	for !p.curTokenIs(TokenEOF) {
 		if p.curTokenIs(TokenDocstring) {
@@ -1247,14 +1257,14 @@ func (p *Parser) ParseSourceFile() *SourceFile {
 				if ns != nil {
 					sf.Namespace = ns
 				}
-				pendingDocString = "" // docstring before namespace: is file-level, not class-level
+				sf.DocString, pendingDocString = cmp.Or(sf.DocString, pendingDocString), ""
 				continue
 			case "import:":
 				imp := p.parseImportDecl()
 				if imp != nil {
 					sf.Imports = append(sf.Imports, imp)
 				}
-				pendingDocString = "" // docstring before import: is file-level, not class-level
+				sf.DocString, pendingDocString = cmp.Or(sf.DocString, pendingDocString), ""
 				continue
 			}
 		}
@@ -1284,28 +1294,28 @@ func (p *Parser) ParseSourceFile() *SourceFile {
 				// Class definition: Name subclass: Superclass
 				classDef := p.parseClassDefBody(name, startPos)
 				if classDef != nil {
-					classDef.DocString = pendingDocString
+					classDef.DocString = cmp.Or(pendingDocString, classDef.DocString)
 					sf.Classes = append(sf.Classes, classDef)
 				}
-				pendingDocString = ""
+				pendingDocString, p.nextDocString = p.nextDocString, ""
 
 			case p.curTokenIs(TokenIdentifier) && p.curToken.Literal == "trait":
 				// Trait definition: Name trait
 				traitDef := p.parseTraitDefBody(name, startPos)
 				if traitDef != nil {
-					traitDef.DocString = pendingDocString
+					traitDef.DocString = cmp.Or(pendingDocString, traitDef.DocString)
 					sf.Traits = append(sf.Traits, traitDef)
 				}
-				pendingDocString = ""
+				pendingDocString, p.nextDocString = p.nextDocString, ""
 
 			case p.curTokenIs(TokenIdentifier) && p.curToken.Literal == "protocol":
 				// Protocol definition: Name protocol
 				protocolDef := p.parseProtocolDefBody(name, startPos)
 				if protocolDef != nil {
-					protocolDef.DocString = pendingDocString
+					protocolDef.DocString = cmp.Or(pendingDocString, protocolDef.DocString)
 					sf.Protocols = append(sf.Protocols, protocolDef)
 				}
-				pendingDocString = ""
+				pendingDocString, p.nextDocString = p.nextDocString, ""
 
 			default:
 				p.errorf("expected 'subclass:', 'trait', or 'protocol' after class/trait name %s", name)
@@ -1328,6 +1338,16 @@ func (p *Parser) ParseSourceFile() *SourceFile {
 	sf.SpanVal = MakeSpan(startPos, p.curToken.Pos)
 	sf.Comments = p.lexer.Comments()
 	return sf
+}
+
+// handOver keeps a docstring found at the end of a definition for the next one,
+// which it was written for.
+func (p *Parser) handOver(docString string) {
+	if docString != "" && p.curTokenIs(TokenEOF) {
+		p.warnf("orphan docstring: not followed by a definition")
+	} else {
+		p.nextDocString = docString
+	}
 }
 
 // parseNamespaceDecl parses a namespace declaration.
@@ -1430,11 +1450,11 @@ func (p *Parser) parseClassDefBody(className string, startPos Position) *ClassDe
 				vars, varTypes := p.parseInstanceVars()
 				classDef.InstanceVariables = append(classDef.InstanceVariables, vars...)
 				classDef.InstanceVarTypes = append(classDef.InstanceVarTypes, varTypes...)
-				pendingDocString = ""
+				classDef.DocString, pendingDocString = cmp.Or(classDef.DocString, pendingDocString), ""
 
 			case "classVars:", "classVariables:":
 				classDef.ClassVariables = append(classDef.ClassVariables, p.parseClassVars()...)
-				pendingDocString = ""
+				classDef.DocString, pendingDocString = cmp.Or(classDef.DocString, pendingDocString), ""
 
 			case "include:", "uses:":
 				p.nextToken() // consume "include:" or "uses:"
@@ -1444,7 +1464,7 @@ func (p *Parser) parseClassDefBody(className string, startPos Position) *ClassDe
 				} else {
 					p.errorf("expected trait name after 'include:'")
 				}
-				pendingDocString = ""
+				classDef.DocString, pendingDocString = cmp.Or(classDef.DocString, pendingDocString), ""
 
 			case "method:":
 				method := p.parseMethodInBrackets(false)
@@ -1486,9 +1506,7 @@ func (p *Parser) parseClassDefBody(className string, startPos Position) *ClassDe
 		}
 	}
 
-	if pendingDocString != "" {
-		p.warnf("orphan docstring: not followed by a method definition")
-	}
+	p.handOver(pendingDocString)
 
 	classDef.SpanVal = MakeSpan(startPos, p.curToken.Pos)
 	return classDef
@@ -1540,7 +1558,7 @@ func (p *Parser) parseTraitDefBody(traitName string, startPos Position) *TraitDe
 					traitDef.Requires = append(traitDef.Requires, p.curToken.Literal)
 					p.nextToken()
 				}
-				pendingDocString = ""
+				traitDef.DocString, pendingDocString = cmp.Or(traitDef.DocString, pendingDocString), ""
 
 			default:
 				// Unknown keyword inside trait body — surface an error.
@@ -1556,9 +1574,7 @@ func (p *Parser) parseTraitDefBody(traitName string, startPos Position) *TraitDe
 		}
 	}
 
-	if pendingDocString != "" {
-		p.warnf("orphan docstring: not followed by a method definition")
-	}
+	p.handOver(pendingDocString)
 
 	traitDef.SpanVal = MakeSpan(startPos, p.curToken.Pos)
 	return traitDef
@@ -1603,8 +1619,11 @@ func (p *Parser) parseInstanceVars() ([]string, []*TypeExpr) {
 }
 
 // endsNames reports whether the current identifier is not another name in a list
-// of variables, but starts `class method:` or the next definition.
+// of variables, but starts `class method:`, the next definition or the script.
 func (p *Parser) endsNames() bool {
+	if p.curToken.Pos.Column == 1 {
+		return true
+	}
 	switch p.peekToken.Literal {
 	case "method:":
 		return p.curToken.Literal == "class" && p.peekTokenIs(TokenKeyword)
@@ -1778,6 +1797,7 @@ func (p *Parser) parseProtocolDefBody(protocolName string, startPos Position) *P
 	}
 
 	// Parse protocol body: message signatures and includes
+	var pendingDocString string
 	for !p.curTokenIs(TokenEOF) {
 		// Check if we've reached another top-level definition
 		if p.curTokenIs(TokenIdentifier) && (p.peekTokenIs(TokenKeyword) || p.peekTokenIs(TokenIdentifier)) {
@@ -1790,14 +1810,13 @@ func (p *Parser) parseProtocolDefBody(protocolName string, startPos Position) *P
 			break // the script starts here
 		}
 
-		// Skip docstrings (attach to protocol)
+		// A docstring is of the protocol, unless the next definition follows it
 		if p.curTokenIs(TokenDocstring) {
-			if protDef.DocString == "" {
-				protDef.DocString = p.curToken.Literal
-			}
+			pendingDocString = p.curToken.Literal
 			p.nextToken()
 			continue
 		}
+		protDef.DocString, pendingDocString = cmp.Or(protDef.DocString, pendingDocString), ""
 
 		// includes: OtherProtocol
 		if p.curTokenIs(TokenKeyword) && p.curToken.Literal == "includes:" {
@@ -1820,6 +1839,12 @@ func (p *Parser) parseProtocolDefBody(protocolName string, startPos Position) *P
 			// Skip unrecognized tokens to avoid infinite loop
 			p.nextToken()
 		}
+	}
+
+	if p.curTokenIs(TokenEOF) && protDef.DocString == "" {
+		protDef.DocString = pendingDocString
+	} else {
+		p.handOver(pendingDocString)
 	}
 
 	protDef.SpanVal = MakeSpan(startPos, p.curToken.Pos)

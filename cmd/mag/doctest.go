@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chazu/maggie/compiler"
 	"github.com/chazu/maggie/vm"
 )
 
@@ -40,6 +41,9 @@ type doctestResult struct {
 	Error       string // non-empty if compilation or execution failed
 }
 
+// doctestOfClass stands for a selector where a test is of the class itself.
+const doctestOfClass = "(class docstring)"
+
 // doctestMethodResult groups results for one method.
 type doctestMethodResult struct {
 	ClassName   string
@@ -53,7 +57,8 @@ type doctestMethodResult struct {
 // ---------------------------------------------------------------------------
 
 // handleDoctestCommand is the entry point for `mag doctest`.
-func handleDoctestCommand(vmInst *vm.VM, args []string) {
+// imports holds what the files of classes import.
+func handleDoctestCommand(vmInst *vm.VM, imports map[string][]string, args []string) {
 	if wantsHelp(args) {
 		subcmdUsage("doctest [flags]",
 			"Run tests embedded in method docstrings.",
@@ -99,7 +104,9 @@ func handleDoctestCommand(vmInst *vm.VM, args []string) {
 	fmt.Println()
 
 	startTime := time.Now()
-	allResults := collectAndRunDoctests(vmInst, classFilter, verbose)
+	allResults := collectAndRunDoctests(vmInst, func(cls *vm.Class) bool {
+		return classFilter == "" || cls.Name == classFilter || cls.FullName() == classFilter
+	}, imports)
 	elapsed := time.Since(startTime)
 
 	// Print results grouped by class.
@@ -129,8 +136,10 @@ func handleDoctestCommand(vmInst *vm.VM, args []string) {
 // ---------------------------------------------------------------------------
 
 // collectAndRunDoctests walks all classes and methods, extracts test blocks
-// from docstrings, and executes the assertions. Results are grouped by method.
-func collectAndRunDoctests(vmInst *vm.VM, classFilter string, verbose bool) []doctestMethodResult {
+// from docstrings, and executes the assertions, for the classes that wanted
+// answers true for. Results are grouped by method. A test sees the names that its
+// class sees; imports holds what the files of classes import.
+func collectAndRunDoctests(vmInst *vm.VM, wanted func(*vm.Class) bool, imports map[string][]string) []doctestMethodResult {
 	var allResults []doctestMethodResult
 
 	classes := vmInst.Classes.All()
@@ -140,9 +149,10 @@ func collectAndRunDoctests(vmInst *vm.VM, classFilter string, verbose bool) []do
 	})
 
 	for _, cls := range classes {
-		if classFilter != "" && cls.Name != classFilter && cls.FullName() != classFilter {
+		if !wanted(cls) {
 			continue
 		}
+		scope := doctestScope{vmInst, cls.Namespace, imports[cls.FullName()]}
 
 		// Class-level docstring.
 		if cls.DocString != "" {
@@ -154,12 +164,12 @@ func collectAndRunDoctests(vmInst *vm.VM, classFilter string, verbose bool) []do
 				}
 				assertions := parseDoctestAssertions(sec.Content)
 				classResults = append(classResults,
-					runDoctestBlockSharedScope(vmInst, assertions, verbose)...)
+					scope.runBlock(assertions)...)
 			}
 			if len(classResults) > 0 {
 				allResults = append(allResults, doctestMethodResult{
 					ClassName:   cls.FullName(),
-					Selector:    "(class docstring)",
+					Selector:    doctestOfClass,
 					IsClassSide: false,
 					Results:     classResults,
 				})
@@ -169,19 +179,44 @@ func collectAndRunDoctests(vmInst *vm.VM, classFilter string, verbose bool) []do
 		// Instance methods.
 		instanceMethods := cls.VTable.LocalMethods()
 		allResults = append(allResults,
-			runDoctestMethods(vmInst, cls, instanceMethods, false, verbose)...)
+			scope.runMethods(cls, instanceMethods, false)...)
 
 		// Class methods.
 		classMethods := cls.ClassVTable.LocalMethods()
 		allResults = append(allResults,
-			runDoctestMethods(vmInst, cls, classMethods, true, verbose)...)
+			scope.runMethods(cls, classMethods, true)...)
 	}
 
 	return allResults
 }
 
-// runDoctestMethods runs docstring tests for a map of methods on a single class.
-func runDoctestMethods(vmInst *vm.VM, cls *vm.Class, methods map[int]vm.Method, isClassSide bool, verbose bool) []doctestMethodResult {
+// doctestScope is where the code of tests is compiled.
+type doctestScope struct {
+	vm        *vm.VM
+	namespace string
+	imports   []string
+}
+
+// evaluate answers the value of the last statement of source.
+func (s doctestScope) evaluate(source string) (vm.Value, error) {
+	def, err := compiler.ParseDoIt(source)
+	if err != nil {
+		return vm.Nil, fmt.Errorf("compile: %w", err)
+	}
+	method, err := compiler.CompileMethodDefWithContext(def, s.vm.Selectors, s.vm.Symbols, s.vm.Registry(), nil, s.namespace, s.imports, s.vm.Classes)
+	if err != nil {
+		return vm.Nil, fmt.Errorf("compile: %w", err)
+	}
+	method.Source = source
+	result, err := s.vm.ExecuteSafe(method, vm.Nil, nil)
+	if err != nil {
+		return vm.Nil, fmt.Errorf("runtime: %w", err)
+	}
+	return result, nil
+}
+
+// runMethods runs docstring tests for a map of methods on a single class.
+func (s doctestScope) runMethods(cls *vm.Class, methods map[int]vm.Method, isClassSide bool) []doctestMethodResult {
 	var results []doctestMethodResult
 
 	// Collect and sort selector IDs for deterministic order.
@@ -204,7 +239,7 @@ func runDoctestMethods(vmInst *vm.VM, cls *vm.Class, methods map[int]vm.Method, 
 			continue
 		}
 
-		selectorName := vmInst.Selectors.Name(selID)
+		selectorName := s.vm.Selectors.Name(selID)
 		if selectorName == "" {
 			selectorName = vm.MethodName(method)
 		}
@@ -224,7 +259,7 @@ func runDoctestMethods(vmInst *vm.VM, cls *vm.Class, methods map[int]vm.Method, 
 			// Run the test block with shared scope by compiling all
 			// lines into a single method that collects assertion results.
 			methodResults = append(methodResults,
-				runDoctestBlockSharedScope(vmInst, assertions, verbose)...)
+				s.runBlock(assertions)...)
 		}
 
 		if len(methodResults) > 0 {
@@ -393,10 +428,10 @@ func extractTempDecl(line string) (names []string, rest string) {
 	return append(names, strings.Fields(inner)...), rest
 }
 
-// runDoctestBlockSharedScope runs a test block by compiling all lines into
+// runBlock runs a test block by compiling all lines into
 // a single method. Each assertion captures its result into an array slot,
 // so setup runs exactly once and variables persist across all lines.
-func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, verbose bool) []doctestResult {
+func (s doctestScope) runBlock(assertions []doctestAssertion) []doctestResult {
 	var results []doctestResult
 
 	// Separate assertions that have expected values from setup lines.
@@ -472,16 +507,11 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 	}
 	bodyLines = append(bodyLines, "^__dtResults")
 
-	source := "doIt\n    | " + strings.Join(tempNames, " ") + " |\n    " + strings.Join(bodyLines, ".\n    ")
+	source := "| " + strings.Join(tempNames, " ") + " |\n    " + strings.Join(bodyLines, ".\n    ")
 
-	method, compileErr := vmInst.Compile(source, nil)
-	if compileErr != nil {
-		return failBlock(fmt.Sprintf("compile: %v", compileErr))
-	}
-
-	resultsArray, execErr := vmInst.ExecuteSafe(method, vm.Nil, nil)
-	if execErr != nil {
-		return failBlock(fmt.Sprintf("runtime: %v", execErr))
+	resultsArray, err := s.evaluate(source)
+	if err != nil {
+		return failBlock(err.Error())
 	}
 
 	// Extract results and compare
@@ -492,10 +522,10 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 		}
 
 		// Get actual value from results array
-		actual := vmInst.Send(resultsArray, "at:", []vm.Value{vm.FromSmallInt(int64(ia.resultIdx + 1))})
+		actual := s.vm.Send(resultsArray, "at:", []vm.Value{vm.FromSmallInt(int64(ia.resultIdx + 1))})
 
 		// Evaluate expected
-		expected, err := doctestEvalExpression(vmInst, ia.asrt.Expected)
+		expected, err := s.evaluate(ia.asrt.Expected)
 		if err != nil {
 			results = append(results, doctestResult{
 				Assertion: ia.asrt,
@@ -505,7 +535,7 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 			continue
 		}
 
-		pass, actualStr, expectedStr := doctestCompareValues(vmInst, actual, expected)
+		pass, actualStr, expectedStr := doctestCompareValues(s.vm, actual, expected)
 		results = append(results, doctestResult{
 			Assertion:   ia.asrt,
 			Passed:      pass,
@@ -515,37 +545,6 @@ func runDoctestBlockSharedScope(vmInst *vm.VM, assertions []doctestAssertion, ve
 	}
 
 	return results
-}
-
-// ---------------------------------------------------------------------------
-// Expression evaluation
-// ---------------------------------------------------------------------------
-
-// doctestEvalExpression compiles and executes a Maggie expression, returning
-// the result. Uses ExecuteSafe to catch Maggie-level panics.
-func doctestEvalExpression(vmInst *vm.VM, expr string) (vm.Value, error) {
-	expr = strings.TrimSpace(expr)
-	if expr == "" {
-		return vm.Nil, nil
-	}
-
-	// The doIt compiler parses the statement sequence and returns the value
-	// of the last statement; no textual ^ splicing (which misreads periods
-	// inside comments or symbols).
-	method, err := vmInst.CompileExpression(expr)
-	if err != nil {
-		return vm.Nil, fmt.Errorf("compile: %v", err)
-	}
-	if method == nil {
-		return vm.Nil, fmt.Errorf("compile: compiler returned nil")
-	}
-
-	result, err := vmInst.ExecuteSafe(method, vm.Nil, nil)
-	if err != nil {
-		return vm.Nil, fmt.Errorf("runtime: %v", err)
-	}
-
-	return result, nil
 }
 
 // ---------------------------------------------------------------------------

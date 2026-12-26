@@ -2,6 +2,7 @@ package types
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chazu/maggie/compiler"
@@ -17,22 +18,20 @@ import (
 type Inferrer struct {
 	ReturnTypes *ReturnTypeTable
 	Protocols   *ProtocolRegistry
-	EffectTable *EffectTable
 	VM          *vm.VM
 	Verbose     bool
 
-	// Superclasses maps class names defined in the checked sources to their
-	// declared superclass names, for subtype checks on classes the VM has
-	// not loaded. Optional.
-	Superclasses map[string]string
+	program *program
 
-	className      string          // class being checked (qualified)
-	classSide      bool            // checking a class-side method
-	namespace      string          // namespace of the file being checked
-	imports        []string        // imports of the file being checked
-	diagnostics    []Diagnostic    // collected during inference
-	inferredEffect Effect          // accumulated effects during inference
-	methodLocals   map[string]bool // params + temps declared in method signature
+	className   string          // class being checked (qualified)
+	classSide   bool            // checking a class-side method
+	namespace   string          // namespace of the file being checked
+	imports     []string        // imports of the file being checked
+	diagnostics []Diagnostic    // collected during inference
+	sends       []send          // what the method does, for its effects
+	locals      map[string]bool // parameters and temps of the method
+	declared    map[string]bool // variables with a type annotation, which holds whatever they are assigned
+	assigned    assignments
 }
 
 // NewInferrer creates an inferrer with the given dependencies.
@@ -42,12 +41,8 @@ func NewInferrer(rt *ReturnTypeTable, protocols *ProtocolRegistry, vmInst *vm.VM
 		Protocols:   protocols,
 		VM:          vmInst,
 		Verbose:     verbose,
+		program:     newProgram(),
 	}
-}
-
-// SetEffectTable sets the effect table for callee effect propagation.
-func (inf *Inferrer) SetEffectTable(et *EffectTable) {
-	inf.EffectTable = et
 }
 
 // SetNamespace sets the namespace and imports used to resolve class names
@@ -75,14 +70,14 @@ func splitClassSide(name string) (string, bool) {
 }
 
 // InferMethod performs type inference on an instance-side method body.
-// Returns the inferred return type, inferred effects, and any diagnostics generated.
-func (inf *Inferrer) InferMethod(className string, md *compiler.MethodDef) (MaggieType, Effect, []Diagnostic) {
+// Returns the inferred return type and any diagnostics generated.
+func (inf *Inferrer) InferMethod(className string, md *compiler.MethodDef) (MaggieType, []Diagnostic) {
 	return inf.inferMethod(className, false, md)
 }
 
 // InferClassMethod performs type inference on a class-side method body, where
 // self is the class object rather than an instance.
-func (inf *Inferrer) InferClassMethod(className string, md *compiler.MethodDef) (MaggieType, Effect, []Diagnostic) {
+func (inf *Inferrer) InferClassMethod(className string, md *compiler.MethodDef) (MaggieType, []Diagnostic) {
 	return inf.inferMethod(className, true, md)
 }
 
@@ -94,23 +89,33 @@ func (inf *Inferrer) selfType() *NamedType {
 	return &NamedType{Name: inf.className}
 }
 
-func (inf *Inferrer) inferMethod(className string, classSide bool, md *compiler.MethodDef) (MaggieType, Effect, []Diagnostic) {
+func (inf *Inferrer) inferMethod(className string, classSide bool, md *compiler.MethodDef) (MaggieType, []Diagnostic) {
 	inf.className = className
 	inf.classSide = classSide
 	inf.diagnostics = nil
-	inf.inferredEffect = EffectNone
-	inf.methodLocals = make(map[string]bool)
+	inf.sends = nil
+	inf.locals = make(map[string]bool)
+	inf.declared = make(map[string]bool)
+	inf.assigned = findAssignments(md)
 	for _, p := range md.Parameters {
-		inf.methodLocals[p] = true
+		inf.locals[p] = true
 	}
 	for _, t := range md.Temps {
-		inf.methodLocals[t] = true
+		inf.locals[t] = true
 	}
 
 	env := NewTypeEnv(nil)
 
 	// Bind self
 	env.Set("self", inf.selfType())
+
+	// Bind the instance variables that have annotations
+	if !classSide {
+		inf.program.eachInstVarType(inf.program.classes[className], func(name string, t MaggieType) {
+			env.Set(name, t)
+			inf.declared[name] = true
+		})
+	}
 
 	// Bind parameters from annotations (or Dynamic if untyped)
 	for i, paramName := range md.Parameters {
@@ -125,6 +130,7 @@ func (inf *Inferrer) inferMethod(className string, classSide bool, md *compiler.
 	for i, tempName := range md.Temps {
 		if i < len(md.TempTypes) && md.TempTypes[i] != nil {
 			env.Set(tempName, typeExprToType(md.TempTypes[i]))
+			inf.declared[tempName] = true
 		}
 		// Untyped temps are left unbound -- first assignment sets their type
 	}
@@ -156,9 +162,7 @@ func (inf *Inferrer) inferMethod(className string, classSide bool, md *compiler.
 
 	diags := inf.diagnostics
 	inf.diagnostics = nil
-	eff := inf.inferredEffect
-	inf.inferredEffect = EffectNone
-	return lastReturnType, eff, diags
+	return lastReturnType, diags
 }
 
 // inferExpr infers the type of an expression, updating the TypeEnv
@@ -203,39 +207,53 @@ func (inf *Inferrer) inferExpr(env *TypeEnv, expr compiler.Expr) MaggieType {
 	case *compiler.Self:
 		return inf.selfType()
 	case *compiler.Super:
-		return inf.selfType()
+		return inf.selfType() // sendTo knows better where the message goes
 	case *compiler.ThisContext:
 		return &DynamicType{}
 	case *compiler.Variable:
-		if t, ok := env.Lookup(e.Name); ok {
+		t, ok := env.Lookup(e.Name)
+		switch {
+		case ok && !inf.declared[e.Name] && (inf.assigned.inBlock[e.Name] || env.parent != nil && inf.assigned.count[e.Name] > 1):
+			return &DynamicType{} // it depends on when the block runs
+		case ok:
 			return t
+		case inf.isOwn(e.Name):
+			return &DynamicType{}
+		}
+		if c := inf.program.find(e.Name, inf.namespace, inf.imports); c != nil && !c.isTrait {
+			return &NamedType{Name: ClassSideName(c.name), exact: true}
 		}
 		return &DynamicType{}
 	case *compiler.Assignment:
 		valType := inf.inferExpr(env, e.Value)
-		// Global assignment (not a declared param/temp) implies State effect
-		if inf.methodLocals != nil && !inf.methodLocals[e.Variable] {
-			if _, isInEnv := env.Lookup(e.Variable); !isInEnv {
-				inf.inferredEffect = inf.inferredEffect.Union(EffectState)
+		if inf.declared[e.Variable] {
+			if t, _ := env.Lookup(e.Variable); !inf.isAssignable(valType, t) {
+				inf.addDiagnostic(e.SpanVal.Start, fmt.Sprintf("%s is declared %s but is assigned a %s", e.Variable, t, valType))
 			}
+			return valType
+		}
+		if _, known := env.Lookup(e.Variable); !known && !inf.isOwn(e.Variable) {
+			inf.sends = append(inf.sends, send{pos: e.SpanVal.Start, effect: EffectState,
+				what: "assigning " + e.Variable + ", which is not its own variable,"})
+			return valType
 		}
 		env.Set(e.Variable, valType)
 		return valType
 	case *compiler.UnaryMessage:
 		recvType := inf.inferExpr(env, e.Receiver)
-		return inf.inferSend(recvType, e.Selector, e.SpanVal.Start)
+		return inf.sendTo(e.Receiver, recvType, e.Selector, nil, e.SpanVal.Start)
 	case *compiler.BinaryMessage:
 		recvType := inf.inferExpr(env, e.Receiver)
 		// The argument must be inferred too, or effects/assignments inside it
 		// (e.g. `x + (File readAll: p)`) are invisible — unsound effect inference.
 		inf.inferExpr(env, e.Argument)
-		return inf.inferSend(recvType, e.Selector, e.SpanVal.Start)
+		return inf.sendTo(e.Receiver, recvType, e.Selector, nil, e.SpanVal.Start)
 	case *compiler.KeywordMessage:
 		recvType := inf.inferExpr(env, e.Receiver)
 		for _, arg := range e.Arguments {
 			inf.inferExpr(env, arg)
 		}
-		return inf.inferSend(recvType, e.Selector, e.SpanVal.Start)
+		return inf.sendTo(e.Receiver, recvType, e.Selector, e.Arguments, e.SpanVal.Start)
 	case *compiler.Cascade:
 		recvType := inf.inferExpr(env, e.Receiver)
 		// Infer each cascaded message's arguments too (they were skipped
@@ -247,12 +265,12 @@ func (inf *Inferrer) inferExpr(env *TypeEnv, expr compiler.Expr) MaggieType {
 			for _, arg := range msg.Arguments {
 				inf.inferExpr(env, arg)
 			}
-			result = inf.inferSend(recvType, msg.Selector, e.SpanVal.Start)
+			result = inf.sendTo(e.Receiver, recvType, msg.Selector, msg.Arguments, e.SpanVal.Start)
 			for _, next := range msg.Then {
 				for _, arg := range next.Arguments {
 					inf.inferExpr(env, arg)
 				}
-				result = inf.inferSend(result, next.Selector, e.SpanVal.Start)
+				result = inf.sendTo(nil, result, next.Selector, next.Arguments, e.SpanVal.Start)
 			}
 		}
 		return result
@@ -295,29 +313,22 @@ func (inf *Inferrer) inferSend(recvType MaggieType, selector string, pos compile
 	// ClassVTable; its return types/effects are keyed by the class-side name.
 	baseName, classSide := splitClassSide(className)
 
-	// Accumulate effects from global class usage
-	if eff, ok := GlobalEffects[baseName]; ok {
-		inf.inferredEffect = inf.inferredEffect.Union(eff)
-	}
-	// Accumulate effects from specific class+selector pairs
-	if selEffects, ok := SelectorEffects[baseName]; ok {
-		if eff, ok := selEffects[selector]; ok {
-			inf.inferredEffect = inf.inferredEffect.Union(eff)
-		}
-	}
-	// Propagate callee effects from the effect table (except Pure flag)
-	if inf.EffectTable != nil {
-		if eff, ok := inf.EffectTable.Lookup(className, selector); ok {
-			inf.inferredEffect = inf.inferredEffect.Union(eff & ^EffectPure)
-		}
-	}
-
 	// Look up return type in the table (direct class match)
 	if retType, ok := inf.ReturnTypes.Lookup(className, selector); ok {
 		if _, isSelf := retType.(*SelfType); isSelf {
 			return recvType
 		}
 		return retType
+	}
+
+	// Then what its source declares
+	if c := inf.program.find(baseName, inf.namespace, inf.imports); c != nil {
+		if m, _ := inf.program.lookup(c, classSide, selector); m != nil {
+			return inf.answerOf(m, c, classSide, recvType)
+		}
+		if len(inf.program.overriding(c, classSide, selector)) > 0 {
+			return &DynamicType{} // the receiver may be of a subclass
+		}
 	}
 
 	// Check if the class actually has this method via the VM
@@ -366,6 +377,118 @@ func (inf *Inferrer) inferSend(recvType MaggieType, selector string, pos compile
 	return &DynamicType{}
 }
 
+// answerOf answers the type of what a method answers, when it is sent to a
+// receiver of class c.
+func (inf *Inferrer) answerOf(m *methodInfo, c *classInfo, classSide bool, recv MaggieType) MaggieType {
+	exact := false
+	if named, ok := recv.(*NamedType); ok {
+		exact = named.exact
+	}
+	switch {
+	case m.def.Selector == "class" && m.library:
+		return &NamedType{Name: ClassSideName(c.name), exact: exact && !classSide}
+	case (m.def.Selector == "new" || m.def.Selector == "basicNew") && classSide && m.owner.name == "Object":
+		return &NamedType{Name: c.name, exact: exact}
+	case m.def.ReturnType != nil:
+		t := typeExprToType(m.def.ReturnType)
+		if _, isSelf := t.(*SelfType); isSelf {
+			return recv
+		}
+		if named, ok := t.(*NamedType); ok { // what the name means where the method is
+			if found := inf.program.find(named.Name, m.namespace, m.imports); found != nil {
+				return &NamedType{Name: found.name}
+			}
+		}
+		return t
+	}
+	return &DynamicType{}
+}
+
+// isOwn answers whether name is a variable of the method or of its object.
+func (inf *Inferrer) isOwn(name string) bool {
+	if inf.locals[name] {
+		return true
+	}
+	c := inf.program.classes[inf.className]
+	return c != nil && !inf.classSide && inf.program.hasInstVar(c, name)
+}
+
+// sendTo infers a message whose receiver is the value of an expression, and
+// notes it as something that the method does.
+func (inf *Inferrer) sendTo(to compiler.Expr, recvType MaggieType, selector string, args []compiler.Expr, pos compiler.Position) MaggieType {
+	s := send{pos: pos, selector: selector}
+	s.receiver, s.effect, s.what = inf.receiverOf(recvType, selector)
+	if _, isSuper := to.(*compiler.Super); isSuper {
+		s.receiver = receiver{}
+		if c := inf.program.classes[inf.className]; c != nil && !c.isTrait {
+			s.receiver = receiver{class: inf.program.parent(c), classSide: inf.classSide, exact: true}
+		}
+	}
+	if strings.HasPrefix(selector, "perform:") && len(args) > 0 {
+		if symbol, ok := args[0].(*compiler.SymbolLiteral); ok {
+			s.selector = symbol.Value
+		} else {
+			s.effect, s.may = anyEffect, true
+			s.what = selector + " with a selector that is not a literal"
+		}
+	}
+	inf.sends = append(inf.sends, s)
+	return inf.inferSend(recvType, selector, pos)
+}
+
+// receiverOf answers what a type says about where a message goes, or if it is
+// a protocol that declares the effect of the message, that effect.
+func (inf *Inferrer) receiverOf(t MaggieType, selector string) (r receiver, eff Effect, what string) {
+	name := inf.resolveTypeName(t)
+	if IsDynamic(t) || name == "" || name == "Object" || name == "Class" {
+		return receiver{}, EffectNone, ""
+	}
+	base, classSide := splitClassSide(name)
+	if protocol := inf.Protocols.Lookup(base); protocol != nil && !classSide {
+		if sig := protocol.Methods[selector]; sig != nil && sig.Effects != EffectNone {
+			return receiver{}, sig.Effects &^ EffectPure, base + ">>" + selector
+		}
+		return receiver{}, EffectNone, ""
+	}
+	c := inf.program.find(base, inf.namespace, inf.imports)
+	if c == nil {
+		return receiver{}, EffectNone, ""
+	}
+	named, ok := t.(*NamedType)
+	return receiver{class: c, classSide: classSide, exact: ok && named.exact}, EffectNone, ""
+}
+
+// assignments is where a method assigns its variables, by name.
+type assignments struct {
+	count   map[string]int
+	inBlock map[string]bool // assigned in a block inside the one that declares it
+}
+
+func findAssignments(md *compiler.MethodDef) assignments {
+	out := assignments{count: map[string]int{}, inBlock: map[string]bool{}}
+	compiler.WalkMethod(assignmentFinder{&out, nil}, md)
+	return out
+}
+
+// assignmentFinder visits the code of a block, or with none, of a method.
+type assignmentFinder struct {
+	found *assignments
+	block *compiler.Block
+}
+
+func (f assignmentFinder) Visit(node compiler.Node) compiler.Visitor {
+	switch n := node.(type) {
+	case *compiler.Block:
+		return assignmentFinder{f.found, n}
+	case *compiler.Assignment:
+		f.found.count[n.Variable]++
+		if f.block != nil && !slices.Contains(f.block.Temps, n.Variable) {
+			f.found.inBlock[n.Variable] = true
+		}
+	}
+	return f
+}
+
 // resolveTypeName extracts the class name from a MaggieType.
 func (inf *Inferrer) resolveTypeName(t MaggieType) string {
 	switch v := t.(type) {
@@ -390,7 +513,8 @@ func (inf *Inferrer) lookupClass(name string) *vm.Class {
 // isAssignable reports whether a value of type from may be returned where
 // type to is declared: Dynamic either way, nil to anything, anything to
 // Object, SmallInteger/BigInteger to Integer, a class to its superclasses,
-// and a class to a protocol it satisfies. When the relationship cannot be
+// and a class to a protocol it satisfies. A value that is only known to be of a
+// superclass of to may be of to. When the relationship cannot be
 // determined (a class neither loaded nor defined in the checked sources)
 // the value is accepted — the checker only warns on what it can prove.
 func (inf *Inferrer) isAssignable(from, to MaggieType) bool {
@@ -417,44 +541,35 @@ func (inf *Inferrer) isAssignable(from, to MaggieType) bool {
 	fromBase, fromSide := splitClassSide(fromName)
 	toBase, toSide := splitClassSide(toName)
 	if fromSide != toSide {
-		return false
+		return fromSide && toBase == "Class"
+	}
+	if named, ok := from.(*NamedType); ok && !named.exact && inf.isSubclassName(toBase, fromBase) {
+		return true // it may be of the subclass
 	}
 	return inf.isSubclassName(fromBase, toBase)
 }
 
-// isSubclassName walks from's superclass chain — through classes defined
-// in the checked sources, then VM classes — looking for to.
+// isSubclassName walks from's superclass chain looking for to. Of a class that
+// is not known, it answers true: the checker only warns on what it can prove.
 func (inf *Inferrer) isSubclassName(from, to string) bool {
-	toClass := inf.lookupClass(to)
-	seen := make(map[string]bool)
-	for cur := from; cur != "" && !seen[cur]; {
-		seen[cur] = true
-		if inf.sameClassName(cur, to) {
+	if inf.sameClassName(from, to) {
+		return true
+	}
+	p := inf.program
+	target := p.find(to, inf.namespace, inf.imports)
+	seen := make(map[*classInfo]bool)
+	for c := p.find(from, inf.namespace, inf.imports); c != nil && !seen[c]; c = p.parent(c) {
+		seen[c] = true
+		if c == target || target != nil && target.isTrait && slices.ContainsFunc(c.traits, func(name string) bool {
+			return p.find(name, c.namespace, c.imports) == target
+		}) {
 			return true
 		}
-		if super, ok := inf.Superclasses[cur]; ok {
-			cur = super
-			continue
-		}
-		if super, ok := inf.Superclasses[qualifyName(inf.namespace, cur)]; ok {
-			cur = super
-			continue
-		}
-		class := inf.lookupClass(cur)
-		if class == nil {
-			return true // unknown hierarchy: can't prove a mismatch
-		}
-		if toClass != nil {
-			return class.IsSubclassOf(toClass)
-		}
-		// to isn't a VM class: continue up through VM superclass names
-		// (to may be an alias such as Integer).
-		if class.Superclass == nil {
+		if c.name == "Object" {
 			return false
 		}
-		cur = class.Superclass.FullName()
 	}
-	return false
+	return true
 }
 
 // sameClassName reports whether a and b name the same class, allowing one
@@ -463,10 +578,10 @@ func (inf *Inferrer) sameClassName(a, b string) bool {
 	if a == b || qualifyName(inf.namespace, a) == qualifyName(inf.namespace, b) {
 		return true
 	}
-	ca, cb := inf.lookupClass(a), inf.lookupClass(b)
+	ca, cb := inf.program.find(a, inf.namespace, inf.imports), inf.program.find(b, inf.namespace, inf.imports)
 	return ca != nil && ca == cb
 }
 
 func (inf *Inferrer) addDiagnostic(pos compiler.Position, message string) {
-	inf.diagnostics = append(inf.diagnostics, Diagnostic{Pos: pos, Message: message})
+	inf.diagnostics = append(inf.diagnostics, Diagnostic{Kind: "type", Pos: pos, Message: message})
 }

@@ -545,9 +545,9 @@ Guide05Collections subclass: Object
       data := #(1 2 1 3 2 1).
       counts := Dictionary new.
       data do: [:each |
-          | prev |
-          prev := counts at: each ifAbsent: [0].
-          counts at: each put: prev + 1
+        | prev |
+        prev := counts at: each ifAbsent: [0].
+        counts at: each put: prev + 1
       ].
       ^counts
   ]

@@ -17,7 +17,6 @@ evaluate and the globals of the process itself are of use:
 Compiler subclass: Object
 
   # --- Evaluating ---
-
   """
   Evaluate statements, and answer the value of the last one. Signal a
   CompilationError if they do not compile. What they signal themselves, this
@@ -27,7 +26,7 @@ Compiler subclass: Object
   Compiler evaluate: '| x | x := 5. x factorial' >>> 120
   ```
   """
-  classMethod: evaluate: source <String> ! <State> [ <primitive> ]
+  classMethod: evaluate: source <String> ! <IO, Network, Process, State> [ <primitive> ]
 
   """
   Evaluate statements in which `self` is the given object.
@@ -36,7 +35,7 @@ Compiler subclass: Object
   Compiler evaluate: 'self size' in: #(1 2 3) >>> 3
   ```
   """
-  classMethod: evaluate: source <String> in: anObject ! <State> [ <primitive> ]
+  classMethod: evaluate: source <String> in: anObject ! <IO, Network, Process, State> [ <primitive> ]
 
   """
   Evaluate statements that may use the variables in a Dictionary. Assignments go
@@ -49,11 +48,10 @@ Compiler subclass: Object
   vars at: #y >>> 6
   ```
   """
-  classMethod: evaluate: source <String> withLocals: aDictionary <Dictionary> ! <State> [ <primitive> ]
+  classMethod: evaluate: source <String> withLocals: aDictionary <Dictionary> ! <IO, Network, Process, State> [ <primitive> ]
 
   # --- Globals ---
-
-  classMethod: primEvaluateIsolated: source limits: limits [ <primitive> ]
+  classMethod: primEvaluateIsolated: source limits: limits ! <Process> [ <primitive> ]
 
   """
   Answer the value of a global. Signal KeyNotFound if there is none.
@@ -85,7 +83,6 @@ Compiler subclass: Object
   classMethod: setGlobal: name <Symbol> to: value ! <State> [ <primitive> ]
 
   # --- Files ---
-
   """
   Load a source file. Answer a Success with the number of methods in it, or a
   Failure.
@@ -143,7 +140,6 @@ Compiler subclass: Object
   classMethod: saveImage: path <String> ^<Result> ! <IO> [ <primitive> ]
 
   # --- Profiling ---
-
   """
   Start to record what the program is doing, 1000 times a second.
 
@@ -153,7 +149,7 @@ Compiler subclass: Object
   File writeFileContents: 'profile.folded' contents: Compiler stopProfiling
   ```
   """
-  classMethod: startProfiling ^<Self> [ <primitive> ]
+  classMethod: startProfiling ^<Self> ! <State> [ <primitive> ]
 
   """
   Start to record what the program is doing, so many times a second.
@@ -163,7 +159,7 @@ Compiler subclass: Object
   Compiler stopProfiling class >>> String
   ```
   """
-  classMethod: startProfiling: hertz <Integer> ^<Self> [ <primitive> ]
+  classMethod: startProfiling: hertz <Integer> ^<Self> ! <State> [ <primitive> ]
 
   """
   Stop recording, and answer a line for each call stack that was seen and how
@@ -174,7 +170,7 @@ Compiler subclass: Object
   [Compiler stopProfiling] on: Error do: [:e | 'not running'] >>> 'not running'
   ```
   """
-  classMethod: stopProfiling ^<String> [ <primitive> ]
+  classMethod: stopProfiling ^<String> ! <State> [ <primitive> ]
 
   """
   Answer whether a profile is being recorded.

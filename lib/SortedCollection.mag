@@ -48,11 +48,11 @@ SortedCollection subclass: OrderedCollection
       | low high |
       low := 1.
       high := self size.
-      [low <= high] whileTrue: [ | middle |
-          middle := low + high // 2.
-          (self primIs: (self at: middle) before: anObject)
-              ifTrue: [low := middle + 1]
-              ifFalse: [high := middle - 1]].
+      [low <= high] whileTrue: [| middle |
+        middle := low + high // 2.
+        (self primIs: (self at: middle) before: anObject)
+            ifTrue: [low := middle + 1]
+            ifFalse: [high := middle - 1]].
       ^super add: anObject beforeIndex: low
   ]
 
@@ -79,7 +79,11 @@ SortedCollection subclass: OrderedCollection
 
   # The order decides where elements go.
   method: addFirst: anObject [ ^self shouldNotImplement ]
+
   method: addLast: anObject [ ^self shouldNotImplement ]
+
   method: add: anObject beforeIndex: index [ ^self shouldNotImplement ]
+
   method: at: index put: anObject [ ^self shouldNotImplement ]
+
   method: sort: aBlock [ ^self shouldNotImplement ]

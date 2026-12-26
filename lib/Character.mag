@@ -10,7 +10,6 @@ $a asUppercase >>> $A
 Character subclass: Magnitude
 
   # --- Creating ---
-
   """
   Answer the character with a code point.
 
@@ -57,7 +56,6 @@ Character subclass: Magnitude
   classMethod: lf ^<Character> [ <primitive> ]
 
   # --- Comparing ---
-
   """
   Answer whether the receiver's code point is less than other's.
 
@@ -95,7 +93,6 @@ Character subclass: Magnitude
   method: >= other <Character> ^<Boolean> [ <primitive> ]
 
   # --- Testing ---
-
   method: isCharacter ^<Boolean> [ ^true ]
 
   """
@@ -162,7 +159,6 @@ Character subclass: Magnitude
   method: isLowercase ^<Boolean> [ <primitive> ]
 
   # --- Converting ---
-
   """
   Answer the code point.
 

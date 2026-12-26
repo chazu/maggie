@@ -19,9 +19,9 @@ Main subclass: Object
   """
   method: evaluate: aString [
       aString substrings do: [:word |
-          word parseInteger
-              onSuccess: [:n | stack addLast: n]
-              onFailure: [:reason | self apply: word]
+        word parseInteger
+            onSuccess: [:n | stack addLast: n]
+            onFailure: [:reason | self apply: word]
       ].
       ^stack removeLast
   ]

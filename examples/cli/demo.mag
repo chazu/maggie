@@ -27,64 +27,64 @@ Entry points:
 Main subclass: Object
 
   classMethod: buildCommand ^<Cli::Command> [
-    | root greet greetStrict count |
-    root := Cli::Command named: 'demo' doc: 'Tiny demo CLI for integration tests'.
+      | root greet greetStrict count |
+      root := Cli::Command named: 'demo' doc: 'Tiny demo CLI for integration tests'.
 
-    "--- greet subcommand: optional --name, optional --loud --------------"
-    greet := Cli::Command named: 'greet' doc: 'Say hello to someone'.
-    greet flag: 'name' type: #string default: 'World' doc: 'Who to greet'.
-    greet flag: 'loud' type: #bool default: false doc: 'Shout it in upper case'.
-    greet run: [:args |
-      | name greeting line |
-      greeting := System env: 'PP_DEMO_GREETING' ifAbsent: ['Hello'].
-      name := greet flagValue: 'name'.
-      (greet flagValue: 'loud')
-        ifTrue:  [line := greeting asUppercase , ', ' , name asUppercase]
-        ifFalse: [line := greeting , ', ' , name].
-      line println.
-      0
-    ].
-
-    "--- greet-strict subcommand: --name required ------------------------"
-    greetStrict := Cli::Command named: 'greet-strict' doc: 'Say hello (strict)'.
-    greetStrict flag: 'name' type: #string default: '' doc: 'Who to greet (required)'.
-    greetStrict run: [:args |
-      | name |
-      name := greetStrict flagValue: 'name'.
-      name isEmpty ifTrue: [
-        Error signal: 'required flag(s) "name" not set'
+      "--- greet subcommand: optional --name, optional --loud --------------"
+      greet := Cli::Command named: 'greet' doc: 'Say hello to someone'.
+      greet flag: 'name' type: #string default: 'World' doc: 'Who to greet'.
+      greet flag: 'loud' type: #bool default: false doc: 'Shout it in upper case'.
+      greet run: [:args |
+        | name greeting line |
+        greeting := System env: 'PP_DEMO_GREETING' ifAbsent: ['Hello'].
+        name := greet flagValue: 'name'.
+        (greet flagValue: 'loud')
+            ifTrue: [line := greeting asUppercase, ', ', name asUppercase]
+            ifFalse: [line := greeting, ', ', name].
+        line println.
+        0
       ].
-      ('Hello, ' , name) println.
-      0
-    ].
 
-    "--- count subcommand: --n int ---------------------------------------"
-    count := Cli::Command named: 'count' doc: 'Print N sequential lines'.
-    count flag: 'n' type: #int default: 1 doc: 'How many lines to print'.
-    count run: [:args |
-      | n |
-      n := count flagValue: 'n'.
-      1 to: n do: [:i | ('line ' , i printString) println].
-      0
-    ].
+      "--- greet-strict subcommand: --name required ------------------------"
+      greetStrict := Cli::Command named: 'greet-strict' doc: 'Say hello (strict)'.
+      greetStrict flag: 'name' type: #string default: '' doc: 'Who to greet (required)'.
+      greetStrict run: [:args |
+        | name |
+        name := greetStrict flagValue: 'name'.
+        name isEmpty ifTrue: [
+          Error signal: 'required flag(s) "name" not set'
+        ].
+        ('Hello, ', name) println.
+        0
+      ].
 
-    root addSubcommand: greet.
-    root addSubcommand: greetStrict.
-    root addSubcommand: count.
-    ^root
+      "--- count subcommand: --n int ---------------------------------------"
+      count := Cli::Command named: 'count' doc: 'Print N sequential lines'.
+      count flag: 'n' type: #int default: 1 doc: 'How many lines to print'.
+      count run: [:args |
+        | n |
+        n := count flagValue: 'n'.
+        1 to: n do: [:i | ('line ', i printString) println].
+        0
+      ].
+
+      root addSubcommand: greet.
+      root addSubcommand: greetStrict.
+      root addSubcommand: count.
+      ^root
   ]
 
   classMethod: runWithArgs: anArray <Array> ^<Integer> [
-    | root |
-    root := self buildCommand.
-    root setArgs: anArray.
-    ^[root execute]
-        on: Cli::CliError
-        do: [:e | 1]
+      | root |
+      root := self buildCommand.
+      root setArgs: anArray.
+      ^[root execute]
+          on: Cli::CliError
+          do: [:e | 1]
   ]
 
   classMethod: start ^<Integer> [
-    "Entry point used when running the demo via `mag run`. Reads the
+      "Entry point used when running the demo via `mag run`. Reads the
     process arguments from `System args`."
-    ^self runWithArgs: System args
+      ^self runWithArgs: System args
   ]

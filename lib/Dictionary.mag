@@ -29,7 +29,6 @@ Dictionary subclass: Collection
   ]
 
   # --- Accessing ---
-
   """
   Answer the value stored under key. Signal KeyNotFound if there is none.
 
@@ -157,7 +156,6 @@ Dictionary subclass: Collection
   method: includesKey: key ^<Boolean> [ <primitive> ]
 
   # --- Adding and removing ---
-
   """
   Store the value of an Association under its key, and answer the Association.
 
@@ -213,7 +211,6 @@ Dictionary subclass: Collection
   method: removeAll ^<Self> [ <primitive> ]
 
   # --- Enumerating ---
-
   """
   Evaluate block for each value.
 
@@ -284,12 +281,11 @@ Dictionary subclass: Collection
       | result |
       result := self class new.
       self keysAndValuesDo: [:key :value |
-          (block value: value) ifTrue: [result at: key put: value]].
+        (block value: value) ifTrue: [result at: key put: value]].
       ^result
   ]
 
   # --- Comparing ---
-
   """
   Answer whether other is a Dictionary with equal keys and values.
 
@@ -301,7 +297,7 @@ Dictionary subclass: Collection
       self == other ifTrue: [^true].
       (self class == other class and: [self size = other size]) ifFalse: [^false].
       self keysAndValuesDo: [:key :value |
-          (other at: key ifAbsent: [^false]) = value ifFalse: [^false]].
+        (other at: key ifAbsent: [^false]) = value ifFalse: [^false]].
       ^true
   ]
 

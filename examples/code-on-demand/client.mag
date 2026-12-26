@@ -19,8 +19,8 @@ Primes subclass: Object
       | counts next |
       next := 0.
       counts := (1 to: limit by: 10000) asArray collect: [:low |
-          next := next \\ nodes size + 1.
-          [Primes from: low to: (limit min: low + 9999)] forkOn: (nodes at: next)].
+        next := next \\ nodes size + 1.
+        [Primes from: low to: (limit min: low + 9999)] forkOn: (nodes at: next)].
       ^counts inject: 0 into: [:sum :each | sum + each await]
   ]
 
@@ -31,4 +31,4 @@ Primes subclass: Object
           ensure: [nodes do: [:each | each close]]
   ]
 
-Primes start: (System args isEmpty ifTrue: [#('localhost:7400')] ifFalse: [System args]).
+Primes start: (System args isEmpty ifTrue: [#('localhost:7400')] ifFalse: [System args])

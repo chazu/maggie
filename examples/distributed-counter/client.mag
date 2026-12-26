@@ -18,4 +18,4 @@ Client subclass: Object
           onFailure: [:reason | ('Cannot connect: ', reason) println]
   ]
 
-Client start: (System args at: 1 ifAbsent: ['localhost:7400']).
+Client start: (System args at: 1 ifAbsent: ['localhost:7400'])

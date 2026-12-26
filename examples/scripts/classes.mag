@@ -7,7 +7,7 @@ InsufficientFunds subclass: Error
 
   method: missing: amount [ missing := amount ]
 
-  method: messageText [ ^'short of ' , missing printString ]
+  method: messageText [ ^'short of ', missing printString ]
 
 Account subclass: Object
   instanceVars: owner balance
@@ -31,7 +31,7 @@ Account subclass: Object
   method: withdraw: amount [
       amount > balance ifTrue: [
         ^InsufficientFunds new missing: amount - balance;
-           signal
+            signal
       ].
       balance := balance - amount
   ]
@@ -44,8 +44,8 @@ Account subclass: Object
 
   method: printOn: aStream [
       aStream nextPutAll: owner;
-         nextPutAll: ' has ';
-         print: balance
+          nextPutAll: ' has ';
+          print: balance
   ]
 
 SavingsAccount subclass: Account
@@ -61,12 +61,12 @@ ann transfer: 30 to: bob.
 bob addInterest: 1 / 50.
 {ann. bob} do: [:account | account println].
 [ann transfer: 500 to: bob] on: InsufficientFunds
-  do: [:e | ('Refused: ' , e messageText) println].
+    do: [:e | ('Refused: ', e messageText) println].
 
 "A handler can also mend the problem and try again."
 [ann transfer: 100 to: bob] on: InsufficientFunds
-  do: [:e |
-  ann deposit: e missing.
-  e retry
-].
+    do: [:e |
+      ann deposit: e missing.
+      e retry
+    ].
 {ann. bob} do: [:account | account println]

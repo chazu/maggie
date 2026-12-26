@@ -50,7 +50,6 @@ p exitCode "=> -1 (killed)"
 ExternalProcess subclass: Object
 
   # --- Making one ---
-
   """
   Run a program and wait for it. Answer a Success with what it wrote to its
   standard output, or a Failure with the reason if it could not be started or ended
@@ -83,7 +82,6 @@ ExternalProcess subclass: Object
   classMethod: command: program <String> args: args <Array> ^<ExternalProcess> [ <primitive> ]
 
   # --- Before it runs ---
-
   """
   Set the arguments.
 
@@ -114,7 +112,6 @@ ExternalProcess subclass: Object
   method: dir: path <String> ^<Self> [ <primitive> ]
 
   # --- Running ---
-
   """
   Run the program and wait for it. If it cannot be started, `stderr` says why and
   `exitCode` is -1.
@@ -162,7 +159,6 @@ ExternalProcess subclass: Object
   method: kill ^<Self> ! <Process> [ <primitive> ]
 
   # --- Asking about it ---
-
   """
   Answer the program.
 

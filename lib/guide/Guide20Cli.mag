@@ -219,8 +219,8 @@ Guide20Cli subclass: Object
   method: s04_envBinding [
       ^Cli::EnvBinding
           envName: 'PP_DEMO'
-          setter:  #value:
-          type:    #integer
+          setter: #value:
+          type: #integer
           default: 7
   ]
 

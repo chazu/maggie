@@ -34,6 +34,8 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 - **`new` sends `initialize`**, `printString` goes through `printOn:`, and `add:` answers its argument
 - **Warnings at load** — `compiler.CheckSourceFile` reports undefined names and messages nothing implements
 - **Type annotations** are optional, Strongtalk-model — checked by `mag typecheck`, never affect runtime
+- **Effects** — `! <IO, Network, Process, State>` or `! <Pure>` after a signature; `types/effects_infer.go` follows calls to check them. Every library method must declare those it has: `TestLibraryDeclaresItsEffects`, `TestEffectsOfPrimitives`
+- **`mag check [--json]`** — formatting, names, types, effects, examples and tests of a project in one go (`cmd/mag/check.go`). Run it on any Maggie project you change; `lib/` itself is checked by `go test ./format ./types`
 - **Image format** is CBOR-based (tagged envelope with string/symbol/class/method/object/trait tables; the trait table lets post-load code `include:` lib traits)
 - **`CompiledMethod.Source`** is the source text field (not `SourceText`)
 - **Image rebuild after lib changes:** `go run ./cmd/bootstrap/ && cp maggie.image cmd/mag/`

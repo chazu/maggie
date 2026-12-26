@@ -44,9 +44,7 @@ HttpServer subclass: Object
   server := HttpServer new: 8080
   ```
   """
-  classMethod: new: port <Integer> ^<HttpServer> [
-      <primitive>
-  ]
+  classMethod: new: port <Integer> ^<HttpServer> [ <primitive> ]
 
   """
   Register a static file handler. Requests matching urlPath will be
@@ -57,9 +55,7 @@ HttpServer subclass: Object
   server serveStatic: '/static/' from: './public'
   ```
   """
-  method: serveStatic: urlPath <String> from: dirPath <String> ^<Self> ! <IO> [
-      <primitive>
-  ]
+  method: serveStatic: urlPath <String> from: dirPath <String> ^<Self> ! <IO> [ <primitive> ]
 
   """
   Register a route handler. The handler block receives an HttpRequest
@@ -74,9 +70,7 @@ HttpServer subclass: Object
   ]
   ```
   """
-  method: route: path <String> method: httpMethod <String> handler: block ^<Self> [
-      <primitive>
-  ]
+  method: route: path <String> method: httpMethod <String> handler: block ^<Self> [ <primitive> ]
 
   """
   Take the port, so that clients can connect from now on. They get their answers
@@ -91,9 +85,7 @@ HttpServer subclass: Object
   server stop
   ```
   """
-  method: listen ^<Result> ! <Network> [
-      <primitive>
-  ]
+  method: listen ^<Result> ! <Network> [ <primitive> ]
 
   """
   Serve requests, each in a process of its own, until another process sends
@@ -111,17 +103,13 @@ HttpServer subclass: Object
   serving wait isSuccess >>> true
   ```
   """
-  method: start ^<Result> ! <Network> [
-      <primitive>
-  ]
+  method: start ^<Result> ! <Network> [ <primitive> ]
 
   """
   Stop the server. Requests that are being answered get up to 5 seconds to
   finish.
   """
-  method: stop ^<Self> ! <Network> [
-      <primitive>
-  ]
+  method: stop ^<Self> ! <Network> [ <primitive> ]
 
   """
   The port to listen on. If that is 0, it becomes the port that the system chose
@@ -131,9 +119,7 @@ HttpServer subclass: Object
   (HttpServer new: 8080) port >>> 8080
   ```
   """
-  method: port ^<Integer> [
-      <primitive>
-  ]
+  method: port ^<Integer> [ <primitive> ]
 
   """
   Send events to clients as they happen. The block gets an SSEConnection and the
@@ -155,6 +141,4 @@ HttpServer subclass: Object
   (HttpServer new: 8080) isRunning   "=> false"
   ```
   """
-  method: isRunning ^<Boolean> [
-      <primitive>
-  ]
+  method: isRunning ^<Boolean> [ <primitive> ]

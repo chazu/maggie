@@ -91,9 +91,7 @@ Channel subclass: Object
   ch receiveIfClosed: [#closed] >>> #closed
   ```
   """
-  method: receiveIfClosed: aBlock ! <Process> [
-      <primitive>
-  ]
+  method: receiveIfClosed: aBlock ! <Process> [ <primitive> ]
 
   """
   Attempt to send a value without blocking. Returns `true` if
@@ -110,7 +108,7 @@ Channel subclass: Object
   ch trySend: 'b' >>> false
   ```
   """
-  method: trySend: value ^<Boolean> [ <primitive> ]
+  method: trySend: value ^<Boolean> ! <Process> [ <primitive> ]
 
   """
   Attempt to receive a value without blocking. Returns the value
@@ -128,7 +126,7 @@ Channel subclass: Object
   (Channel new: 1) tryReceive >>> nil
   ```
   """
-  method: tryReceive [ <primitive> ]
+  method: tryReceive ! <Process> [ <primitive> ]
 
   """
   Attempt to receive a value without blocking. Evaluates `aBlock`
@@ -145,9 +143,7 @@ Channel subclass: Object
   (Channel new: 1) tryReceiveIfEmpty: [#empty] >>> #empty
   ```
   """
-  method: tryReceiveIfEmpty: aBlock [
-      <primitive>
-  ]
+  method: tryReceiveIfEmpty: aBlock ! <Process> [ <primitive> ]
 
   """
   Close the channel. Sending to it is an error from now on. Receivers
@@ -159,7 +155,7 @@ Channel subclass: Object
   ch isClosed >>> true
   ```
   """
-  method: close [ <primitive> ]
+  method: close ! <Process> [ <primitive> ]
 
   """
   Return `true` if the channel has been closed.
@@ -180,7 +176,6 @@ Channel subclass: Object
   method: printOn: aStream [ aStream nextPutAll: 'a Channel' ]
 
   # --- Class-side primitives ---
-
   """Create a new unbuffered channel."""
   classMethod: new ^<Channel> [ <primitive> ]
 
@@ -188,13 +183,12 @@ Channel subclass: Object
   classMethod: new: capacity <Integer> ^<Channel> [ <primitive> ]
 
   """Wait on multiple channel operations. Returns the result of the first ready case."""
-  classMethod: select: cases <Array> [ <primitive> ]
+  classMethod: select: cases <Array> ! <Process> [ <primitive> ]
 
   """Non-blocking select. If no case is ready, evaluate block."""
-  classMethod: select: cases <Array> ifNone: block [ <primitive> ]
+  classMethod: select: cases <Array> ifNone: block ! <Process> [ <primitive> ]
 
   # --- Instance primitives ---
-
   """Return the buffer capacity of the channel."""
   method: capacity ^<Integer> [ <primitive> ]
 

@@ -14,7 +14,6 @@ Enumerable trait
   requires: #do:
 
   # --- Selecting and converting ---
-
   """
   Answer the results of block for each element.
 
@@ -182,7 +181,6 @@ Enumerable trait
   ]
 
   # --- Testing ---
-
   """
   Answer whether some element equals anObject.
 
@@ -241,7 +239,6 @@ Enumerable trait
   method: notEmpty ^<Boolean> [ ^self isEmpty not ]
 
   # --- Counting and adding up ---
-
   """
   Answer the number of elements.
 
@@ -295,8 +292,8 @@ Enumerable trait
       isFirst := true.
       total := 0.
       self do: [:each |
-          total := isFirst ifTrue: [block value: each] ifFalse: [total + (block value: each)].
-          isFirst := false].
+        total := isFirst ifTrue: [block value: each] ifFalse: [total + (block value: each)].
+        isFirst := false].
       ^total
   ]
 
@@ -341,14 +338,13 @@ Enumerable trait
       | best bestValue found |
       found := false.
       self do: [:each | | v |
-          v := block value: each.
-          (found not or: [isBetter value: v value: bestValue])
-              ifTrue: [best := each. bestValue := v. found := true]].
+        v := block value: each.
+        (found not or: [isBetter value: v value: bestValue])
+            ifTrue: [best := each. bestValue := v. found := true]].
       ^found ifTrue: [best] ifFalse: [NotFound signal: 'the collection is empty']
   ]
 
   # --- Enumerating ---
-
   """
   Evaluate block for each element, and separatorBlock between elements.
 
@@ -360,6 +356,6 @@ Enumerable trait
       | first |
       first := true.
       self do: [:each |
-          first ifTrue: [first := false] ifFalse: [separatorBlock value].
-          block value: each]
+        first ifTrue: [first := false] ifFalse: [separatorBlock value].
+        block value: each]
   ]

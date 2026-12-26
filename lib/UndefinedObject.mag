@@ -38,7 +38,6 @@ UndefinedObject subclass: Object
   method: ifNil: nilBlock ifNotNil: aBlock [ <primitive> ]
 
   # Printing
-
   """
   Answer whether the receiver is nil or empty.
 

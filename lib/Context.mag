@@ -98,4 +98,5 @@ Context subclass: Object
   method: home ^<Context> [ <primitive> ]
 
   method: printString ^<String> [ <primitive> ]
+
   method: printOn: aStream [ aStream nextPutAll: self printString ]

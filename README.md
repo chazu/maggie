@@ -93,7 +93,8 @@ entry point, dependencies and tests; the guide's chapter on projects has it all.
 | --- | --- |
 | `mag -m Main.start` | run a class method |
 | `mag test`, `mag doctest` | run the tests, and the examples in comments |
-| `mag fmt`, `mag typecheck` | format, and check the optional types |
+| `mag check` | check formatting, names, types, effects, examples and tests; `--json` for programs |
+| `mag fmt` | format |
 | `mag build` | make an executable |
 | `mag node :7400` | run blocks for other machines |
 | `mag api OrderedCollection` | list the messages of a class |

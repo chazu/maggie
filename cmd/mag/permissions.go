@@ -18,6 +18,9 @@ import (
 // flagPermissions are those of the flags, or nil if there were none.
 var flagPermissions *vm.Permissions
 
+// permissionFlags are those flags as they were given.
+var permissionFlags []string
+
 // projectPermissions are those of a binary made by `mag build --full`.
 var projectPermissions map[string][]string
 
@@ -32,6 +35,7 @@ func takePermissionFlags(args []string) ([]string, error) {
 			rest = append(rest, arg)
 			continue
 		}
+		permissionFlags = append(permissionFlags, arg)
 		if flagPermissions == nil {
 			flagPermissions = &vm.Permissions{}
 		}

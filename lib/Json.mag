@@ -44,7 +44,6 @@ Json subclass: Object
   """
   classMethod: decode: aString <String> ^<Result> [ ^self primDecode: aString ]
 
-
 """
 Reads JSON values that follow each other in a String, such as the lines of a log.
 
@@ -85,7 +84,6 @@ JsonReader subclass: Object
   ```
   """
   method: hasMore ^<Boolean> [ ^self primHasMore ]
-
 
 """
 Writes JSON values below each other.

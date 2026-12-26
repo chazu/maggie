@@ -17,7 +17,6 @@ Collection subclass: Object
   include: Enumerable
 
   # --- Creating ---
-
   """
   Answer a collection of the elements of another.
 
@@ -78,7 +77,6 @@ Collection subclass: Object
   method: do: block [ ^self subclassResponsibility ]
 
   # --- Testing ---
-
   method: isCollection ^<Boolean> [ ^true ]
 
   """
@@ -135,7 +133,6 @@ Collection subclass: Object
   ]
 
   # --- Adding and removing ---
-
   """
   Add an element and answer it, not the collection.
 
@@ -204,7 +201,6 @@ Collection subclass: Object
   ]
 
   # --- Sorting ---
-
   """
   Answer an Array of the elements in ascending order.
 
@@ -224,7 +220,6 @@ Collection subclass: Object
   method: sorted: sortBlock ^<Array> [ ^self asArray sorted: sortBlock ]
 
   # --- Printing ---
-
   """
   Append the class name and the elements.
 

@@ -32,7 +32,7 @@ time is up. All of this keeps mistakes and pranks from doing harm. It is still
 the same program, though: against someone who means it, use `evaluateIsolated:`.
 """
 Sandbox subclass: Object
-  instanceVars: names memory processes output time
+  instanceVars: names <Array> memory <Integer> processes <Integer> output <Integer> time <Integer>
 
   method: initialize [
       names := #().
@@ -43,7 +43,6 @@ Sandbox subclass: Object
   ]
 
   # --- What it may use ---
-
   """
   Let the code use some globals, given by their names, on top of those that every
   sandbox has.
@@ -110,12 +109,11 @@ Sandbox subclass: Object
   """
   method: check: limit <Integer> ^<Integer> [
       (limit isInteger and: [limit between: 1 and: 1 << 46]) ifFalse: [
-          self error: 'a limit must be a positive integer, and not ', limit printString].
+        self error: 'a limit must be a positive integer, and not ', limit printString].
       ^limit
   ]
 
   # --- Running code ---
-
   """
   Evaluate a block in a new process in the sandbox, and answer the process. Each
   one has the limits for itself.
@@ -141,10 +139,14 @@ Sandbox subclass: Object
   ```
   """
   method: evaluate: source <String> ^<Result> ! <Process> [
-      ^[Success with: (self fork: [Compiler evaluate: source]) wait]
+      ^[Success with: (self fork: [self primEvaluate: source]) wait]
           on: Error
           do: [:e | Failure with: e description]
   ]
+
+  "Only the sandbox itself runs this, and there the code can do no more than the
+  sandbox allows, so it is not declared to do what `evaluate:` can elsewhere."
+  method: primEvaluate: source <String> [ ^Compiler evaluate: source ]
 
   """
   Evaluate source code like `evaluate:` does, but in a process of the operating

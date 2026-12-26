@@ -38,7 +38,7 @@ Process subclass: Object
   p terminate
   ```
   """
-  method: terminate [
+  method: terminate ! <Process> [
       ^self primTerminate
   ]
 
@@ -55,7 +55,7 @@ Process subclass: Object
   An exception that ends a process is printed on the standard error output when
   nobody waits for the process, monitors it or is linked to it.
   """
-  method: wait [ <primitive> ]
+  method: wait ! <Process> [ <primitive> ]
 
   """
   Like `wait`, but evaluate a block and answer its value if the process has not
@@ -67,7 +67,7 @@ Process subclass: Object
   slow terminate
   ```
   """
-  method: wait: ms <Integer> ifTimeout: aBlock <Block> [ <primitive> ]
+  method: wait: ms <Integer> ifTimeout: aBlock <Block> ! <Process> [ <primitive> ]
 
   """
   Return `true` if the process is still running.
@@ -104,7 +104,6 @@ Process subclass: Object
   method: printOn: aStream [ aStream nextPutAll: 'a Process' ]
 
   # -- Mailbox messaging
-
   """
   Send a value to this process's mailbox (fire-and-forget).
   Returns `true` if the message was delivered, `false` if the
@@ -117,7 +116,7 @@ Process subclass: Object
   p send: 42
   ```
   """
-  method: send: value ^<Boolean> [
+  method: send: value ^<Boolean> ! <Process> [
       ^self primSend: value
   ]
 
@@ -133,7 +132,7 @@ Process subclass: Object
   p send: #doWork with: 42
   ```
   """
-  method: send: selector <Symbol> with: payload ^<Boolean> [
+  method: send: selector <Symbol> with: payload ^<Boolean> ! <Process> [
       ^self primSend: selector with: payload
   ]
 
@@ -148,7 +147,7 @@ Process subclass: Object
   adder terminate
   ```
   """
-  method: asyncSend: selector <Symbol> with: payload ^<Future> [
+  method: asyncSend: selector <Symbol> with: payload ^<Future> ! <Process> [
       ^self primAsyncSend: selector with: payload
   ]
 
@@ -164,19 +163,18 @@ Process subclass: Object
   p registerAs: 'worker'
   ```
   """
-  method: registerAs: name <String> ^<Boolean> [
+  method: registerAs: name <String> ^<Boolean> ! <Process> [
       ^self primRegisterAs: name
   ]
 
   """
   Remove this process's name registration.
   """
-  method: unregister [
+  method: unregister ! <Process> [
       ^self primUnregister
   ]
 
   # -- Links and monitors
-
   """
   Create a bidirectional link with another process. If either
   linked process terminates abnormally, the other is also killed
@@ -188,14 +186,14 @@ Process subclass: Object
   Process current link: child
   ```
   """
-  method: link: otherProcess <Process> [
+  method: link: otherProcess <Process> ! <Process> [
       ^self primLink: otherProcess
   ]
 
   """
   Remove a bidirectional link.
   """
-  method: unlink: otherProcess <Process> [
+  method: unlink: otherProcess <Process> ! <Process> [
       ^self primUnlink: otherProcess
   ]
 
@@ -219,7 +217,7 @@ Process subclass: Object
   msg selector    "=> #processDown:"
   ```
   """
-  method: monitor: otherProcess ^<Integer> [
+  method: monitor: otherProcess ^<Integer> ! <Process> [
       ^self primMonitor: otherProcess
   ]
 
@@ -233,7 +231,7 @@ Process subclass: Object
   Process current demonitor: ref
   ```
   """
-  method: demonitor: refID <Integer> [
+  method: demonitor: refID <Integer> ! <Process> [
       ^self primDemonitor: refID
   ]
 
@@ -246,7 +244,7 @@ Process subclass: Object
   Process current trapExit: true >>> true
   ```
   """
-  method: trapExit: aBoolean <Boolean> ^<Boolean> [
+  method: trapExit: aBoolean <Boolean> ^<Boolean> ! <Process> [
       ^self primTrapExit: aBoolean
   ]
 
@@ -275,7 +273,6 @@ Process subclass: Object
   ]
 
   # -- Class-side mailbox methods
-
   """
   Block the current process until a message arrives in its
   mailbox. Returns a MailboxMessage.
@@ -341,7 +338,6 @@ Process subclass: Object
   ]
 
   # --- Class-side primitives ---
-
   """Return the current process."""
   classMethod: current ^<Process> [ <primitive> ]
 
@@ -350,6 +346,3 @@ Process subclass: Object
 
   """Yield the current process's time slice."""
   classMethod: yield ! <Process> [ <primitive> ]
-
-  """Return true if the process has finished. One blessed pair: `isAlive`
-  and its negation `isTerminated` (the old `isDone` duplicate is gone)."""

@@ -19,7 +19,6 @@ OrderedCollection subclass: SequenceableCollection
   classMethod: new: capacity <Integer> ^<OrderedCollection> [ <primitive> ]
 
   # --- Accessing ---
-
   """
   Answer the number of elements.
 
@@ -48,7 +47,6 @@ OrderedCollection subclass: SequenceableCollection
   method: at: index <Integer> put: value [ <primitive> ]
 
   # --- Adding ---
-
   """
   Add an element at the end, and answer it.
 
@@ -95,7 +93,6 @@ OrderedCollection subclass: SequenceableCollection
   method: add: anObject beforeIndex: index <Integer> [ <primitive> ]
 
   # --- Removing ---
-
   """
   Remove the first element and answer it.
 
@@ -143,7 +140,6 @@ OrderedCollection subclass: SequenceableCollection
   ]
 
   # --- Enumerating ---
-
   """
   Evaluate block for each element, in order.
 
@@ -172,7 +168,6 @@ OrderedCollection subclass: SequenceableCollection
   method: sort: sortBlock ^<Self> [ ^self primReplaceAll: (self primSortedBy: sortBlock) ]
 
   # --- Converting ---
-
   """
   Answer an Array of the elements.
 

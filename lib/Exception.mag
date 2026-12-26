@@ -9,7 +9,6 @@ Something unusual that a program signals and a handler may act on.
 Exception subclass: Object
 
   # --- Signalling ---
-
   """
   Create an exception and signal it. The value is what a handler resumes
   with; an Error that nothing handles ends the process.
@@ -70,7 +69,6 @@ Exception subclass: Object
   method: isResumable ^<Boolean> [ <primitive> ]
 
   # --- What happened ---
-
   """
   Answer the description, which is the class name if none was given.
 
@@ -156,7 +154,6 @@ Exception subclass: Object
   method: printStackTrace ^<String> [ <primitive> ]
 
   # --- Leaving a handler ---
-
   """
   End on:do: with the value nil.
 
@@ -241,7 +238,6 @@ Exception subclass: Object
   method: resignalAs: anException <Exception> [ <primitive> ]
 
   # --- Handling ---
-
   """
   Answer a selector for on:do: that handles both classes.
 
@@ -274,6 +270,7 @@ ExceptionSet subclass: Object
   instanceVars: classes
 
   classMethod: withAll: anArray <Array> ^<ExceptionSet> [ ^self basicNew setClasses: anArray ]
+
   method: setClasses: anArray <Array> ^<Self> [ classes := anArray ]
 
   """
@@ -296,9 +293,7 @@ ExceptionSet subclass: Object
   """
   method: handles: anException ^<Boolean> [ ^classes anySatisfy: [:each | each handles: anException] ]
 
-
 # --- Errors ---
-
 
 """
 Something went wrong. An Error ends the process unless a handler takes it, and a
@@ -310,7 +305,6 @@ handler cannot resume it.
 """
 Error subclass: Exception
 
-
 """
 A number was divided by zero.
 
@@ -319,7 +313,6 @@ A number was divided by zero.
 ```
 """
 ZeroDivide subclass: Error
-
 
 """
 An object got a message that it does not understand. A handler may resume it with
@@ -350,7 +343,6 @@ MessageNotUnderstood subclass: Error
   """
   method: receiver [ <primitive> ]
 
-
 """
 A collection has no element at a position.
 
@@ -359,7 +351,6 @@ A collection has no element at a position.
 ```
 """
 SubscriptOutOfBounds subclass: Error
-
 
 """
 A collection does not have an element that it was asked for.
@@ -370,7 +361,6 @@ A collection does not have an element that it was asked for.
 """
 NotFound subclass: Error
 
-
 """
 A Dictionary, or something like one, does not have a key.
 
@@ -379,7 +369,6 @@ A Dictionary, or something like one, does not have a key.
 ```
 """
 KeyNotFound subclass: NotFound
-
 
 """
 Something built in was used in a way that makes no sense.
@@ -390,7 +379,6 @@ Something built in was used in a way that makes no sense.
 """
 PrimitiveError subclass: Error
 
-
 """
 Something built in got an argument of the wrong kind.
 
@@ -399,7 +387,6 @@ Something built in got an argument of the wrong kind.
 ```
 """
 TypeError subclass: PrimitiveError
-
 
 """
 A block was evaluated with too many or too few arguments.
@@ -410,7 +397,6 @@ A block was evaluated with too many or too few arguments.
 """
 WrongArgumentCount subclass: Error
 
-
 """
 A message was sent that a subclass should have defined.
 
@@ -419,7 +405,6 @@ A message was sent that a subclass should have defined.
 ```
 """
 SubclassResponsibility subclass: Error
-
 
 """
 A name was used that nothing defines.
@@ -430,7 +415,6 @@ A name was used that nothing defines.
 """
 UndefinedVariable subclass: Error
 
-
 """
 Source code that was to be compiled is not valid.
 
@@ -439,7 +423,6 @@ Source code that was to be compiled is not valid.
 ```
 """
 CompilationError subclass: Error
-
 
 """
 Too many methods were waiting for each other, usually because one keeps sending
@@ -451,7 +434,6 @@ itself.
 """
 StackOverflow subclass: Error
 
-
 """
 A block did `^` after the method that it is in had already returned.
 
@@ -460,7 +442,6 @@ A block did `^` after the method that it is in had already returned.
 ```
 """
 BlockCannotReturn subclass: Error
-
 
 """
 A handler tried to resume an exception that cannot be resumed.
@@ -471,7 +452,6 @@ A handler tried to resume an exception that cannot be resumed.
 """
 IllegalResumeAttempt subclass: Error
 
-
 """
 A process used a name that it was forked without. See `Block>>forkSandboxed`.
 
@@ -480,7 +460,6 @@ A process used a name that it was forked without. See `Block>>forkSandboxed`.
 ```
 """
 RestrictedGlobal subclass: Error
-
 
 """
 A sandbox went over one of its limits, and was ended. The sandbox cannot handle
@@ -492,7 +471,6 @@ this, but whoever waits for it can. See `Sandbox`.
 ```
 """
 LimitExceeded subclass: Error
-
 
 """
 The program tried to use something that nobody allowed it to: a file, an address
@@ -508,7 +486,6 @@ The description says what it was, and which flag would allow it.
 """
 PermissionDenied subclass: Error
 
-
 """
 Another node could not do what it was asked, or the connection to it was lost.
 
@@ -518,9 +495,7 @@ Another node could not do what it was asked, or the connection to it was lost.
 """
 RemoteError subclass: Error
 
-
 # --- Others ---
-
 
 """
 News that a handler may want. Without one, the program goes on.
@@ -541,7 +516,6 @@ Notification subclass: Exception
   """
   method: defaultAction [ <primitive> ]
 
-
 """
 A problem that need not stop the program. Without a handler, it is printed to the
 standard error output and the program goes on.
@@ -560,7 +534,6 @@ Warning subclass: Exception
   ```
   """
   method: defaultAction [ <primitive> ]
-
 
 """
 Signalled by `halt`, to stop a program at a place of interest.

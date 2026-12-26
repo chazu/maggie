@@ -12,7 +12,6 @@ a result is follows from its size, so programs need not care.
 Integer subclass: Number
 
   # --- Testing ---
-
   method: isInteger ^<Boolean> [ ^true ]
 
   """
@@ -43,7 +42,6 @@ Integer subclass: Number
   method: isPrime ^<Boolean> [ <primitive> ]
 
   # --- Arithmetic ---
-
   method: raisedToInteger: power <Integer> ^<Integer> [ ^self primRaisedTo: power ]
 
   """
@@ -94,14 +92,18 @@ Integer subclass: Number
   method: sqrtFloor ^<Integer> [ <primitive> ]
 
   method: truncated ^<Integer> [ ^self ]
+
   method: rounded ^<Integer> [ ^self ]
+
   method: floor ^<Integer> [ ^self ]
+
   method: ceiling ^<Integer> [ ^self ]
+
   method: numerator ^<Integer> [ ^self ]
+
   method: denominator ^<Integer> [ ^1 ]
 
   # --- Bits. Negative numbers behave as in two's complement. ---
-
   """
   Answer the bitwise and.
 
@@ -185,7 +187,6 @@ Integer subclass: Number
   method: highBit ^<Integer> [ <primitive> ]
 
   # --- Loops ---
-
   """
   Evaluate block as many times as the receiver says.
 
@@ -196,7 +197,6 @@ Integer subclass: Number
   method: timesRepeat: block [ <primitive> ]
 
   # --- Converting ---
-
   method: asInteger ^<Integer> [ ^self ]
 
   """
@@ -220,7 +220,6 @@ Integer subclass: Number
   method: asCharacter ^<Character> [ ^Character value: self ]
 
   # --- Printing ---
-
   """
   Answer the receiver in decimal.
 

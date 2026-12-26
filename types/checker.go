@@ -10,6 +10,7 @@ import (
 
 // Diagnostic represents a type checking warning or error.
 type Diagnostic struct {
+	Kind    string // "type" or "effect"
 	Path    string // empty if the source did not come from a file
 	Pos     compiler.Position
 	Message string
@@ -27,26 +28,27 @@ func (d Diagnostic) String() string {
 type Checker struct {
 	Protocols   *ProtocolRegistry
 	ReturnTypes *ReturnTypeTable
-	EffectTable *EffectTable
 	VM          *vm.VM
 	Verbose     bool
 	Diagnostics []Diagnostic
 	Path        string // the file being checked, for Diagnostics
 
-	declared     map[string]bool   // class/trait names defined in checked sources
-	superclasses map[string]string // class name -> superclass, from checked sources
-	namespace    string            // namespace of the file being checked
-	imports      []string          // imports of the file being checked
+	program   *program
+	namespace string   // namespace of the file being checked
+	imports   []string // imports of the file being checked
 }
 
 // NewChecker creates a type checker with the given VM for class lookups.
 func NewChecker(vmInst *vm.VM) *Checker {
-	return &Checker{
+	c := &Checker{
 		Protocols:   NewProtocolRegistry(),
 		ReturnTypes: NewReturnTypeTable(),
-		EffectTable: NewEffectTable(),
 		VM:          vmInst,
+		program:     newProgram(),
 	}
+	selectors, _ := vmInst.ImplementedSelectors()
+	c.program.undescribed = func(selector string) bool { return selectors[selector] }
+	return c
 }
 
 // CheckSourceFile checks all definitions in a source file.
@@ -54,33 +56,6 @@ func (c *Checker) CheckSourceFile(sf *compiler.SourceFile) {
 	c.DeclareTypes(sf)
 	c.namespace = sourceNamespace(sf)
 	c.imports = sourceImports(sf)
-
-	// Register protocols first (they may be referenced by classes)
-	for _, protoDef := range sf.Protocols {
-		c.Protocols.RegisterFromAST(protoDef)
-	}
-
-	// Harvest return type and effect annotations from all methods before
-	// inference. Classes are keyed by their qualified name (what self is
-	// bound to); class-side methods under the metaclass name so a class-side
-	// and an instance-side method with the same selector don't collide.
-	for _, classDef := range sf.Classes {
-		className := qualifyName(c.namespace, classDef.Name)
-		for _, method := range classDef.Methods {
-			c.ReturnTypes.HarvestFromMethod(className, method)
-			c.EffectTable.HarvestFromMethod(className, method)
-		}
-		for _, method := range classDef.ClassMethods {
-			c.ReturnTypes.HarvestFromMethod(ClassSideName(className), method)
-			c.EffectTable.HarvestFromMethod(ClassSideName(className), method)
-		}
-	}
-	for _, traitDef := range sf.Traits {
-		for _, method := range traitDef.Methods {
-			c.ReturnTypes.HarvestFromMethod(traitDef.Name, method)
-			c.EffectTable.HarvestFromMethod(traitDef.Name, method)
-		}
-	}
 
 	// Check class definitions
 	for _, classDef := range sf.Classes {
@@ -91,7 +66,7 @@ func (c *Checker) CheckSourceFile(sf *compiler.SourceFile) {
 	// unreported.
 	for _, traitDef := range sf.Traits {
 		for _, method := range traitDef.Methods {
-			c.checkMethodDef(method, traitDef.Name, false)
+			c.checkMethodDef(method, qualifyName(c.namespace, traitDef.Name), false)
 		}
 	}
 	for _, method := range sf.Methods {
@@ -139,34 +114,27 @@ func (c *Checker) checkMethodDef(method *compiler.MethodDef, className string, c
 	// Validate effect annotation names
 	for _, eff := range method.Effects {
 		if eff != nil && !IsValidEffect(eff.Name) {
-			c.addDiagnostic(eff.SpanVal.Start,
-				fmt.Sprintf("unknown effect <%s>", eff.Name))
+			c.report("effect", eff.SpanVal.Start, "unknown effect <%s>: there are IO, Network, Process, State and Pure", eff.Name)
 		}
 	}
 
 	// Run type inference on the method body (skip primitive stubs)
 	if !method.IsPrimitiveStub && len(method.Statements) > 0 {
-		inferrer := NewInferrer(c.ReturnTypes, c.Protocols, c.VM, c.Verbose)
-		inferrer.SetEffectTable(c.EffectTable)
-		inferrer.SetNamespace(c.namespace, c.imports)
-		inferrer.Superclasses = c.superclasses
-		var inferredEffect Effect
-		var diags []Diagnostic
-		if classSide {
-			_, inferredEffect, diags = inferrer.InferClassMethod(className, method)
-		} else {
-			_, inferredEffect, diags = inferrer.InferMethod(className, method)
-		}
+		inferrer := c.inferrer(c.namespace, c.imports)
+		_, diags := inferrer.inferMethod(className, classSide, method)
 		for _, d := range diags {
 			c.addDiagnostic(d.Pos, d.Message)
 		}
-
-		// Check declared effects against inferred effects
 		if len(method.Effects) > 0 {
-			declared := ParseEffects(method.Effects)
-			c.checkEffects(method, declared, inferredEffect)
+			c.checkEffects(className, classSide, method)
 		}
 	}
+}
+
+// inferrer answers an inferrer for the methods of a file.
+func (c *Checker) inferrer(namespace string, imports []string) *Inferrer {
+	return &Inferrer{ReturnTypes: c.ReturnTypes, Protocols: c.Protocols, VM: c.VM, Verbose: c.Verbose,
+		program: c.program, namespace: namespace, imports: imports}
 }
 
 // builtinTypes are type names that are always valid, even if no class with
@@ -194,7 +162,7 @@ func (c *Checker) checkTypeExists(typeExpr *compiler.TypeExpr, context string) {
 	}
 
 	// Check classes/traits defined in the sources being checked
-	if c.declared[name] {
+	if c.program.find(name, c.namespace, c.imports) != nil {
 		return
 	}
 
@@ -238,52 +206,22 @@ func (c *Checker) CheckProtocolSatisfaction(className string, protocolName strin
 	}
 }
 
-// checkEffects verifies that a method's declared effects match its inferred effects.
-func (c *Checker) checkEffects(method *compiler.MethodDef, declared, inferred Effect) {
-	if declared.IsPure() {
-		// Pure assertion: body must have no effects
-		violating := inferred & ^EffectPure
-		if !violating.IsEmpty() {
-			c.addDiagnostic(method.SpanVal.Start,
-				fmt.Sprintf("method %s declared Pure but body has effects: %s",
-					method.Selector, violating.String()))
-		}
-		return
-	}
-	// Check for undeclared effects
-	undeclared := inferred & ^declared
-	if !undeclared.IsEmpty() {
-		c.addDiagnostic(method.SpanVal.Start,
-			fmt.Sprintf("method %s has undeclared effects: %s (declared: %s)",
-				method.Selector, undeclared.String(), declared.String()))
-	}
-}
-
 func (c *Checker) addDiagnostic(pos compiler.Position, message string) {
-	c.Diagnostics = append(c.Diagnostics, Diagnostic{Path: c.Path, Pos: pos, Message: message})
+	c.report("type", pos, "%s", message)
 }
 
-// DeclareTypes records the class and trait names a source file defines, so
-// annotations referring to them are not reported as unknown types. Classes
-// in a namespace are declared under both the short and qualified names.
-// `mag typecheck` declares every file in the check set before checking any
-// of them; CheckSourceFile also declares its own file.
+func (c *Checker) report(kind string, pos compiler.Position, format string, args ...any) {
+	c.Diagnostics = append(c.Diagnostics, Diagnostic{Kind: kind, Path: c.Path, Pos: pos, Message: fmt.Sprintf(format, args...)})
+}
+
+// DeclareTypes makes the classes, traits and protocols of a file known. A tool
+// that checks several files declares all of them before it checks one, since
+// what a method does depends on those it calls. CheckSourceFile also declares
+// its own file.
 func (c *Checker) DeclareTypes(sf *compiler.SourceFile) {
-	if c.declared == nil {
-		c.declared = make(map[string]bool)
-		c.superclasses = make(map[string]string)
-	}
-	ns := sourceNamespace(sf)
-	for _, classDef := range sf.Classes {
-		c.declared[classDef.Name] = true
-		c.declared[qualifyName(ns, classDef.Name)] = true
-		if classDef.Superclass != "" && classDef.Superclass != "nil" {
-			c.superclasses[qualifyName(ns, classDef.Name)] = classDef.Superclass
-		}
-	}
-	for _, traitDef := range sf.Traits {
-		c.declared[traitDef.Name] = true
-		c.declared[qualifyName(ns, traitDef.Name)] = true
+	c.program.add(sf, false)
+	for _, protoDef := range sf.Protocols {
+		c.Protocols.RegisterFromAST(protoDef)
 	}
 }
 

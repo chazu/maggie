@@ -94,7 +94,7 @@ Semaphore subclass: Object
   s available     "=> 1"
   ```
   """
-  method: release [ <primitive> ]
+  method: release ! <Process> [ <primitive> ]
 
   """
   Try to acquire a permit without blocking. Returns `true` if a
@@ -109,7 +109,7 @@ Semaphore subclass: Object
   s tryAcquire                   "=> false"
   ```
   """
-  method: tryAcquire ^<Boolean> [ <primitive> ]
+  method: tryAcquire ^<Boolean> ! <Process> [ <primitive> ]
 
   """
   Return the number of currently available permits.
@@ -166,9 +166,9 @@ Semaphore subclass: Object
   s ifAvailable: [42]                 "=> nil"
   ```
   """
-  method: ifAvailable: aBlock [
+  method: ifAvailable: aBlock ! <Process> [
       self tryAcquire ifTrue: [
-          ^[aBlock value] ensure: [self release]
+        ^[aBlock value] ensure: [self release]
       ].
       ^nil
   ]

@@ -9,7 +9,6 @@ False subclass: Boolean
 
   # Printing
   # --- Logical primitives ---
-
   """Return true."""
   method: not ^<Boolean> [ <primitive> ]
 
@@ -20,7 +19,6 @@ False subclass: Boolean
   method: or: block ^<Boolean> [ <primitive> ]
 
   # --- Conditional primitives ---
-
   """Return nil without evaluating block."""
   method: ifTrue: block [ <primitive> ]
 
@@ -31,7 +29,6 @@ False subclass: Boolean
   method: ifTrue: trueBlock ifFalse: falseBlock [ <primitive> ]
 
   # --- Equivalence ---
-
   """Return other."""
   method: xor: other <Boolean> ^<Boolean> [ <primitive> ]
 

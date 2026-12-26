@@ -43,4 +43,5 @@ WeakReference subclass: Object
   method: clear ^<Self> [ <primitive> ]
 
   method: printString ^<String> [ <primitive> ]
+
   method: printOn: aStream [ aStream nextPutAll: self printString ]

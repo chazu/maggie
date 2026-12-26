@@ -2,8 +2,6 @@ package types
 
 import (
 	"testing"
-
-	"github.com/chazu/maggie/compiler"
 )
 
 func TestReturnTypeTableBuiltins(t *testing.T) {
@@ -78,54 +76,5 @@ func TestReturnTypeTableRegister(t *testing.T) {
 	}
 	if typ.String() != "String" {
 		t.Errorf("expected String, got %s", typ)
-	}
-}
-
-func TestReturnTypeTableHarvestFromMethod(t *testing.T) {
-	rt := NewReturnTypeTable()
-
-	md := &compiler.MethodDef{
-		Selector:   "name",
-		ReturnType: &compiler.TypeExpr{Name: "String"},
-	}
-	rt.HarvestFromMethod("Person", md)
-
-	typ, ok := rt.Lookup("Person", "name")
-	if !ok {
-		t.Fatal("expected harvested entry")
-	}
-	if typ.String() != "String" {
-		t.Errorf("expected String, got %s", typ)
-	}
-}
-
-func TestReturnTypeTableHarvestDynamic(t *testing.T) {
-	rt := NewReturnTypeTable()
-
-	// Dynamic return type should not be harvested
-	md := &compiler.MethodDef{
-		Selector:   "something",
-		ReturnType: &compiler.TypeExpr{Name: "Dynamic"},
-	}
-	rt.HarvestFromMethod("MyClass", md)
-
-	_, ok := rt.Lookup("MyClass", "something")
-	if ok {
-		t.Error("Dynamic return types should not be harvested")
-	}
-}
-
-func TestReturnTypeTableHarvestNilReturnType(t *testing.T) {
-	rt := NewReturnTypeTable()
-
-	md := &compiler.MethodDef{
-		Selector:   "doIt",
-		ReturnType: nil, // no annotation
-	}
-	rt.HarvestFromMethod("MyClass", md)
-
-	_, ok := rt.Lookup("MyClass", "doIt")
-	if ok {
-		t.Error("nil return type should not be harvested")
 	}
 }

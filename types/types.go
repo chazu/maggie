@@ -12,6 +12,8 @@ type MaggieType interface {
 // NamedType is a concrete class type (e.g., Integer, String, MyClass).
 type NamedType struct {
 	Name string
+
+	exact bool // the value is no instance of a subclass
 }
 
 func (t *NamedType) String() string { return t.Name }
@@ -40,6 +42,7 @@ func (t *ProtocolType) Equals(other MaggieType) bool {
 type MethodSig struct {
 	ParamTypes []MaggieType
 	ReturnType MaggieType // nil means Dynamic
+	Effects    Effect     // EffectNone if the protocol declares none
 }
 
 // DynamicType is the top type — compatible with everything.

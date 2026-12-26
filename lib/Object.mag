@@ -144,6 +144,17 @@ Object subclass: nil
   ]
 
   """
+  Signal Halt, to stop the program here. A handler that resumes it goes on.
+
+  ```test
+  [self halt. 3] on: Halt do: [:e | e resume] >>> 3
+  ```
+  """
+  method: halt [
+      ^Halt signal
+  ]
+
+  """
   Called by the VM when a message is sent to an object that does not
   understand it. Signals MessageNotUnderstood (an Error subclass) naming
   the unrecognized selector.
@@ -171,7 +182,6 @@ Object subclass: nil
   method: respondsTo: aSelector <Symbol> ^<Boolean> [ <primitive> ]
 
   # --- Change / Update Notification Protocol ---
-
   """
   Register anObject as a dependent of the receiver. When the receiver
   sends `changed` or `changed:`, anObject will receive `update:` with
@@ -226,7 +236,7 @@ Object subclass: nil
   """
   method: changed: anAspect <Object> [
       self dependents do: [:each |
-          each update: anAspect
+        each update: anAspect
       ]
   ]
 
@@ -255,14 +265,17 @@ Object subclass: nil
   ]
 
   # --- Primitives ---
-
-  """Return a hash value for the receiver. Identity-based by default;
+  """
+  Return a hash value for the receiver. Identity-based by default;
   classes with content equality (String) override it with a content hash
-  so that equal objects hash equally."""
+  so that equal objects hash equally.
+  """
   method: hash ^<Integer> [ <primitive> ]
 
-  """Return an identity-based hash value, even for classes that override
-  hash with content-based hashing (e.g. String). Never overridden."""
+  """
+  Return an identity-based hash value, even for classes that override
+  hash with content-based hashing (e.g. String). Never overridden.
+  """
   method: identityHash ^<Integer> [ <primitive> ]
 
   """Send a message with the given selector to the receiver."""
@@ -326,17 +339,26 @@ Object subclass: nil
   classMethod: allClasses ^<Array> [ <primitive> ]
 
   # --- Kinds ---
-
   method: isString ^<Boolean> [ ^false ]
+
   method: isSymbol ^<Boolean> [ ^false ]
+
   method: isCharacter ^<Boolean> [ ^false ]
+
   method: isNumber ^<Boolean> [ ^false ]
+
   method: isInteger ^<Boolean> [ ^false ]
+
   method: isFloat ^<Boolean> [ ^false ]
+
   method: isFraction ^<Boolean> [ ^false ]
+
   method: isCollection ^<Boolean> [ ^false ]
+
   method: isArray ^<Boolean> [ ^false ]
+
   method: isBlock ^<Boolean> [ ^false ]
+
   method: isEmptyOrNil ^<Boolean> [ ^false ]
 
   """
@@ -350,7 +372,6 @@ Object subclass: nil
   method: isMemberOf: aClass <Class> ^<Boolean> [ ^self class == aClass ]
 
   # --- Copying ---
-
   """
   Answer a copy. Changing it does not change the receiver, but both share the
   objects they refer to. A class can override postCopy to copy more.
@@ -384,7 +405,6 @@ Object subclass: nil
   method: deepCopy ^<Self> [ <primitive> ]
 
   # --- Printing ---
-
   """
   Answer a description for programmers, made by printOn:. To change how the
   instances of a class print, override printOn:.
@@ -444,16 +464,15 @@ Object subclass: nil
   method: asString ^<String> [ ^self displayString ]
 
   """Write the displayString to standard output."""
-  method: print ^<Self> [ self displayString print ]
+  method: print ^<Self> ! <IO> [ self displayString print ]
 
   """Write the displayString and a line break to standard output."""
-  method: println ^<Self> [ self displayString println ]
+  method: println ^<Self> ! <IO> [ self displayString println ]
 
   # Classes print as their names.
   classMethod: printOn: aStream [ aStream nextPutAll: self printString ]
 
   # --- Associating ---
-
   """
   Answer the Association of the receiver, as key, with value.
 
@@ -464,7 +483,6 @@ Object subclass: nil
   method: -> value ^<Association> [ ^Association key: self value: value ]
 
   # --- Errors ---
-
   """Signal that a subclass should have overridden the method that sent this."""
   method: subclassResponsibility [
       ^SubclassResponsibility new
@@ -483,7 +501,6 @@ Object subclass: nil
   ]
 
   # --- Reflection ---
-
   """
   Answer the value of the instance variable at the given position, counting
   from 1.
@@ -504,7 +521,6 @@ Object subclass: nil
   method: instVarAt: index <Integer> put: value [ <primitive> ]
 
   # --- Class reflection ---
-
   """
   Answer whether the receiver is a subclass of another class.
 
@@ -658,7 +674,6 @@ Object subclass: nil
   classMethod: compileAndInstallClassMethod: source <String> ^<Symbol> ! <State> [ <primitive> ]
 
   # --- Documentation ---
-
   """
   Answer the documentation of the class, or nil.
 
@@ -685,7 +700,7 @@ Object subclass: nil
   Point help
   ```
   """
-  classMethod: help ^<Self> [ <primitive> ]
+  classMethod: help ^<Self> ! <IO> [ <primitive> ]
 
   """
   Print the documentation of a method.
@@ -694,7 +709,7 @@ Object subclass: nil
   Point help: #x
   ```
   """
-  classMethod: help: aSelector <Symbol> ^<Self> [ <primitive> ]
+  classMethod: help: aSelector <Symbol> ^<Self> ! <IO> [ <primitive> ]
 
   """
   Answer the documentation of the receiver's class, or nil.
@@ -712,10 +727,9 @@ Object subclass: nil
   3 help
   ```
   """
-  method: help ^<Self> [ <primitive> ]
+  method: help ^<Self> ! <IO> [ <primitive> ]
 
   # --- Becoming another object ---
-
   """
   Exchange the receiver and another object: whatever refers to one of them refers to
   the other from now on. Works for objects whose class is defined by instance
