@@ -204,6 +204,28 @@ Guide11Projects subclass: Object
   Without the override, the namespace is resolved automatically (see
   the section on namespace mapping below).
 
+  ### What a Dependency May Use
+
+  The code of a dependency is not yours, and somebody can change it. It can name
+  its own classes, those of its own dependencies, and those of the library that
+  compute and do nothing else, as in a sandbox. If it names another one, such as
+  `HttpClient`, `File`, `Compiler` or a class of your program, the program does not
+  load, and the error says who wants what. Allow it if it makes sense:
+
+  ```example
+  [dependencies]
+  weather = { git = "https://example.com/weather", tag = "v1.2.0", uses = ["HttpClient"] }
+  ```
+
+  A name can be that of a namespace as well, for all that is in it. `"Go"` lets a
+  dependency bring Go packages, which nothing holds back.
+
+  Often you need not allow it. An object that you pass to a dependency can be used
+  by it, and so can a block, which does what your code can do. So a parser needs no
+  `File` if you hand it the text.
+
+  A dependency passes on to its own ones what it may use itself, and no more.
+
   ### Dev-Dependencies
 
   The `[dev-dependencies]` section declares dependencies that are only
@@ -476,13 +498,17 @@ Guide11Projects subclass: Object
   - Another program can do all that you can, so `run` can amount to everything.
     Allow only programs that do one thing.
   - Go packages from `[go-wrap]` do as they like. Nobody asks them.
+  - `--audit=FILE` keeps a log: a line of JSON for each use of something outside,
+    allowed or not, and for each name that was hidden from a sandbox. The program
+    cannot change that file, and may do nothing outside if it cannot be written.
   - What you type at the REPL may use everything, as may your `~/.maggierc`, unless
     there are flags.
   - `mag build` puts the permissions into the executable. Their paths then start
     at the folder where it runs.
 
   Permissions are for a whole program. To run some code with fewer rights than the
-  rest, use a `Sandbox`.
+  rest, use a `Sandbox`. To hand some code one directory or one host, use
+  `File directory:` and `HttpClient>>only:`.
   """
   method: s06e_permissions [
       "This section is prose-only. No runnable example needed."

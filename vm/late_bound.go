@@ -31,6 +31,7 @@ type lateBoundFields struct {
 	fileInFunc       atomic.Pointer[fileInFuncHolder]
 	fileInBatchFunc  atomic.Pointer[fileInBatchFuncHolder]
 	permissions      atomic.Pointer[Permissions] // nil allows everything
+	audit            atomic.Pointer[auditLog]    // nil keeps no log
 }
 
 // Freeze marks the VM as initialised. Subsequent calls to mutators

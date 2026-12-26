@@ -16,6 +16,7 @@ import (
 // signalRestrictedGlobal raises a catchable RestrictedGlobal error for an
 // access to a global hidden by process restriction (forkRestricted:).
 func (i *Interpreter) signalRestrictedGlobal(name, accessKind string) {
+	i.vm.record("global", name, nil, false)
 	i.vm.signalException(i.vm.RestrictedGlobalClass, i.vm.registry.NewStringValue(
 		fmt.Sprintf("access to restricted global '%s' (%s) from a restricted process", name, accessKind)))
 }

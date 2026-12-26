@@ -713,25 +713,30 @@ func (i *Interpreter) CaptureTrace(maxDepth int) []TraceFrame {
 	}
 	out := make([]TraceFrame, 0, depth)
 	for j := i.fp; j >= 0 && len(out) < depth; j-- {
-		frame := &i.frames[j]
-		tf := TraceFrame{IP: frame.IP}
-		if frame.Block != nil {
-			tf.Block = frame.Block
-			tf.Selector = "<block>"
-			// If the block has a home method, use its class name for context.
-			if frame.HomeMethod != nil && frame.HomeMethod.Class() != nil {
-				tf.ClassName = frame.HomeMethod.Class().Name
-			}
-		} else if frame.Method != nil {
-			tf.Method = frame.Method
-			tf.Selector = frame.Method.Name()
-			if frame.Method.Class() != nil {
-				tf.ClassName = frame.Method.Class().Name
-			}
-		}
-		out = append(out, tf)
+		out = append(out, i.traceFrame(j))
 	}
 	return out
+}
+
+// traceFrame describes one frame.
+func (i *Interpreter) traceFrame(j int) TraceFrame {
+	frame := &i.frames[j]
+	tf := TraceFrame{IP: frame.IP}
+	if frame.Block != nil {
+		tf.Block = frame.Block
+		tf.Selector = "<block>"
+		// If the block has a home method, use its class name for context.
+		if frame.HomeMethod != nil && frame.HomeMethod.Class() != nil {
+			tf.ClassName = frame.HomeMethod.Class().Name
+		}
+	} else if frame.Method != nil {
+		tf.Method = frame.Method
+		tf.Selector = frame.Method.Name()
+		if frame.Method.Class() != nil {
+			tf.ClassName = frame.Method.Class().Name
+		}
+	}
+	return tf
 }
 
 // FormatCapturedTrace renders captured frames, one on a line, with the method

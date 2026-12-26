@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"slices"
 	"unicode"
 
 	"github.com/chazu/maggie/vm"
@@ -8,12 +9,9 @@ import (
 
 // CheckSourceFile analyzes every method in sf against what v defines: see
 // Analyze. The classes in sf need not have been loaded into v yet. namespace
-// is the one that sf is compiled in, which may come from its directory.
-func CheckSourceFile(v *vm.VM, sf *SourceFile, namespace string) []Warning {
-	var imports []string
-	for _, imp := range sf.Imports {
-		imports = append(imports, imp.Path)
-	}
+// is the one that sf is compiled in, which may come from its directory, and
+// imports are those it has there.
+func CheckSourceFile(v *vm.VM, sf *SourceFile, namespace string, imports []string) []Warning {
 	local := make(map[string]*ClassDef, len(sf.Classes))
 	for _, cd := range sf.Classes {
 		local[cd.Name] = cd
@@ -37,17 +35,50 @@ func CheckSourceFile(v *vm.VM, sf *SourceFile, namespace string) []Warning {
 	}
 
 	var out []Warning
-	check := func(methods []*MethodDef, instVars, classVars []string) {
-		scope := Scope{InstVars: instVars, IsSelector: isSelector, IsGlobal: func(name string) bool {
-			for _, cv := range classVars {
-				if cv == name {
-					return true
-				}
+	eachScope(v, sf, namespace, imports, func(m *MethodDef, instVars, classVars []string, inTrait bool) {
+		out = append(out, Analyze(m, Scope{InstVars: instVars, IsSelector: isSelector, IsGlobal: func(name string) bool {
+			// A trait's methods may use the instance variables of the classes
+			// that will include it, so only class names can be checked.
+			return slices.Contains(classVars, name) || inTrait && !unicode.IsUpper(rune(name[0])) || isGlobal(name)
+		}})...)
+	})
+	return out
+}
+
+// FreeNames answers the names in sf that are no variables of the code around
+// them: classes and other globals, and those that nothing defines. Each has a
+// warning about it.
+func FreeNames(v *vm.VM, sf *SourceFile, namespace string, imports []string) []Warning {
+	var names []Warning
+	add := func(name string, at Node) {
+		if name != "" {
+			names = append(names, Warning{Pos: at.Span().Start, Name: name})
+		}
+	}
+	for _, cd := range sf.Classes {
+		add(cd.Superclass, cd)
+	}
+	eachScope(v, sf, namespace, imports, func(m *MethodDef, instVars, classVars []string, _ bool) {
+		scope := Scope{InstVars: instVars, IsGlobal: func(name string) bool { return slices.Contains(classVars, name) }}
+		for _, w := range Analyze(m, scope) {
+			if w.Name != "" {
+				names = append(names, w)
 			}
-			return isGlobal(name)
-		}}
+		}
+	})
+	return names
+}
+
+// eachScope calls f with the methods of sf, and with the variables of the class
+// that each is in.
+func eachScope(v *vm.VM, sf *SourceFile, namespace string, imports []string, f func(m *MethodDef, instVars, classVars []string, inTrait bool)) {
+	local := make(map[string]*ClassDef, len(sf.Classes))
+	for _, cd := range sf.Classes {
+		local[cd.Name] = cd
+	}
+	each := func(methods []*MethodDef, instVars, classVars []string, inTrait bool) {
 		for _, m := range methods {
-			out = append(out, Analyze(m, scope)...)
+			f(m, instVars, classVars, inTrait)
 		}
 	}
 	for _, cd := range sf.Classes {
@@ -68,21 +99,15 @@ func CheckSourceFile(v *vm.VM, sf *SourceFile, namespace string) []Warning {
 			}
 			cur = next
 		}
-		check(cd.Methods, instVars, classVars)
-		check(cd.ClassMethods, nil, classVars)
+		each(cd.Methods, instVars, classVars, false)
+		each(cd.ClassMethods, nil, classVars, false)
 	}
-	// A trait's methods may use the instance variables of the classes that
-	// will include it, so only class names can be checked.
-	names := isGlobal
-	isGlobal = func(name string) bool { return !unicode.IsUpper(rune(name[0])) || names(name) }
 	for _, trait := range sf.Traits {
-		check(trait.Methods, nil, nil)
+		each(trait.Methods, nil, nil, true)
 	}
-	isGlobal = names
 	if sf.Script != nil {
-		check([]*MethodDef{sf.Script}, nil, nil)
+		f(sf.Script, nil, nil, false)
 	}
-	return out
 }
 
 func methodLists(sf *SourceFile) [][]*MethodDef {
@@ -94,4 +119,13 @@ func methodLists(sf *SourceFile) [][]*MethodDef {
 		lists = append(lists, trait.Methods)
 	}
 	return lists
+}
+
+// ImportPaths answers the namespaces that sf says it imports.
+func (sf *SourceFile) ImportPaths() []string {
+	var paths []string
+	for _, imp := range sf.Imports {
+		paths = append(paths, imp.Path)
+	}
+	return paths
 }

@@ -18,7 +18,7 @@ import (
 // A new class is among them until somebody decides that it cannot reach files,
 // the network or other processes, and adds it to sandboxGlobals.
 func TestSandboxedClasses(t *testing.T) {
-	const want = "ChildSpec CliError Command Ed25519 EnvBinding ExternalProcess File Flag " +
+	const want = "ChildSpec CliError Command Directory Ed25519 EnvBinding ExternalProcess File Flag " +
 		"HttpClient HttpRequest HttpResponse HttpServer Identity Output " +
 		"SSEConnection Signal SocketConnection Supervisor System UnixSocketClient UnixSocketServer"
 	vmInst := newTestVM(t)

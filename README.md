@@ -29,10 +29,14 @@ sum println                                              "2870"
   they fail.
 - **Code you do not trust runs in a sandbox.** `Sandbox new evaluate: source` can
   compute and nothing else, with limits on memory, time, processes and output.
-  Blocks that come out of it stay restricted. `evaluateIsolated:` does it in a
+  Give it the one directory, host or block that it needs: `give:as:`. Blocks that
+  come out of it stay restricted. `evaluateIsolated:` does it in a
   process that Linux lets do nothing else, for code that means harm.
 - **Programs ask first.** They can use no files, network, other programs or
   environment variables unless you say so: `mag report.mag --allow-read=data`.
+  `--audit=FILE` writes down what they used.
+- **So do dependencies.** One that names `File` or `HttpClient` does not load until
+  you allow it that, and none can take the place of a class of the library.
 - **It works like any other language.** Source is text in git. One program, `mag`,
   runs, formats, checks, tests and documents it, serves editors, and builds
   executables that need nothing else installed. Examples in comments are tests.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/chazu/maggie/manifest"
 )
@@ -107,6 +108,9 @@ func handleDepsCommand(args []string, verbose bool) {
 				fmt.Printf("  %s: %s @ %s\n", name, dep.Git, tag)
 			} else if dep.Path != "" {
 				fmt.Printf("  %s: path %s\n", name, dep.Path)
+			}
+			if len(dep.Uses) > 0 {
+				fmt.Printf("    may use %s\n", strings.Join(dep.Uses, ", "))
 			}
 		}
 

@@ -58,7 +58,8 @@ type imageEnvelope struct {
 	EntryPoint uint32          `cbor:"12,keyasint,omitempty"` // method index
 	// Traits is optional: images written before it existed load with an
 	// empty trait table.
-	Traits []traitDef `cbor:"13,keyasint,omitempty"`
+	Traits  []traitDef `cbor:"13,keyasint,omitempty"`
+	Modules []*Module  `cbor:"14,keyasint,omitempty"`
 }
 
 // traitDef records one trait so code loaded after the image can include it.
@@ -106,6 +107,8 @@ type methodDef struct {
 	DocString     uint32            `cbor:"12,keyasint,omitempty"` // string index
 	HasDocString  bool              `cbor:"13,keyasint,omitempty"`
 	SourceMap     [][3]uint32       `cbor:"14,keyasint,omitempty"` // [offset, line, column]
+	Module        uint32            `cbor:"15,keyasint,omitempty"` // module index + 1
+	Added         bool              `cbor:"16,keyasint,omitempty"`
 }
 
 type blockDef struct {

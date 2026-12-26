@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.19.0 (2026-12-26) — Handing over
+
+**Give code one thing, and not everything of a kind.**
+- `File directory:` answers a Directory: the files in one directory, with the
+  messages of `File`. Links and `..` do not lead out of it. `readOnly` answers one
+  that changes nothing.
+- `HttpClient>>only:` answers a client that reaches some hosts.
+- `Block>>asGate` answers a block that does what you can, whoever calls it.
+- `Sandbox>>give:as:` gives such an object, or any other, to the code in a sandbox.
+- `revoke` takes each of them back from all that have it.
+
+**Dependencies may use what they compute with, and what you allow them.** The code of
+a dependency that names `File`, `HttpClient`, `Compiler` or a class of your program does
+not load, unless `maggie.toml` says so: `lib = { path = "../lib", uses = ["File"] }`.
+The error says what to add. *You have to do this for the dependencies that you have.*
+
+**Nothing takes the place of the library in silence.** Until now a dependency with a
+class `Json` replaced the library's in your program, and one with a trait `Comparable`
+did as well. Now names mean what your program defines, then what the library does, then
+what dependencies do. A name that two dependencies define is an error, unless you say
+which. A program that replaces a method of the library gets a warning.
+
+**`--audit=FILE`** appends a line of JSON for each use of files, network, programs and
+environment variables, and for each that was refused.
+
 ## 0.18.0 (2026-12-26) — One machine
 
 **Distribution is gone.** It had yet to prove itself, and every version from 1.0 on

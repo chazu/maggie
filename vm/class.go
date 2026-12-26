@@ -223,7 +223,7 @@ func (c *Class) HasMethod(selectors *SelectorTable, name string) bool {
 // The selector will be interned in the given SelectorTable.
 func (c *Class) AddClassMethod(selectors *SelectorTable, name string, method Method) {
 	selectorID := selectors.Intern(name)
-	c.ClassVTable.AddMethod(selectorID, c.guarded(method))
+	c.ClassVTable.AddMethod(selectorID, c.guarded(name, method))
 }
 
 // AddClassMethod0 registers a zero-argument class-side method.
@@ -346,7 +346,11 @@ func (ct *ClassTable) LookupWithImports(name, currentNS string, imports []string
 
 	// 2. Try each import namespace
 	for _, imp := range imports {
-		if c := ct.classes[imp+"::"+name]; c != nil {
+		key := imp + "::" + name
+		if imp == "" {
+			key = name // classes without a namespace come before what follows
+		}
+		if c := ct.classes[key]; c != nil {
 			return c
 		}
 	}

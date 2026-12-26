@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/chazu/maggie/compiler"
@@ -307,6 +308,9 @@ func collectDepGoWrapPackages(m *manifest.Manifest, verbose bool) ([]manifest.Go
 			continue
 		}
 
+		if !slices.Contains(dep.Uses, "Go") {
+			return nil, nil, nil, fmt.Errorf("the dependency %s comes with Go packages, which can do anything that you can; if it should, give it uses = [\"Go\"] under [dependencies] in maggie.toml", dep.Name)
+		}
 		depDirs = append(depDirs, dep.LocalPath)
 
 		// Determine the dep's wrap output dir

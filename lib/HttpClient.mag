@@ -45,6 +45,32 @@ HttpClient subclass: Object
   method: timeout: ms <Integer> ^<Self> [ <primitive> ]
 
   """
+  Answer a client that can only reach some hosts: `'api.example.com'`, one with a
+  port such as `'localhost:8080'`, or all of a domain with `'*.example.com'`. A
+  request to another signals `PermissionDenied`, as does one that is redirected
+  there. Give this to code that is to use one service and no more: see `Sandbox`.
+
+  ```test
+  api := HttpClient new only: #('localhost').
+  [api get: 'http://example.com/'] on: PermissionDenied do: [:e | e messageText] >>> 'this HttpClient may not connect to example.com:80'
+  ```
+  """
+  method: only: hosts <Array> ^<HttpClient> [ <primitive> ]
+
+  """
+  Take the client back, and all that `only:` made from it: they signal
+  `PermissionDenied` from now on. Code in a sandbox cannot do this to one that it
+  was given.
+
+  ```test
+  api := HttpClient new only: #('localhost').
+  api revoke.
+  [api get: 'http://localhost/'] on: PermissionDenied do: [:e | e messageText] >>> 'this HttpClient was revoked'
+  ```
+  """
+  method: revoke ^<Self> [ <primitive> ]
+
+  """
   Send a request with any method, and a Dictionary of headers. Signals an Error
   if an argument is of the wrong type.
   """

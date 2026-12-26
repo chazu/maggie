@@ -47,8 +47,11 @@ func (vm *VM) SetPermissions(p *Permissions) { vm.permissions.Store(p) }
 
 // deny signals PermissionDenied.
 func (vm *VM) deny(kind, doing, name string) {
-	vm.signalException(vm.PermissionDeniedClass, vm.registry.NewStringValue(
-		"this program may not "+doing+" "+name+"; --allow-"+kind+"="+name+" would allow it"))
+	vm.refusePermission("this program may not " + doing + " " + name + "; --allow-" + kind + "=" + name + " would allow it")
+}
+
+func (vm *VM) refusePermission(why string) {
+	vm.signalException(vm.PermissionDeniedClass, vm.registry.NewStringValue(why))
 }
 
 // ---------------------------------------------------------------------------
@@ -68,13 +71,26 @@ func (vm *VM) mayWrite(path string) string { return vm.mayAccess("write", "write
 func (vm *VM) mayReplace(path string) string { return vm.mayAccess("write", "write", path, false) }
 
 func (vm *VM) mayAccess(kind, doing, path string, follow bool) string {
-	p := vm.permissions.Load()
-	if p.AllowsAll(kind) || path == "" { // of which there is no file
+	p, log := vm.permissions.Load(), vm.audit.Load()
+	if path == "" || log == nil && p.AllowsAll(kind) { // there is no such file
 		return path
 	}
 	real, ok := realPath(path, follow)
-	if !ok || !p.allowsPath(kind, real) {
+	if ok && log != nil && kind == "write" && (real == log.path || !follow && strings.HasPrefix(log.path, real+"/")) {
+		vm.record(kind, real, nil, false)
+		vm.refusePermission("this program may not change its audit log")
+	}
+	ok = p.AllowsAll(kind) || ok && p.allowsPath(kind, real)
+	name := path
+	if real != "" {
+		name = real
+	}
+	vm.record(kind, name, nil, ok)
+	if !ok {
 		vm.deny(kind, doing, path)
+	}
+	if p.AllowsAll(kind) {
+		return path
 	}
 	return real
 }
@@ -175,7 +191,9 @@ func realPath(path string, follow bool) (string, bool) {
 // mayConnect signals PermissionDenied unless the program may use the network
 // address host:port. An empty host stands for listening on all of the machine's.
 func (vm *VM) mayConnect(address string) {
-	if p := vm.permissions.Load(); !p.allowsAddress(address) {
+	ok := vm.permissions.Load().allowsAddress(address)
+	vm.record("net", address, nil, ok)
+	if !ok {
 		doing := "connect to"
 		if strings.HasPrefix(address, ":") {
 			doing = "listen at"
@@ -226,8 +244,10 @@ func (p *Permissions) allowsAddress(address string) bool {
 
 // mayRun signals PermissionDenied unless the program may run another, in a
 // directory or, if that is empty, the current one.
-func (vm *VM) mayRun(command, dir string) {
-	if p := vm.permissions.Load(); !p.AllowsProgram(command, dir) {
+func (vm *VM) mayRun(command string, args []string, dir string) {
+	ok := vm.permissions.Load().AllowsProgram(command, dir)
+	vm.record("run", command, args, ok)
+	if !ok {
 		vm.deny("run", "run", command)
 	}
 }
@@ -262,7 +282,10 @@ func (p *Permissions) AllowsProgram(command, dir string) bool {
 // mayKnow signals PermissionDenied unless the program may read an environment
 // variable.
 func (vm *VM) mayKnow(name string) {
-	if p := vm.permissions.Load(); !p.AllowsAll("env") && !slices.Contains(p.grants["env"], name) {
+	p := vm.permissions.Load()
+	ok := p.AllowsAll("env") || slices.Contains(p.grants["env"], name)
+	vm.record("env", name, nil, ok)
+	if !ok {
 		vm.deny("env", "read the environment variable", name)
 	}
 }

@@ -63,7 +63,7 @@ func TestLibTypechecks(t *testing.T) {
 		if sf.Namespace != nil {
 			namespace = sf.Namespace.Name
 		}
-		for _, w := range compiler.CheckSourceFile(v, sf, namespace) {
+		for _, w := range compiler.CheckSourceFile(v, sf, namespace, sf.ImportPaths()) {
 			t.Errorf("%s: %s", file, w)
 		}
 	}

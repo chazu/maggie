@@ -3,7 +3,6 @@ package vm
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os/exec"
 	"sync"
 	"sync/atomic"
@@ -300,9 +299,6 @@ func (vm *VM) newForkedInterpreter(limits *restriction) *Interpreter {
 	// names that limits hides cannot be used.
 	interp.forked = true
 	interp.restriction = limits
-	if limits != nil {
-		interp.localWrites = maps.Clone(limits.globals)
-	}
 	return interp
 }
 

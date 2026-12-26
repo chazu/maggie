@@ -500,7 +500,7 @@ func TestTwoPass_TraitNamespace(t *testing.T) {
 		t.Fatalf("CompilePath failed: %v", err)
 	}
 
-	trait := vmInst.Traits.Lookup("Printable")
+	trait := vmInst.Traits.Lookup("Mylib::Printable")
 	if trait == nil {
 		t.Fatal("Printable trait not found")
 	}
@@ -876,13 +876,13 @@ func TestApplyAutoImports_Deterministic(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		files := mk()
 		applyAutoImports(files)
-		if got := strings.Join(files[3].Imports, ","); got != "Alpha,Beta,Mid,Zeta" {
+		if got := strings.Join(files[3].Imports, ","); got != "Alpha,Beta,Mid,Zeta," {
 			t.Fatalf("root file imports = %q, want sorted Alpha,Beta,Mid,Zeta", got)
 		}
-		if got := strings.Join(files[2].Imports, ","); got != "Zeta,Alpha,Beta" {
+		if got := strings.Join(files[2].Imports, ","); got != "Zeta,Alpha,Beta," {
 			t.Fatalf("Mid imports = %q, want explicit first then sorted: Zeta,Alpha,Beta", got)
 		}
-		if got := strings.Join(files[0].Imports, ","); got != "Alpha,Beta,Mid" {
+		if got := strings.Join(files[0].Imports, ","); got != "Alpha,Beta,Mid," {
 			t.Fatalf("Zeta imports = %q, want Alpha,Beta,Mid", got)
 		}
 	}

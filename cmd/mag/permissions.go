@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,6 +19,9 @@ import (
 // flagPermissions are those of the flags, or nil if there were none.
 var flagPermissions *vm.Permissions
 
+// auditFile is where to record what the program does outside itself, if anywhere.
+var auditFile string
+
 // permissionFlags are those flags as they were given.
 var permissionFlags []string
 
@@ -30,6 +34,18 @@ func takePermissionFlags(args []string) ([]string, error) {
 	var rest []string
 	for _, arg := range args {
 		flag, names, some := strings.Cut(arg, "=")
+		if flag == "--audit" {
+			if names == "" {
+				return nil, errors.New("--audit needs the name of a file: --audit=FILE")
+			}
+			path, err := filepath.Abs(names)
+			if err != nil {
+				return nil, err
+			}
+			auditFile = path
+			permissionFlags = append(permissionFlags, "--audit="+path)
+			continue
+		}
 		kind, ok := strings.CutPrefix("-"+strings.TrimLeft(flag, "-"), "-allow-")
 		if arg != "-A" && !ok || !strings.HasPrefix(arg, "-") {
 			rest = append(rest, arg)
@@ -112,4 +128,6 @@ Permissions:
   --allow-run[=programs]  # Run other programs, which can do whatever you can
   --allow-env[=names]     # Read environment variables
   -A, --allow-all         # All of that
+  --audit=FILE            # Append a line of JSON to a file for each use of such
+                          # things, and for each that was refused
 `

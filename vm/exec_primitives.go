@@ -46,7 +46,7 @@ type ExternalProcessObject struct {
 // (the failure is already recorded); otherwise the caller must c.Wait() and
 // then finish().
 func (p *ExternalProcessObject) begin(v *VM, ctx context.Context, cancel context.CancelFunc) (c *exec.Cmd, stdout, stderr *bytes.Buffer) {
-	v.mayRun(p.command, p.dir)
+	v.mayRun(p.command, p.args, p.dir)
 	p.mu.Lock()
 	if p.started {
 		p.mu.Unlock()
@@ -168,7 +168,7 @@ func (vm *VM) registerExecPrimitives() {
 		cmd := v.stringArg("run:args:", 1, cmdVal)
 		args := v.stringsArg("run:args:", 2, argsVal)
 
-		v.mayRun(cmd, "")
+		v.mayRun(cmd, args, "")
 		c := exec.Command(cmd, args...)
 		c.Env = os.Environ()
 		var stdout, stderr bytes.Buffer

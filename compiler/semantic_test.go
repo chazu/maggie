@@ -56,7 +56,7 @@ Derived subclass: Base
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, w := range CheckSourceFile(vm.NewVM(), sf, "") {
+		for _, w := range CheckSourceFile(vm.NewVM(), sf, "", sf.ImportPaths()) {
 			got = append(got, w.String())
 		}
 		return got

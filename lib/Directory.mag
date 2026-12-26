@@ -1,0 +1,332 @@
+"""
+The files in one directory, and no others. It understands the messages that File
+class does, for paths that start in the directory. No path leads out of it: not
+`..`, not `/`, and no link.
+
+This is for code that is to use some files only. Give it a Directory, and it can
+do without `File`.
+
+```test
+path := File tempFile value, '.d'.
+File createDirectory: path, '/logs'.
+logs := (File directory: path, '/logs') value.
+logs writeFileContents: 'today.txt' contents: 'all is well'.
+s := Sandbox new give: logs readOnly as: #logs.
+(s evaluate: '(logs readFileContents: ''today.txt'') value') value >>> 'all is well'
+(logs readFileContents: '../secret.txt') isFailure >>> true
+[logs readOnly delete: 'today.txt'] on: PermissionDenied do: [:e | e messageText] >>> 'this Directory is only for reading'
+File deleteAll: path
+```
+
+The program needs permission for the files as well. What may fail answers a
+Result, as with `File`.
+"""
+Directory subclass: Object
+
+  # --- Handing it on ---
+  """
+  Answer one that can read the same files, and change nothing.
+
+  ```test
+  root := (File directory: '/') value readOnly.
+  [root createDirectory: 'x'] on: PermissionDenied do: [:e | 'no'] >>> 'no'
+  ```
+  """
+  method: readOnly ^<Directory> [ <primitive> ]
+
+  """
+  A Success has a Directory for one that is in this one.
+
+  ```test
+  ((File directory: '/') value directory: 'no/such/directory') isFailure >>> true
+  ```
+  """
+  method: directory: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Take it back, and all that was made from it: they signal `PermissionDenied` from
+  now on. Code in a sandbox cannot do this to one that it was given.
+
+  ```test
+  root := (File directory: '/') value.
+  copy := root readOnly.
+  root revoke.
+  [copy exists: '.'] on: PermissionDenied do: [:e | e messageText] >>> 'this Directory was revoked'
+  ```
+  """
+  method: revoke ^<Self> [ <primitive> ]
+
+  # --- Reading and writing ---
+  """
+  Read a whole file. A Success has its contents, a String.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  (d readFileContents: 'x') isFailure >>> true
+  File deleteAll: path
+  ```
+  """
+  method: readFileContents: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Read the lines that were added to a file: see `File class>>readFrom:offset:`.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d writeFileContents: 'x' contents: 'one', String lf, 'tw'.
+  (d readFrom: 'x' offset: 0) value >>> {'one', String lf. 4}
+  File deleteAll: path
+  ```
+  """
+  method: readFrom: path <String> offset: offset <Integer> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Make a String the contents of a file. A Success has the path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  (d writeFileContents: 'x' contents: 'hello') value >>> 'x'
+  (File readFileContents: path, '/x') value >>> 'hello'
+  (d writeFileContents: '../x' contents: 'hello') isFailure >>> true
+  File deleteAll: path
+  ```
+  """
+  method: writeFileContents: path <String> contents: aString <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Do the same, and set the permissions of the file, such as `8r600`.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  (d writeFileContents: 'x' contents: 'secret' mode: 8r600) isSuccess >>> true
+  File deleteAll: path
+  ```
+  """
+  method: writeFileContents: path <String> contents: aString <String> mode: mode <Integer> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Add a String to the end of a file, or to a new file. A Success has the path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d appendToFile: 'x' contents: 'a'; appendToFile: 'x' contents: 'b'.
+  (d readFileContents: 'x') value >>> 'ab'
+  File deleteAll: path
+  ```
+  """
+  method: appendToFile: path <String> contents: aString <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Asking about files ---
+  """
+  Answer whether there is a file or directory at a path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d exists: '.' >>> true
+  d exists: 'x' >>> false
+  File deleteAll: path
+  ```
+  """
+  method: exists: path <String> ^<Boolean> ! <IO> [ <primitive> ]
+
+  """
+  Answer whether there is a directory at a path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d isDirectory: '.' >>> true
+  File deleteAll: path
+  ```
+  """
+  method: isDirectory: path <String> ^<Boolean> ! <IO> [ <primitive> ]
+
+  """
+  Answer whether there is an ordinary file at a path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d isFile: '.' >>> false
+  File deleteAll: path
+  ```
+  """
+  method: isFile: path <String> ^<Boolean> ! <IO> [ <primitive> ]
+
+  """
+  A Success has the size of a file in bytes.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d writeFileContents: 'x' contents: 'hello'.
+  (d size: 'x') value >>> 5
+  File deleteAll: path
+  ```
+  """
+  method: size: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has the time of the last change, in milliseconds since 1970.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  (d modificationTime: '.') value > 0 >>> true
+  File deleteAll: path
+  ```
+  """
+  method: modificationTime: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Changing files ---
+  """
+  Copy a file. A Success has the new path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d writeFileContents: 'x' contents: 'hello'; copy: 'x' to: 'y'.
+  (d readFileContents: 'y') value >>> 'hello'
+  File deleteAll: path
+  ```
+  """
+  method: copy: path <String> to: newPath <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Rename or move a file or directory. A Success has the new path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d writeFileContents: 'x' contents: 'hello'; rename: 'x' to: 'y'.
+  d exists: 'x' >>> false
+  File deleteAll: path
+  ```
+  """
+  method: rename: path <String> to: newPath <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Delete a file or an empty directory. A Success has the path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  (d delete: 'x') isFailure >>> true
+  File deleteAll: path
+  ```
+  """
+  method: delete: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  Delete a file, or a directory with all that is in it.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d createDirectory: 'a/b'.
+  (d deleteAll: 'a') isSuccess >>> true
+  d exists: 'a' >>> false
+  File deleteAll: path
+  ```
+  """
+  method: deleteAll: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Directories ---
+  """
+  Create a directory, and those above it that are missing. A Success has the path.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d createDirectory: 'a/b'.
+  d isDirectory: 'a/b' >>> true
+  File deleteAll: path
+  ```
+  """
+  method: createDirectory: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has an Array of the names in a directory, in alphabetical order.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d createDirectory: 'b'; createDirectory: 'a'.
+  (d listDirectory: '.') value >>> #('a' 'b')
+  File deleteAll: path
+  ```
+  """
+  method: listDirectory: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
+  A Success has an Array of the paths in a directory whose names match a pattern.
+
+  ```test
+  path := File tempFile value, '.d'.
+  File createDirectory: path.
+  d := (File directory: path) value.
+  d createDirectory: 'a.txt'; createDirectory: 'b.md'.
+  (d glob: '*.txt' in: '.') value >>> #('a.txt')
+  File deleteAll: path
+  ```
+  """
+  method: glob: pattern <String> in: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  # --- Paths ---
+  """
+  Answer the last part of a path.
+
+  ```test
+  (File directory: '/') value basename: 'a/b.txt' >>> 'b.txt'
+  ```
+  """
+  method: basename: path <String> ^<String> [ <primitive> ]
+
+  """
+  Answer a path without its last part.
+
+  ```test
+  (File directory: '/') value dirname: 'a/b.txt' >>> 'a'
+  ```
+  """
+  method: dirname: path <String> ^<String> [ <primitive> ]
+
+  """
+  Answer the end of a path from its last dot.
+
+  ```test
+  (File directory: '/') value extension: 'a/b.txt' >>> '.txt'
+  ```
+  """
+  method: extension: path <String> ^<String> [ <primitive> ]
+
+  """
+  Answer the path that leads through one and then another.
+
+  ```test
+  (File directory: '/') value join: 'a' with: 'b.txt' >>> 'a/b.txt'
+  ```
+  """
+  method: join: path <String> with: another <String> ^<String> [ <primitive> ]

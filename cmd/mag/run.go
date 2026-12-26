@@ -78,7 +78,10 @@ func handleRunCommand(args []string, verbose bool) {
 	}
 	vmInst.ReRegisterNilPrimitives()
 	vmInst.ReRegisterBooleanPrimitives()
-	wireVM(vmInst, false)
+	if err := wireVM(vmInst, false); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 	vmInst.SetPermissions(permissionsFor(m))
 
 	// Compile using target configuration

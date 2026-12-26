@@ -16,6 +16,24 @@ func (vm *VM) registerFilePrimitives() {
 	// Create File class
 	fileClass := vm.createClass("File", vm.ObjectClass)
 	vm.globals["File"] = vm.classValue(fileClass)
+	directoryClass := vm.createClass("Directory", vm.ObjectClass)
+	vm.globals["Directory"] = vm.classValue(directoryClass)
+	vm.symbolDispatch.Register(directoryMarker, &SymbolTypeEntry{Class: directoryClass})
+
+	// What a Directory understands, File class does as well, so that one can take
+	// the place of the other.
+	def1 := func(selector string, f func(v *VM, f fileTree, a Value) Value) {
+		fileClass.AddClassMethod1(vm.Selectors, selector, func(v *VM, recv, a Value) Value { return f(v, allFiles{v}, a) })
+		directoryClass.AddMethod1(vm.Selectors, selector, func(v *VM, recv, a Value) Value { return f(v, v.directory(selector, recv), a) })
+	}
+	def2 := func(selector string, f func(v *VM, f fileTree, a, b Value) Value) {
+		fileClass.AddClassMethod2(vm.Selectors, selector, func(v *VM, recv, a, b Value) Value { return f(v, allFiles{v}, a, b) })
+		directoryClass.AddMethod2(vm.Selectors, selector, func(v *VM, recv, a, b Value) Value { return f(v, v.directory(selector, recv), a, b) })
+	}
+	def3 := func(selector string, f func(v *VM, f fileTree, a, b, c Value) Value) {
+		fileClass.AddClassMethod3(vm.Selectors, selector, func(v *VM, recv, a, b, c Value) Value { return f(v, allFiles{v}, a, b, c) })
+		directoryClass.AddMethod3(vm.Selectors, selector, func(v *VM, recv, a, b, c Value) Value { return f(v, v.directory(selector, recv), a, b, c) })
+	}
 
 	// ---------------------------------------------------------------------------
 	// Reading files
@@ -26,10 +44,8 @@ func (vm *VM) registerFilePrimitives() {
 	// read — the same tagged Result shape as writeFileContents:contents:
 	// (previously success returned the bare string, so isSuccess DNU'd only
 	// on the happy path).
-	fileClass.AddClassMethod1(vm.Selectors, "readFileContents:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayRead(v.stringArg("readFileContents:", 1, pathVal))
-
-		content, err := os.ReadFile(path)
+	def1("readFileContents:", func(v *VM, f fileTree, pathVal Value) Value {
+		content, err := f.readFile(v.stringArg("readFileContents:", 1, pathVal))
 		if err != nil {
 			return v.newFailureResult("Cannot read file: " + err.Error())
 		}
@@ -43,12 +59,12 @@ func (vm *VM) registerFilePrimitives() {
 
 	// writeFileContents:contents: - Write string contents to a file
 	// Returns Success with the path, or Failure if write fails
-	fileClass.AddClassMethod2(vm.Selectors, "writeFileContents:contents:", func(v *VM, recv Value, pathVal, contentsVal Value) Value {
+	def2("writeFileContents:contents:", func(v *VM, f fileTree, pathVal, contentsVal Value) Value {
 		path := v.stringArg("writeFileContents:contents:", 1, pathVal)
 
 		contents := v.stringArg("writeFileContents:contents:", 2, contentsVal)
 
-		err := os.WriteFile(v.mayWrite(path), []byte(contents), 0644)
+		err := f.writeFile(path, contents, 0o644, false)
 		if err != nil {
 			return v.newFailureResult("Cannot write file: " + err.Error())
 		}
@@ -58,36 +74,31 @@ func (vm *VM) registerFilePrimitives() {
 
 	// writeFileContents:contents:mode: - Write string contents with explicit mode
 	// Returns Success with the path, or Failure if write fails
-	fileClass.AddClassMethod3(vm.Selectors, "writeFileContents:contents:mode:", func(v *VM, recv Value, pathVal, contentsVal, modeVal Value) Value {
+	def3("writeFileContents:contents:mode:", func(v *VM, f fileTree, pathVal, contentsVal, modeVal Value) Value {
 		path := v.stringArg("writeFileContents:contents:mode:", 1, pathVal)
 		mode := os.FileMode(uint32(v.intArg("writeFileContents:contents:mode:", 3, modeVal)) & 0o7777)
 		contents := v.stringArg("writeFileContents:contents:mode:", 2, contentsVal)
 
-		path = v.mayWrite(path)
-		if err := os.WriteFile(path, []byte(contents), mode); err != nil {
+		if err := f.writeFile(path, contents, mode, true); err != nil {
 			return v.newFailureResult("Cannot write file: " + err.Error())
-		}
-		// os.WriteFile does not chmod an existing file — enforce requested mode.
-		if err := os.Chmod(path, mode); err != nil {
-			return v.newFailureResult("Cannot chmod file: " + err.Error())
 		}
 		return v.newSuccessResult(pathVal)
 	})
 
 	// appendToFile:contents: - Append string contents to a file
 	// Creates the file if it doesn't exist
-	fileClass.AddClassMethod2(vm.Selectors, "appendToFile:contents:", func(v *VM, recv Value, pathVal, contentsVal Value) Value {
+	def2("appendToFile:contents:", func(v *VM, f fileTree, pathVal, contentsVal Value) Value {
 		path := v.stringArg("appendToFile:contents:", 1, pathVal)
 
 		contents := v.stringArg("appendToFile:contents:", 2, contentsVal)
 
-		f, err := os.OpenFile(v.mayWrite(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		file, err := f.openToAppend(path)
 		if err != nil {
 			return v.newFailureResult("Cannot open file: " + err.Error())
 		}
-		defer f.Close()
+		defer file.Close()
 
-		_, err = f.WriteString(contents)
+		_, err = file.WriteString(contents)
 		if err != nil {
 			return v.newFailureResult("Cannot append to file: " + err.Error())
 		}
@@ -101,10 +112,10 @@ func (vm *VM) registerFilePrimitives() {
 
 	// exists: path - Check if a file or directory exists
 	// Returns true or false
-	fileClass.AddClassMethod1(vm.Selectors, "exists:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayRead(v.stringArg("exists:", 1, pathVal))
+	def1("exists:", func(v *VM, f fileTree, pathVal Value) Value {
+		path := v.stringArg("exists:", 1, pathVal)
 
-		_, err := os.Stat(path)
+		_, err := f.stat(path)
 		if err == nil {
 			return True
 		}
@@ -112,10 +123,10 @@ func (vm *VM) registerFilePrimitives() {
 	})
 
 	// isDirectory: path - Check if path is a directory
-	fileClass.AddClassMethod1(vm.Selectors, "isDirectory:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayRead(v.stringArg("isDirectory:", 1, pathVal))
+	def1("isDirectory:", func(v *VM, f fileTree, pathVal Value) Value {
+		path := v.stringArg("isDirectory:", 1, pathVal)
 
-		info, err := os.Stat(path)
+		info, err := f.stat(path)
 		if err != nil {
 			return False
 		}
@@ -126,10 +137,10 @@ func (vm *VM) registerFilePrimitives() {
 	})
 
 	// isFile: path - Check if path is a regular file
-	fileClass.AddClassMethod1(vm.Selectors, "isFile:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayRead(v.stringArg("isFile:", 1, pathVal))
+	def1("isFile:", func(v *VM, f fileTree, pathVal Value) Value {
+		path := v.stringArg("isFile:", 1, pathVal)
 
-		info, err := os.Stat(path)
+		info, err := f.stat(path)
 		if err != nil {
 			return False
 		}
@@ -146,10 +157,8 @@ func (vm *VM) registerFilePrimitives() {
 	// listDirectory: path - List files and directories in a directory
 	// Returns Success wrapping an Array of filenames, or Failure if the
 	// directory can't be read.
-	fileClass.AddClassMethod1(vm.Selectors, "listDirectory:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayRead(v.stringArg("listDirectory:", 1, pathVal))
-
-		entries, err := os.ReadDir(path)
+	def1("listDirectory:", func(v *VM, f fileTree, pathVal Value) Value {
+		entries, err := f.readDir(v.stringArg("listDirectory:", 1, pathVal))
 		if err != nil {
 			return v.newFailureResult("Cannot read directory: " + err.Error())
 		}
@@ -162,10 +171,8 @@ func (vm *VM) registerFilePrimitives() {
 	})
 
 	// createDirectory: path - Create a directory (and parents if needed)
-	fileClass.AddClassMethod1(vm.Selectors, "createDirectory:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayWrite(v.stringArg("createDirectory:", 1, pathVal))
-
-		err := os.MkdirAll(path, 0755)
+	def1("createDirectory:", func(v *VM, f fileTree, pathVal Value) Value {
+		err := f.mkdirAll(v.stringArg("createDirectory:", 1, pathVal))
 		if err != nil {
 			return v.newFailureResult("Cannot create directory: " + err.Error())
 		}
@@ -178,10 +185,8 @@ func (vm *VM) registerFilePrimitives() {
 	// ---------------------------------------------------------------------------
 
 	// delete: path - Delete a file or empty directory
-	fileClass.AddClassMethod1(vm.Selectors, "delete:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayReplace(v.stringArg("delete:", 1, pathVal))
-
-		err := os.Remove(path)
+	def1("delete:", func(v *VM, f fileTree, pathVal Value) Value {
+		err := f.remove(v.stringArg("delete:", 1, pathVal))
 		if err != nil {
 			return v.newFailureResult("Cannot delete: " + err.Error())
 		}
@@ -190,11 +195,11 @@ func (vm *VM) registerFilePrimitives() {
 	})
 
 	// rename:to: - Rename/move a file or directory
-	fileClass.AddClassMethod2(vm.Selectors, "rename:to:", func(v *VM, recv Value, oldPathVal, newPathVal Value) Value {
+	def2("rename:to:", func(v *VM, f fileTree, oldPathVal, newPathVal Value) Value {
 		oldPath := v.stringArg("rename:to:", 1, oldPathVal)
 		newPath := v.stringArg("rename:to:", 2, newPathVal)
 
-		err := os.Rename(v.mayReplace(oldPath), v.mayReplace(newPath))
+		err := f.rename(oldPath, newPath)
 		if err != nil {
 			return v.newFailureResult("Cannot rename: " + err.Error())
 		}
@@ -203,17 +208,16 @@ func (vm *VM) registerFilePrimitives() {
 	})
 
 	// copy:to: - Copy a file
-	fileClass.AddClassMethod2(vm.Selectors, "copy:to:", func(v *VM, recv Value, srcVal, dstVal Value) Value {
+	def2("copy:to:", func(v *VM, f fileTree, srcVal, dstVal Value) Value {
 		src := v.stringArg("copy:to:", 1, srcVal)
 		dst := v.stringArg("copy:to:", 2, dstVal)
 
-		src, dst = v.mayRead(src), v.mayWrite(dst)
-		content, err := os.ReadFile(src)
+		content, err := f.readFile(src)
 		if err != nil {
 			return v.newFailureResult("Cannot read source: " + err.Error())
 		}
 
-		err = os.WriteFile(dst, content, 0644)
+		err = f.writeFile(dst, string(content), 0o644, false)
 		if err != nil {
 			return v.newFailureResult("Cannot write destination: " + err.Error())
 		}
@@ -226,25 +230,25 @@ func (vm *VM) registerFilePrimitives() {
 	// ---------------------------------------------------------------------------
 
 	// basename: path - Get the last element of a path
-	fileClass.AddClassMethod1(vm.Selectors, "basename:", func(v *VM, recv Value, pathVal Value) Value {
+	def1("basename:", func(v *VM, _ fileTree, pathVal Value) Value {
 		path := v.stringArg("basename:", 1, pathVal)
 		return v.registry.NewStringValue(filepath.Base(path))
 	})
 
 	// dirname: path - Get the directory portion of a path
-	fileClass.AddClassMethod1(vm.Selectors, "dirname:", func(v *VM, recv Value, pathVal Value) Value {
+	def1("dirname:", func(v *VM, _ fileTree, pathVal Value) Value {
 		path := v.stringArg("dirname:", 1, pathVal)
 		return v.registry.NewStringValue(filepath.Dir(path))
 	})
 
 	// extension: path - Get the file extension (including dot)
-	fileClass.AddClassMethod1(vm.Selectors, "extension:", func(v *VM, recv Value, pathVal Value) Value {
+	def1("extension:", func(v *VM, _ fileTree, pathVal Value) Value {
 		path := v.stringArg("extension:", 1, pathVal)
 		return v.registry.NewStringValue(filepath.Ext(path))
 	})
 
 	// join:with: - Join path components
-	fileClass.AddClassMethod2(vm.Selectors, "join:with:", func(v *VM, recv Value, path1Val, path2Val Value) Value {
+	def2("join:with:", func(v *VM, _ fileTree, path1Val, path2Val Value) Value {
 		path1 := v.stringArg("join:with:", 1, path1Val)
 		path2 := v.stringArg("join:with:", 2, path2Val)
 		return v.registry.NewStringValue(filepath.Join(path1, path2))
@@ -286,9 +290,9 @@ func (vm *VM) registerFilePrimitives() {
 	// ---------------------------------------------------------------------------
 
 	// size: path - Get file size in bytes (Success with the Integer, or Failure)
-	fileClass.AddClassMethod1(vm.Selectors, "size:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayRead(v.stringArg("size:", 1, pathVal))
-		info, err := os.Stat(path)
+	def1("size:", func(v *VM, f fileTree, pathVal Value) Value {
+		path := v.stringArg("size:", 1, pathVal)
+		info, err := f.stat(path)
 		if err != nil {
 			return v.newFailureResult("Cannot stat file: " + err.Error())
 		}
@@ -306,21 +310,21 @@ func (vm *VM) registerFilePrimitives() {
 	// Lets a caller tail a growing .jsonl by reading only newly-appended lines
 	// instead of re-reading the whole file. A negative offset signals;
 	// a past-EOF offset yields empty content and an unchanged offset.
-	fileClass.AddClassMethod2(vm.Selectors, "readFrom:offset:", func(v *VM, recv Value, pathVal, offsetVal Value) Value {
-		path := v.mayRead(v.stringArg("readFrom:offset:", 1, pathVal))
+	def2("readFrom:offset:", func(v *VM, f fileTree, pathVal, offsetVal Value) Value {
+		path := v.stringArg("readFrom:offset:", 1, pathVal)
 		offset := v.intArg("readFrom:offset:", 2, offsetVal)
 		if offset < 0 {
 			return v.SignalPrimitiveError("readFrom:offset:", "the offset must not be negative")
 		}
-		f, err := os.Open(path)
+		file, err := f.open(path)
 		if err != nil {
 			return v.newFailureResult("Cannot open file: " + err.Error())
 		}
-		defer f.Close()
-		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		defer file.Close()
+		if _, err := file.Seek(offset, io.SeekStart); err != nil {
 			return v.newFailureResult("Cannot seek file: " + err.Error())
 		}
-		buf, err := io.ReadAll(f)
+		buf, err := io.ReadAll(file)
 		if err != nil {
 			return v.newFailureResult("Cannot read file: " + err.Error())
 		}
@@ -336,9 +340,9 @@ func (vm *VM) registerFilePrimitives() {
 
 	// modificationTime: path - Get file modification time as Unix milliseconds
 	// (Success with the Integer, or Failure)
-	fileClass.AddClassMethod1(vm.Selectors, "modificationTime:", func(v *VM, recv Value, pathVal Value) Value {
-		path := v.mayRead(v.stringArg("modificationTime:", 1, pathVal))
-		info, err := os.Stat(path)
+	def1("modificationTime:", func(v *VM, f fileTree, pathVal Value) Value {
+		path := v.stringArg("modificationTime:", 1, pathVal)
+		info, err := f.stat(path)
 		if err != nil {
 			return v.newFailureResult("Cannot stat file: " + err.Error())
 		}
@@ -350,12 +354,12 @@ func (vm *VM) registerFilePrimitives() {
 	// ---------------------------------------------------------------------------
 
 	// deleteAll: path - Recursively delete a file or directory
-	fileClass.AddClassMethod1(vm.Selectors, "deleteAll:", func(v *VM, recv Value, pathVal Value) Value {
+	def1("deleteAll:", func(v *VM, f fileTree, pathVal Value) Value {
 		path := v.stringArg("deleteAll:", 1, pathVal)
 		if path == "" { // which os.RemoveAll takes for a success
 			return v.newFailureResult("Cannot delete: the path is empty")
 		}
-		err := os.RemoveAll(v.mayReplace(path))
+		err := f.removeAll(path)
 		if err != nil {
 			return v.newFailureResult("Cannot delete: " + err.Error())
 		}
@@ -368,16 +372,13 @@ func (vm *VM) registerFilePrimitives() {
 
 	// glob:in: pattern dir - Find files matching a glob pattern in a directory
 	// Returns Success wrapping an Array of matching paths, or Failure on error
-	fileClass.AddClassMethod2(vm.Selectors, "glob:in:", func(v *VM, recv Value, patternVal, dirVal Value) Value {
+	def2("glob:in:", func(v *VM, f fileTree, patternVal, dirVal Value) Value {
 		pattern := v.stringArg("glob:in:", 1, patternVal)
 		dir := v.stringArg("glob:in:", 2, dirVal)
-		full := filepath.Join(dir, pattern)
-		v.mayRead(fixedPart(full))
-		matches, err := filepath.Glob(full)
+		matches, err := f.glob(filepath.Join(dir, pattern))
 		if err != nil {
 			return v.newFailureResult("Invalid glob pattern: " + err.Error())
 		}
-		matches = v.visibleFiles(matches)
 		values := make([]Value, len(matches))
 		for i, m := range matches {
 			values[i] = v.registry.NewStringValue(m)
@@ -415,6 +416,59 @@ func (vm *VM) registerFilePrimitives() {
 		f.Close()
 		return v.newSuccessResult(v.registry.NewStringValue(name))
 	})
+
+	vm.registerDirectoryPrimitives(fileClass, directoryClass)
+}
+
+// fileTree is what the messages about files work on: all files, or those in one
+// directory. It asks for permission.
+type fileTree interface {
+	readFile(name string) ([]byte, error)
+	writeFile(name, contents string, mode os.FileMode, force bool) error // of an existing file too, if force
+	open(name string) (*os.File, error)
+	openToAppend(name string) (*os.File, error)
+	stat(name string) (os.FileInfo, error)
+	readDir(name string) ([]os.DirEntry, error)
+	mkdirAll(name string) error
+	remove(name string) error
+	removeAll(name string) error
+	rename(name, newName string) error
+	glob(pattern string) ([]string, error)
+}
+
+const appending = os.O_APPEND | os.O_CREATE | os.O_WRONLY
+
+// allFiles are those that the program may use.
+type allFiles struct{ vm *VM }
+
+func (f allFiles) readFile(name string) ([]byte, error) { return os.ReadFile(f.vm.mayRead(name)) }
+
+func (f allFiles) writeFile(name, contents string, mode os.FileMode, force bool) error {
+	name = f.vm.mayWrite(name)
+	err := os.WriteFile(name, []byte(contents), mode)
+	if err == nil && force {
+		err = os.Chmod(name, mode)
+	}
+	return err
+}
+
+func (f allFiles) open(name string) (*os.File, error) { return os.Open(f.vm.mayRead(name)) }
+func (f allFiles) openToAppend(name string) (*os.File, error) {
+	return os.OpenFile(f.vm.mayWrite(name), appending, 0o644)
+}
+func (f allFiles) stat(name string) (os.FileInfo, error)      { return os.Stat(f.vm.mayRead(name)) }
+func (f allFiles) readDir(name string) ([]os.DirEntry, error) { return os.ReadDir(f.vm.mayRead(name)) }
+func (f allFiles) mkdirAll(name string) error                 { return os.MkdirAll(f.vm.mayWrite(name), 0o755) }
+func (f allFiles) remove(name string) error                   { return os.Remove(f.vm.mayReplace(name)) }
+func (f allFiles) removeAll(name string) error                { return os.RemoveAll(f.vm.mayReplace(name)) }
+func (f allFiles) rename(name, newName string) error {
+	return os.Rename(f.vm.mayReplace(name), f.vm.mayReplace(newName))
+}
+
+func (f allFiles) glob(pattern string) ([]string, error) {
+	f.vm.mayRead(fixedPart(pattern))
+	matches, err := filepath.Glob(pattern)
+	return f.vm.visibleFiles(matches), err
 }
 
 // fixedPart answers the directory that everything a glob pattern can match is in.

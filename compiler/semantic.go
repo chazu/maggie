@@ -7,6 +7,7 @@ import "fmt"
 type Warning struct {
 	Pos     Position
 	Message string
+	Name    string // that is not defined, if it is about that
 }
 
 func (w Warning) String() string {
@@ -45,7 +46,7 @@ func (a *analyzer) push(names ...[]string) {
 }
 
 func (a *analyzer) warn(node Node, format string, args ...any) {
-	a.warnings = append(a.warnings, Warning{node.Span().Start, fmt.Sprintf(format, args...)})
+	a.warnings = append(a.warnings, Warning{Pos: node.Span().Start, Message: fmt.Sprintf(format, args...)})
 }
 
 // analyzeBody checks the statements of a method or a block.
@@ -62,10 +63,12 @@ func (a *analyzer) analyzeBody(stmts []Stmt, params, temps []string) {
 			case *Variable:
 				if !a.isKnown(e.Name) {
 					a.warn(e, "'%s' is not defined", e.Name)
+					a.warnings[len(a.warnings)-1].Name = e.Name
 				}
 			case *Assignment:
 				if !a.isKnown(e.Variable) {
 					a.warn(e, "'%s' is not defined, so this sets a global variable", e.Variable)
+					a.warnings[len(a.warnings)-1].Name = e.Variable
 				}
 			case *UnaryMessage:
 				a.checkSelector(e, e.Selector)

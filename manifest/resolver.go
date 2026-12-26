@@ -1,9 +1,12 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -19,6 +22,11 @@ type ResolvedDep struct {
 	// manifest for direct deps, from the declaring dep's manifest for
 	// transitive ones). writeLock uses it to pin git URL/ref/commit.
 	Dep Dependency
+
+	// Uses are the names that all who depend on it let it use together, and
+	// Needs its own dependencies.
+	Uses  []string
+	Needs []string
 }
 
 // Resolver manages dependency resolution.
@@ -64,6 +72,9 @@ func (r *Resolver) Resolve() ([]ResolvedDep, error) {
 	resolved := make(map[string]*ResolvedDep)
 	order, err := r.resolveAll(r.deps, r.manifest.Dir, resolved)
 	if err != nil {
+		return nil, err
+	}
+	if err := grantUses(r.deps, order); err != nil {
 		return nil, err
 	}
 
@@ -117,6 +128,66 @@ func (r *Resolver) resolveAll(deps map[string]Dependency, baseDir string, resolv
 	}
 
 	return order, nil
+}
+
+// grantUses finds out what each dependency may use. One can pass on to its own
+// dependencies what it may use itself, and nothing else.
+func grantUses(direct map[string]Dependency, order []ResolvedDep) error {
+	byName := map[string]*ResolvedDep{}
+	for i := range order {
+		byName[order[i].Name] = &order[i]
+	}
+	grant := func(dep *ResolvedDep, name string) bool {
+		if dep == nil || covers(dep.Uses, name) {
+			return false
+		}
+		dep.Uses = append(dep.Uses, name)
+		return true
+	}
+	for _, name := range slices.Sorted(maps.Keys(direct)) {
+		for _, used := range direct[name].Uses {
+			grant(byName[name], used)
+		}
+	}
+	// pass calls f with all that dependencies want to pass on.
+	pass := func(f func(from, to *ResolvedDep, used string)) {
+		for i := range order {
+			from := &order[i]
+			if from.Manifest == nil {
+				continue
+			}
+			for _, name := range slices.Sorted(maps.Keys(from.Manifest.Dependencies)) {
+				for _, used := range from.Manifest.Dependencies[name].Uses {
+					f(from, byName[name], used)
+				}
+			}
+		}
+	}
+	for more := true; more; {
+		more = false
+		pass(func(from, to *ResolvedDep, used string) {
+			if covers(from.Uses, used) && grant(to, used) {
+				more = true
+			}
+		})
+	}
+	var errs []error
+	pass(func(from, to *ResolvedDep, used string) {
+		if to != nil && !covers(from.Uses, used) {
+			errs = append(errs, fmt.Errorf("the dependency %s lets %s use %s, but may not use that itself; if it should, give %s uses = [%q]", from.Name, to.Name, used, from.Name, used))
+		}
+	})
+	for i := range order {
+		if order[i].Manifest != nil {
+			order[i].Needs = slices.Sorted(maps.Keys(order[i].Manifest.Dependencies))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// covers reports whether a name is among those used, or in a namespace that is.
+func covers(uses []string, name string) bool {
+	return slices.ContainsFunc(uses, func(used string) bool { return name == used || strings.HasPrefix(name, used+"::") })
 }
 
 // resolveNamespace determines the effective namespace for a dependency using

@@ -221,6 +221,7 @@ type ImageReader struct {
 	envelope      imageEnvelope
 	classes       []*Class
 	methods       []*CompiledMethod
+	modules       []*Module
 	objects       []*Object
 	selectorIDMap map[int]int // image selector ordinal -> VM selector ID
 	decoder       *ImageDecoder
@@ -422,6 +423,7 @@ func (cr *ImageReader) readClasses(vm *VM) error {
 func (cr *ImageReader) readMethods(vm *VM) error {
 	count := len(cr.envelope.Methods)
 	cr.methods = make([]*CompiledMethod, count)
+	cr.modules = cr.envelope.Modules
 
 	for i, def := range cr.envelope.Methods {
 		method, err := cr.readMethod(vm, &def)
@@ -524,6 +526,13 @@ func (cr *ImageReader) readMethod(vm *VM, def *methodDef) (*CompiledMethod, erro
 		Source:        source,
 		docString:     docString,
 		SourceMap:     sourceMap,
+		added:         def.Added,
+	}
+	if n := int(def.Module); n > 0 {
+		if n > len(cr.modules) {
+			return nil, fmt.Errorf("method %s: there is no module %d", name, n)
+		}
+		method.module = cr.modules[n-1]
 	}
 
 	// Link to class and VTable

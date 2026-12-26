@@ -86,7 +86,10 @@ func handleTestCommand(args []string, verbose bool) {
 	}
 	vmInst.ReRegisterNilPrimitives()
 	vmInst.ReRegisterBooleanPrimitives()
-	wireVM(vmInst, false)
+	if err := wireVM(vmInst, false); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 	vmInst.SetPermissions(permissionsFor(m))
 
 	// Compile project sources with dev-deps included

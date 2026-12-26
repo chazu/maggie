@@ -209,7 +209,7 @@ func (vm *VM) registerObjectPrimitives() {
 	})
 
 	c.AddMethod1(vm.Selectors, "become:", func(v *VM, recv Value, arg Value) Value {
-		v.refuseRestricted("become:")
+		v.refuseReflection("become:")
 		objA, objB := v.becomeObjects("become:", recv, arg)
 		objA.Become(objB)
 		return recv
@@ -221,7 +221,7 @@ func (vm *VM) registerObjectPrimitives() {
 	// ---------------------------------------------------------------------------
 
 	slot := func(v *VM, selector string, recv, index Value) (*Object, int, bool) {
-		v.refuseRestricted(selector)
+		v.refuseReflection(selector)
 		i, ok := v.index(selector, index)
 		if !ok {
 			return nil, 0, false

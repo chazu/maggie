@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,21 @@ import (
 // HttpClientObject wraps Go's net/http.Client for use in Maggie.
 type HttpClientObject struct {
 	client *http.Client
+	reach  []*Permissions // each of which must allow a host
+	leash  *leash
+}
+
+func (c *HttpClientObject) reaches(address string) bool {
+	return !slices.ContainsFunc(c.reach, func(p *Permissions) bool { return !p.allowsAddress(address) })
+}
+
+// mayRequest signals PermissionDenied unless the program may connect to the host
+// of a URL, and may do so with this client.
+func (c *HttpClientObject) mayRequest(vm *VM, u *url.URL) {
+	vm.mayRequest(u)
+	if address := addressOf(u); !c.reaches(address) {
+		vm.refusePermission("this HttpClient may not connect to " + address)
+	}
 }
 
 func (vm *VM) vmGetHttpClient(v Value) *HttpClientObject {
@@ -667,12 +683,25 @@ func (vm *VM) registerHttpPrimitives() {
 
 	// HttpClient new — creates a new client with a 30s timeout
 	httpClientClass.AddClassMethod0(vm.Selectors, "new", func(v *VM, recv Value) Value {
-		c := &HttpClientObject{
-			client: &http.Client{
-				Timeout: 30 * time.Second,
-			},
-		}
+		c := &HttpClientObject{client: &http.Client{Timeout: 30 * time.Second}, leash: v.newLeash(nil)}
 		return v.vmRegisterHttpClient(c)
+	})
+
+	// only: - a client for some hosts, named as for --allow-net
+	httpClientClass.AddMethod1(vm.Selectors, "only:", func(v *VM, recv Value, hosts Value) Value {
+		c := *v.vmGetHttpClient(recv)
+		narrower := &Permissions{}
+		for _, host := range v.stringsArg("only:", 1, hosts) {
+			if host == "" {
+				return v.SignalPrimitiveError("only:", "a host needs a name")
+			}
+			narrower.Allow("net", host)
+		}
+		client := *c.client
+		return v.vmRegisterHttpClient(&HttpClientObject{client: &client, reach: append(slices.Clone(c.reach), narrower), leash: v.newLeash(c.leash)})
+	})
+	httpClientClass.AddMethod0(vm.Selectors, "revoke", func(v *VM, recv Value) Value {
+		return v.revoke(v.vmGetHttpClient(recv).leash, recv)
 	})
 
 	// timeout: ms — for a whole request, the reading of the answer included
@@ -702,11 +731,13 @@ func (vm *VM) registerHttpPrimitives() {
 		if ctx := v.killCtx(); ctx != nil {
 			req = req.WithContext(ctx)
 		}
-		v.mayRequest(req.URL)
-		client := *v.vmGetHttpClient(recv).client
+		c := v.vmGetHttpClient(recv)
+		v.mustHold(c.leash, recv)
+		c.mayRequest(v, req.URL)
+		client := *c.client
 		var elsewhere *url.URL
 		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
-			if !v.permissions.Load().allowsAddress(addressOf(next.URL)) {
+			if address := addressOf(next.URL); !v.permissions.Load().allowsAddress(address) || !c.reaches(address) {
 				elsewhere = next.URL
 				return errors.New("it redirects to where this program may not go")
 			}
@@ -719,7 +750,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if err != nil {
 			v.abortIfKilled()
 			if elsewhere != nil {
-				v.mayRequest(elsewhere)
+				c.mayRequest(v, elsewhere)
 			}
 			return failure(err)
 		}

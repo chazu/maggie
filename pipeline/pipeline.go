@@ -1,12 +1,13 @@
 package pipeline
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/chazu/maggie/compiler"
@@ -27,6 +28,8 @@ type ParsedFile struct {
 	// namespace is already absolute, so dependency prefixing must remap it
 	// instead of nesting it (see PrefixDepNamespaces).
 	NamespaceDeclared bool
+
+	Module *vm.Module // the dependency that the file is part of, if any
 }
 
 // Pipeline orchestrates compilation of Maggie source files into a VM.
@@ -178,15 +181,10 @@ func ReadFile(path, basePath string) (ParsedFile, error) {
 	}
 
 	// Collect import paths
-	var imports []string
-	for _, imp := range sf.Imports {
-		imports = append(imports, imp.Path)
-	}
-
 	return ParsedFile{
 		SF:                sf,
 		Namespace:         namespace,
-		Imports:           imports,
+		Imports:           sf.ImportPaths(),
 		Path:              path,
 		BasePath:          basePath,
 		NamespaceDeclared: sf.Namespace != nil,
@@ -407,6 +405,9 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 	// ---------------------------------------------------------------
 	// Pass 2 — Compile trait methods and class methods
 	// ---------------------------------------------------------------
+	if err := p.checkNames(files); err != nil {
+		return 0, err
+	}
 	compiled := 0
 
 	for i := range files {
@@ -414,7 +415,7 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 
 		// Compile trait methods
 		for _, traitDef := range pf.SF.Traits {
-			trait := vmInst.Traits.Lookup(traitDef.Name)
+			trait := vmInst.Traits.LookupWithImports(traitDef.Name, pf.Namespace, nil)
 			if trait == nil {
 				return compiled, fmt.Errorf("internal error: trait %s not found after registration", traitDef.Name)
 			}
@@ -432,6 +433,7 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 					method.SetDocString(methodDef.DocString)
 				}
 
+				method.SetOrigin(pf.Module)
 				selectorID := vmInst.Selectors.Intern(method.Name())
 				trait.AddMethod(selectorID, method)
 				compiled++
@@ -489,6 +491,8 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 			}
 
 			method.SetClass(class)
+			method.SetOrigin(pf.Module)
+			p.warnReplaced(pf, class, class.VTable, methodDef)
 			selectorID := vmInst.Selectors.Intern(method.Name())
 			class.VTable.AddMethod(selectorID, method)
 			compiled++
@@ -525,6 +529,8 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 
 			method.SetClass(class)
 			method.IsClassMethod = true
+			method.SetOrigin(pf.Module)
+			p.warnReplaced(pf, class, class.ClassVTable, methodDef)
 			selectorID := vmInst.Selectors.Intern(method.Name())
 			class.ClassVTable.AddMethod(selectorID, method)
 			compiled++
@@ -532,16 +538,15 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 
 		// Apply trait inclusions
 		for _, traitName := range classDef.Traits {
-			errMsg := class.IncludeTraitByName(traitName, vmInst.Traits, vmInst.Selectors, vmInst.Symbols)
+			trait := vmInst.Traits.LookupWithImports(traitName, pf.Namespace, pf.Imports)
+			errMsg := "unknown trait: " + traitName
+			if trait != nil {
+				errMsg = class.IncludeTrait(trait, vmInst.Selectors, vmInst.Symbols)
+			}
 			if errMsg != "" {
 				return compiled, &SourceError{pf.Path, classDef.SpanVal.Start, fmt.Errorf("error including trait %s in %s (%s): %s", traitName, classDef.Name, pf.Path, errMsg)}
 			}
-			if p.Verbose != nil {
-				trait := vmInst.Traits.Lookup(traitName)
-				if trait != nil {
-					p.logf("    included trait %s (%d methods)\n", traitName, trait.MethodCount())
-				}
-			}
+			p.logf("    included trait %s (%d methods)\n", traitName, trait.MethodCount())
 		}
 
 		if len(classDef.Methods)+len(classDef.ClassMethods) > 0 {
@@ -570,7 +575,7 @@ func (p *Pipeline) CompileAll(files []ParsedFile) (int, error) {
 	}
 	if p.Warn != nil {
 		for i := range files {
-			for _, w := range compiler.CheckSourceFile(vmInst, files[i].SF, files[i].Namespace) {
+			for _, w := range compiler.CheckSourceFile(vmInst, files[i].SF, files[i].Namespace, files[i].Imports) {
 				fmt.Fprintf(p.Warn, "%s:%d:%d: warning: %s\n", files[i].Path, w.Pos.Line, w.Pos.Column, w.Message)
 			}
 		}
@@ -613,15 +618,10 @@ func (p *Pipeline) CompileSourceFile(source, sourcePath, nsOverride string) (int
 		namespace = sf.Namespace.Name
 	}
 
-	var imports []string
-	for _, imp := range sf.Imports {
-		imports = append(imports, imp.Path)
-	}
-
 	pf := ParsedFile{
 		SF:        sf,
 		Namespace: namespace,
-		Imports:   imports,
+		Imports:   sf.ImportPaths(),
 		Path:      sourcePath,
 	}
 
@@ -631,184 +631,221 @@ func (p *Pipeline) CompileSourceFile(source, sourcePath, nsOverride string) (int
 // LoadProject resolves dependencies and loads source directories from a project manifest.
 // Collects all files from all deps + project sources, then compiles in one two-pass batch.
 func (p *Pipeline) LoadProject(m *manifest.Manifest) (int, error) {
-	var allFiles []ParsedFile
-
-	// Determine which dependencies to resolve
-	var depsToResolve map[string]manifest.Dependency
-	if p.DevMode {
-		var err error
-		depsToResolve, err = m.AllDependencies()
-		if err != nil {
-			return 0, err
-		}
-	} else {
-		depsToResolve = m.Dependencies
-	}
-
-	// Collect files from dependencies
-	if len(depsToResolve) > 0 {
-		resolver := manifest.NewResolver(m, p.Verbose != nil, depsToResolve)
-		deps, err := resolver.Resolve()
-		if err != nil {
-			return 0, fmt.Errorf("dependency resolution failed: %w", err)
-		}
-
-		if err := CheckNamespaceCollisions(deps); err != nil {
-			return 0, err
-		}
-
-		for _, dep := range deps {
-			var depFiles []ParsedFile
-			if dep.Manifest != nil {
-				for _, srcDir := range dep.Manifest.SourceDirPaths() {
-					if _, err := os.Stat(srcDir); err != nil {
-						continue
-					}
-					files, err := CollectFiles(srcDir + "/...")
-					if err != nil {
-						return 0, fmt.Errorf("collecting dependency %s: %w", dep.Name, err)
-					}
-					depFiles = append(depFiles, files...)
-				}
-			} else {
-				depPath := dep.LocalPath + "/..."
-				files, err := CollectFiles(depPath)
-				if err != nil {
-					return 0, fmt.Errorf("collecting dependency %s: %w", dep.Name, err)
-				}
-				depFiles = append(depFiles, files...)
-			}
-
-			PrefixDepNamespaces(depFiles, dep, p.Verbose)
-
-			allFiles = append(allFiles, depFiles...)
-		}
-	}
-
-	// Collect files from project source directories
-	for _, srcDir := range m.SourceDirPaths() {
-		if _, err := os.Stat(srcDir); err != nil {
-			p.logf("  Skipping missing source dir: %s\n", srcDir)
-			continue
-		}
-		files, err := CollectFiles(srcDir+"/...", m.Source.Exclude)
-		if err != nil {
-			return 0, fmt.Errorf("collecting source %s: %w", srcDir, err)
-		}
-		allFiles = append(allFiles, files...)
-	}
-
-	// Auto-import: within a project, all namespaces are implicitly available
-	applyAutoImports(allFiles)
-
-	return p.CompileAll(allFiles)
+	return p.load(m, m.SourceDirPaths(), m.Source.Exclude)
 }
 
 // LoadTarget resolves dependencies and loads sources for a specific build target.
 func (p *Pipeline) LoadTarget(m *manifest.Manifest, target *manifest.ResolvedTarget) (int, error) {
-	var allFiles []ParsedFile
-
-	// Determine which dependencies to resolve
-	var depsToResolve map[string]manifest.Dependency
-	if p.DevMode {
-		var err error
-		depsToResolve, err = m.AllDependencies()
-		if err != nil {
-			return 0, err
-		}
-	} else {
-		depsToResolve = m.Dependencies
-	}
-
-	// Collect files from dependencies (same as LoadProject)
-	if len(depsToResolve) > 0 {
-		resolver := manifest.NewResolver(m, p.Verbose != nil, depsToResolve)
-		deps, err := resolver.Resolve()
-		if err != nil {
-			return 0, fmt.Errorf("dependency resolution failed: %w", err)
-		}
-
-		if err := CheckNamespaceCollisions(deps); err != nil {
-			return 0, err
-		}
-
-		for _, dep := range deps {
-			var depFiles []ParsedFile
-			if dep.Manifest != nil {
-				for _, srcDir := range dep.Manifest.SourceDirPaths() {
-					if _, err := os.Stat(srcDir); err != nil {
-						continue
-					}
-					files, err := CollectFiles(srcDir + "/...")
-					if err != nil {
-						return 0, fmt.Errorf("collecting dependency %s: %w", dep.Name, err)
-					}
-					depFiles = append(depFiles, files...)
-				}
-			} else {
-				depPath := dep.LocalPath + "/..."
-				files, err := CollectFiles(depPath)
-				if err != nil {
-					return 0, fmt.Errorf("collecting dependency %s: %w", dep.Name, err)
-				}
-				depFiles = append(depFiles, files...)
-			}
-
-			PrefixDepNamespaces(depFiles, dep, p.Verbose)
-			allFiles = append(allFiles, depFiles...)
-		}
-	}
-
-	// Collect files from target source directories
+	var dirs []string
 	for _, dir := range target.Dirs {
-		srcDir := filepath.Join(m.Dir, dir)
-		if _, err := os.Stat(srcDir); err != nil {
-			p.logf("  Skipping missing source dir: %s\n", srcDir)
+		dirs = append(dirs, filepath.Join(m.Dir, dir))
+	}
+	return p.load(m, dirs, target.Exclude)
+}
+
+func (p *Pipeline) load(m *manifest.Manifest, dirs, exclude []string) (int, error) {
+	files, deps, err := p.collectDependencies(m)
+	if err != nil {
+		return 0, err
+	}
+	for _, dir := range dirs {
+		if _, err := os.Stat(dir); err != nil {
+			p.logf("  Skipping missing source dir: %s\n", dir)
 			continue
 		}
-		files, err := CollectFiles(srcDir+"/...", target.Exclude)
+		own, err := CollectFiles(dir+"/...", exclude)
 		if err != nil {
-			return 0, fmt.Errorf("collecting source %s: %w", srcDir, err)
+			return 0, fmt.Errorf("collecting source %s: %w", dir, err)
 		}
-		allFiles = append(allFiles, files...)
+		for _, pf := range own {
+			// A file can say that it is about a dependency's namespace. It
+			// does not get there because a directory has the same name.
+			for _, dep := range deps {
+				if !pf.NamespaceDeclared && inNamespace(pf.Namespace, dep.Namespace) {
+					return 0, fmt.Errorf("%s is in the namespace %s, which is that of the dependency %s; give that another namespace in maggie.toml", pf.Path, pf.Namespace, dep.Name)
+				}
+			}
+		}
+		files = append(files, own...)
 	}
 
 	// Auto-import: within a project, all namespaces are implicitly available
-	applyAutoImports(allFiles)
+	applyAutoImports(files)
 
-	return p.CompileAll(allFiles)
+	return p.CompileAll(files)
 }
 
-// applyAutoImports makes every namespace in the batch implicitly importable
-// from every file: each file's imports gain all other namespaces it does not
-// already import explicitly. The appended namespaces are sorted so bare-name
-// resolution (first import wins) is deterministic across loads.
+// collectDependencies reads the files of all that a project depends on.
+func (p *Pipeline) collectDependencies(m *manifest.Manifest) ([]ParsedFile, []manifest.ResolvedDep, error) {
+	wanted := m.Dependencies
+	if p.DevMode {
+		var err error
+		if wanted, err = m.AllDependencies(); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, nil, nil
+	}
+	deps, err := manifest.NewResolver(m, p.Verbose != nil, wanted).Resolve()
+	if err != nil {
+		return nil, nil, fmt.Errorf("dependency resolution failed: %w", err)
+	}
+	if err := CheckNamespaceCollisions(deps); err != nil {
+		return nil, nil, err
+	}
+	namespaces := map[string]string{}
+	for _, dep := range deps {
+		namespaces[dep.Name] = dep.Namespace
+		if ns := m.Project.Namespace; ns != "" && inNamespace(dep.Namespace, ns) {
+			return nil, nil, fmt.Errorf("the dependency %s has the namespace %s, which is the project's; give it another one in maggie.toml", dep.Name, dep.Namespace)
+		}
+	}
+
+	var files []ParsedFile
+	for _, dep := range deps {
+		dirs := []string{dep.LocalPath}
+		if dep.Manifest != nil {
+			dirs = dep.Manifest.SourceDirPaths()
+		}
+		module := &vm.Module{Name: dep.Name, Uses: dep.Uses, Namespaces: []string{dep.Namespace}}
+		for _, name := range dep.Needs {
+			module.Namespaces = append(module.Namespaces, namespaces[name])
+		}
+		for _, dir := range dirs {
+			if _, err := os.Stat(dir); err != nil && dep.Manifest != nil {
+				continue
+			}
+			depFiles, err := CollectFiles(dir + "/...")
+			if err != nil {
+				return nil, nil, fmt.Errorf("collecting dependency %s: %w", dep.Name, err)
+			}
+			PrefixDepNamespaces(depFiles, dep, p.Verbose)
+			for i := range depFiles {
+				depFiles[i].Module = module
+			}
+			files = append(files, depFiles...)
+		}
+	}
+	return files, deps, nil
+}
+
+// applyAutoImports lets every file name what the others define, without an
+// import. What its own part of the program defines comes first: the project, or
+// the dependency that it is from. Then what has no namespace, such as the
+// library, so that nothing else can take the place of that; and then the
+// dependencies.
 func applyAutoImports(files []ParsedFile) {
-	allNamespaces := make(map[string]bool)
+	namespaces := map[*vm.Module][]string{}
 	for _, pf := range files {
-		if pf.Namespace != "" {
-			allNamespaces[pf.Namespace] = true
+		if pf.Namespace != "" && !slices.Contains(namespaces[pf.Module], pf.Namespace) {
+			namespaces[pf.Module] = append(namespaces[pf.Module], pf.Namespace)
 		}
 	}
-	if len(allNamespaces) == 0 {
-		return
+	for _, list := range namespaces {
+		slices.Sort(list)
 	}
-	nsList := make([]string, 0, len(allNamespaces))
-	for ns := range allNamespaces {
-		nsList = append(nsList, ns)
-	}
-	sort.Strings(nsList)
 	for i := range files {
-		existing := make(map[string]bool, len(files[i].Imports))
-		for _, imp := range files[i].Imports {
-			existing[imp] = true
+		pf := &files[i]
+		add := func(ns string) {
+			if ns != pf.Namespace && !slices.Contains(pf.Imports, ns) {
+				pf.Imports = append(pf.Imports, ns)
+			}
 		}
-		for _, ns := range nsList {
-			if ns != files[i].Namespace && !existing[ns] {
-				files[i].Imports = append(files[i].Imports, ns)
+		for _, ns := range namespaces[pf.Module] {
+			add(ns)
+		}
+		pf.Imports = append(pf.Imports, "") // the classes without a namespace
+		var others []string
+		for module, list := range namespaces {
+			if module == nil || module == pf.Module {
+				continue // no dependency is about the program
+			}
+			for _, ns := range list {
+				if pf.Module == nil || !pf.Module.Hides(ns) {
+					others = append(others, ns)
+				}
+			}
+		}
+		slices.Sort(others)
+		for _, ns := range others {
+			add(ns)
+		}
+	}
+}
+
+// checkNames reports names that mean two things, and those that a dependency
+// may not use.
+func (p *Pipeline) checkNames(files []ParsedFile) error {
+	globals := p.VM.GlobalsSnapshot()
+	refused := map[*vm.Module]map[string]string{} // by name, where it is
+	for i := range files {
+		pf := &files[i]
+		root := slices.Index(pf.Imports, "")
+		if root < 0 && pf.Module == nil {
+			continue // there are no other parts
+		}
+		for _, n := range compiler.FreeNames(p.VM, pf.SF, pf.Namespace, pf.Imports) {
+			at := fmt.Sprintf("%s:%d:%d", pf.Path, n.Pos.Line, n.Pos.Column)
+			name := n.Name
+			if class := p.VM.Classes.LookupWithImports(name, pf.Namespace, pf.Imports); class != nil {
+				if class.Namespace != "" && root >= 0 && p.VM.Classes.LookupWithImports(name, pf.Namespace, pf.Imports[:root+1]) == nil {
+					var also []string
+					for _, ns := range pf.Imports[root+1:] {
+						if p.VM.Classes.LookupInNamespace(ns, name) != nil {
+							also = append(also, ns+"::"+name)
+						}
+					}
+					if len(also) > 1 {
+						return &SourceError{pf.Path, n.Pos, fmt.Errorf("%s: %s could be %s; say which, or import: its namespace", at, name, strings.Join(also, " or "))}
+					}
+				}
+				name = class.FullName()
+			} else if _, ok := globals[name]; !ok {
+				continue
+			}
+			if pf.Module.Hides(name) {
+				if refused[pf.Module] == nil {
+					refused[pf.Module] = map[string]string{}
+				}
+				if refused[pf.Module][name] == "" {
+					refused[pf.Module][name] = at
+				}
 			}
 		}
 	}
+	var errs []error
+	for module, names := range refused {
+		sorted := slices.Sorted(maps.Keys(names))
+		text := fmt.Sprintf("the dependency %s may not use", module.Name)
+		for _, name := range sorted {
+			text += fmt.Sprintf("\n  %s, as it does at %s", name, names[name])
+		}
+		errs = append(errs, errors.New(text+"\n"+module.HowToAllow(sorted...)))
+	}
+	slices.SortFunc(errs, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
+	return errors.Join(errs...)
+}
+
+// warnReplaced says that a method takes the place of the library's in one of its
+// classes, where it had one or inherited it.
+func (p *Pipeline) warnReplaced(pf *ParsedFile, class *vm.Class, table *vm.VTable, m *compiler.MethodDef) {
+	if p.Warn == nil || !class.Library {
+		return
+	}
+	old := table.Lookup(p.VM.Selectors.Intern(m.Selector))
+	if old == nil {
+		return
+	}
+	if old, ok := old.(*vm.CompiledMethod); ok && (!old.IsLibrary() || old.Source == m.SourceText) {
+		return
+	}
+	side := ""
+	if table == class.ClassVTable {
+		side = " class"
+	}
+	fmt.Fprintf(p.Warn, "%s:%d:%d: warning: this replaces %s%s>>%s of the library, for all code\n",
+		pf.Path, m.SpanVal.Start.Line, m.SpanVal.Start.Column, class.Name, side, m.Selector)
 }
 
 // qualifiedName returns "ns::name" if ns is non-empty, otherwise just "name".

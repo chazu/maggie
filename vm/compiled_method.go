@@ -8,13 +8,15 @@ package vm
 // It stores bytecode, literals, and metadata needed for execution.
 type CompiledMethod struct {
 	// Method identity
-	selector      int    // selector ID
-	class         *Class // defining class (nil for detached methods)
-	name          string // method name (for debugging)
-	IsClassMethod bool   // true if this is a class-side method
-	category      string // method category/protocol (e.g., "accessing", "testing", "private")
-	docString     string // documentation from """ ... """ (empty if none)
-	fromTrait     bool   // installed by IncludeTrait (a later trait may replace it)
+	selector      int     // selector ID
+	class         *Class  // defining class (nil for detached methods)
+	name          string  // method name (for debugging)
+	IsClassMethod bool    // true if this is a class-side method
+	category      string  // method category/protocol (e.g., "accessing", "testing", "private")
+	docString     string  // documentation from """ ... """ (empty if none)
+	fromTrait     bool    // installed by IncludeTrait (a later trait may replace it)
+	module        *Module // the dependency that it is from, if any
+	added         bool    // to a class of the library, by a program
 
 	// Method signature
 	Arity    int // number of arguments (not including self)

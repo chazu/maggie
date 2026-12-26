@@ -614,8 +614,33 @@ Guide09Concurrency subclass: Object
   Restrictions belong to code. A block that was made in a sandbox keeps them,
   wherever it runs, so you can use what a sandbox answers.
 
-  Name what else the code may use with `allow:` or `forkSandboxedWith:`. What you pass in as
-  variables of the block is visible too, so pass only what is harmless.
+  Often the code should do something, though: read some files, ask one server. Do
+  not `allow:` it `File` for that, which is all files. Give it an object that
+  stands for the part that it needs, under a name of your choice:
+
+  ```example
+  files := (File directory: 'reports') value.
+  api := HttpClient new only: #('api.example.com').
+  s := Sandbox new give: files readOnly as: #reports; give: api as: #api.
+  s evaluate: 'api post: ''https://api.example.com/'' body: (reports readFileContents: ''may.txt'') value'
+  ```
+
+  For everything else there are gates. A block that you pass in can do no more
+  than the code that calls it. `asGate` answers one that can do what you can, and
+  so lets the code do that one thing. Check the arguments: they are from a stranger.
+
+  ```test
+  orders := Dictionary new.
+  order := [:item :n |
+      ((#('tea' 'coffee') includes: item) and: [n between: 1 and: 9]) ifFalse: [Error signal: 'no'].
+      orders at: item put: n] asGate.
+  s := Sandbox new give: order as: #order.
+  (s evaluate: 'order value: ''tea'' value: 3') isSuccess >>> true
+  (s evaluate: 'order value: ''tea'' value: 3000') isFailure >>> true
+  orders at: 'tea' >>> 3
+  ```
+
+  `revoke` takes a gate, a Directory or a client back from all that have it.
 
   Processes forked in a sandbox are in it as well, and end when the first one
   does. Globals that they assign are their own, and they cannot change any class.

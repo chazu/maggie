@@ -120,9 +120,10 @@ func (vm *VM) registerClassReflectionPrimitives() {
 	c.AddClassMethod0(vm.Selectors, "allClasses", func(v *VM, recv Value) Value {
 		interp := v.currentInterpreter()
 		classes := v.Classes.All()
+		module := v.currentModule()
 		var visible []*Class
 		for _, cls := range classes {
-			if !interp.IsGlobalHidden(cls.FullName()) && !interp.IsGlobalHidden(cls.Name) {
+			if !interp.IsGlobalHidden(cls.FullName()) && !interp.IsGlobalHidden(cls.Name) && !module.Hides(cls.FullName()) {
 				visible = append(visible, cls)
 			}
 		}
@@ -237,7 +238,7 @@ func (vm *VM) registerClassReflectionPrimitives() {
 	// Both take a method with or without its method: prefix.
 	install := func(selector string, table func(*Class) *VTable) {
 		c.AddClassMethod1(vm.Selectors, selector, func(v *VM, recv Value, source Value) Value {
-			v.refuseRestricted(selector)
+			v.refuseReflection(selector)
 			cls := v.classFromValue(recv)
 			method := v.compileOrSignal(v.Compile(stripMethodPrefix(v.stringArg(selector, 1, source)), cls))
 			method.SetClass(cls)

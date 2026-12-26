@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"unsafe"
 
@@ -314,6 +315,7 @@ type ImageWriter struct {
 	methods   []*CompiledMethod
 	objects   []*Object
 	traits    []*Trait
+	modules   []*Module
 
 	// Class variable data (collected from ObjectRegistry)
 	classVarData map[*Class]map[string]Value
@@ -740,6 +742,7 @@ func (w *ImageWriter) WriteImage() ([]byte, error) {
 		ClassVars:  classVarEntries,
 		EntryPoint: w.entryPoint,
 		Traits:     w.buildTraitDefs(),
+		Modules:    w.modules,
 	}
 
 	return imageEncMode.Marshal(cbor.Tag{
@@ -859,6 +862,15 @@ func (w *ImageWriter) buildMethodDef(m *CompiledMethod) (methodDef, error) {
 		Bytecode:      m.Bytecode,
 		Blocks:        blocks,
 		SourceMap:     sourceMap,
+		Added:         m.added,
+	}
+	if m.module != nil {
+		i := slices.Index(w.modules, m.module)
+		if i < 0 {
+			i = len(w.modules)
+			w.modules = append(w.modules, m.module)
+		}
+		md.Module = uint32(i + 1)
 	}
 
 	if m.Source != "" && !w.stripSource {

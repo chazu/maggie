@@ -64,6 +64,10 @@ type Dependency struct {
 	Commit    string `toml:"commit"`
 	Path      string `toml:"path"`
 	Namespace string `toml:"namespace"`
+
+	// Uses are the classes and namespaces that its code may name, besides its
+	// own and those that compute and no more.
+	Uses []string `toml:"uses"`
 }
 
 // ImageConfig configures image output.

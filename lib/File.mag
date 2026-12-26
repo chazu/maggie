@@ -190,6 +190,18 @@ File subclass: Object
 
   # --- Directories ---
   """
+  A Success has a Directory, which stands for the files in there and no others. Give
+  one to code that is to use them, and nothing else.
+
+  ```test
+  etc := (File directory: '/etc') value.
+  etc exists: 'passwd' >>> true
+  (File directory: '/no/such/directory') isFailure >>> true
+  ```
+  """
+  classMethod: directory: path <String> ^<Result> ! <IO> [ <primitive> ]
+
+  """
   Create a directory, and those above it that are missing. A Success has the path.
 
   ```test

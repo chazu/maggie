@@ -255,6 +255,36 @@ Block subclass: Object
   """
   method: forkRestricted: restrictions <Array> ^<Process> ! <Process> [ <primitive> ]
 
-  method: primForkSandboxedWith: names limits: limits ! <Process> [ <primitive> ]
+  method: primForkSandboxedWith: names limits: limits given: aDictionary ! <Process> [ <primitive> ]
+
+  """
+  Answer a block that keeps the rights of the code that makes it, whoever evaluates
+  it. A block in a sandbox can do only what the sandbox may, even if it came from
+  outside. A gate is the way out, for exactly what it does. It has the variables of
+  the block, and answers to the same messages.
+
+  ```test
+  greet := [:name | (File exists: '/') printString, ', ', name] asGate.
+  s := Sandbox new give: greet as: #greet.
+  (s evaluate: 'greet value: ''Bob'' ') value >>> 'true, Bob'
+  ```
+
+  So check what comes in, as it may come from someone you do not trust. A block
+  among the arguments stays restricted if the sandbox made it.
+  """
+  method: asGate ^<Block> [ <primitive> ]
+
+  """
+  Take a gate back, and those made from it: they signal `PermissionDenied` from now
+  on. Code in a sandbox cannot do this to one that it was given.
+
+  ```test
+  gate := [42] asGate.
+  gate value >>> 42
+  gate revoke.
+  [gate value] on: PermissionDenied do: [:e | e messageText] >>> 'this Block was revoked'
+  ```
+  """
+  method: revoke ^<Self> [ <primitive> ]
 
   method: isBlock ^<Boolean> [ ^true ]

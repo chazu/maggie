@@ -76,12 +76,26 @@ func (tt *TraitTable) Register(t *Trait) *Trait {
 	tt.mu.Lock()
 	defer tt.mu.Unlock()
 
-	old := tt.traits[t.Name]
-	tt.traits[t.Name] = t
+	old := tt.traits[traitFullName(t)]
+	tt.traits[traitFullName(t)] = t
 	return old
 }
 
-// Lookup finds a trait by name.
+// LookupWithImports finds the trait that a name means in a namespace, as
+// ClassTable.LookupWithImports does for classes.
+func (tt *TraitTable) LookupWithImports(name, namespace string, imports []string) *Trait {
+	for _, ns := range append([]string{namespace}, append(imports, "")...) {
+		if ns != "" {
+			ns += "::"
+		}
+		if t := tt.Lookup(ns + name); t != nil && (t.Namespace != "" || ns == "") {
+			return t
+		}
+	}
+	return nil
+}
+
+// Lookup finds a trait by its full name.
 func (tt *TraitTable) Lookup(name string) *Trait {
 	tt.mu.RLock()
 	defer tt.mu.RUnlock()

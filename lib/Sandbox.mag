@@ -9,9 +9,9 @@ s := Sandbox new time: 1000; memory: 10000000.
 ```
 
 The code can compute, and print, and nothing else. It cannot name `File` or
-`HttpClient`, nor any class of your own program, unless you `allow:` that. What
-you give it as variables of a block it can use, but only by sending messages: it
-does not get at the instance variables. So give it only what is harmless.
+`HttpClient`, nor any class of your own program, unless you `allow:` that. What you
+`give:as:`, and the variables of a block, it can use, but only by sending messages:
+it does not get at the instance variables. So give it only what is harmless.
 
 Blocks that the code answers stay restricted, wherever you evaluate them later.
 They run at your expense, though: no limit applies to them any more.
@@ -33,10 +33,11 @@ time is up. All of this keeps mistakes and pranks from doing harm. It is still
 the same program, though: against someone who means it, use `evaluateIsolated:`.
 """
 Sandbox subclass: Object
-  instanceVars: names <Array> memory <Integer> processes <Integer> output <Integer> time <Integer>
+  instanceVars: names <Array> given <Dictionary> memory <Integer> processes <Integer> output <Integer> time <Integer>
 
   method: initialize [
       names := #().
+      given := Dictionary new.
       memory := 268435456.
       processes := 100.
       output := 1048576.
@@ -54,6 +55,22 @@ Sandbox subclass: Object
   ```
   """
   method: allow: globalNames <Array> ^<Self> [ names := names, globalNames ]
+
+  """
+  Let the code use an object, under a name of its own. This is better than to
+  `allow:` a class such as `File`, which can do all that your program may: give a
+  `Directory`, a client that can reach one host (`HttpClient>>only:`), or a gate
+  that does one thing (`Block>>asGate`). It can even have the name of the class
+  whose place it takes.
+
+  ```test
+  etc := (File directory: '/etc') value readOnly.
+  s := Sandbox new give: etc as: #File.
+  (s evaluate: 'File exists: ''passwd'' ') value >>> true
+  (s evaluate: 'File exists: ''/etc/passwd'' ') value >>> false
+  ```
+  """
+  method: give: anObject as: aName <Symbol> ^<Self> [ given at: aName put: anObject ]
 
   """
   Limit the objects that the sandbox has at any one time to a number of bytes.
@@ -125,7 +142,7 @@ Sandbox subclass: Object
   ```
   """
   method: fork: aBlock <Block> ^<Process> ! <Process> [
-      ^aBlock primForkSandboxedWith: names limits: {memory. processes. output. time}
+      ^aBlock primForkSandboxedWith: names limits: {memory. processes. output. time} given: given
   ]
 
   """
@@ -155,7 +172,7 @@ Sandbox subclass: Object
   processes before it looks at the code. Use this for code whose author may mean
   harm: a mistake in Maggie does not let it out.
 
-  It cannot use anything that you `allow:`, and only data can come back: numbers,
+  It cannot use anything that you `allow:` or `give:as:`, and only data can come back: numbers,
   characters, strings, symbols, dates, and collections and Results of such. What it
   prints appears when it is done. Starting the process takes some hundredths of a
   second.
@@ -170,7 +187,9 @@ Sandbox subclass: Object
   ```
   """
   method: evaluateIsolated: source <String> ^<Result> ! <Process> [
-      names isEmpty ifFalse: [self error: 'an isolated sandbox cannot use ', names printString].
+      | all |
+      all := names, given keys.
+      all isEmpty ifFalse: [self error: 'an isolated sandbox cannot use ', all printString].
       ^Compiler primEvaluateIsolated: source limits: {memory. processes. output. time}
   ]
 

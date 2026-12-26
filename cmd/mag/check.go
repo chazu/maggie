@@ -299,7 +299,9 @@ func (u checkUnit) load() (*vm.VM, []pipeline.ParsedFile, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	wireVM(v, false)
+	if err := wireVM(v, false); err != nil {
+		return nil, nil, err
+	}
 	v.SetPermissions(permissionsFor(u.project))
 	var loaded []pipeline.ParsedFile
 	pipe := &pipeline.Pipeline{VM: v, DevMode: true, AllowScripts: true,
@@ -465,7 +467,7 @@ func (c *check) checkCode(r *checkReport, v *vm.VM, files []pipeline.ParsedFile)
 			continue
 		}
 		named := map[compiler.Position]bool{}
-		for _, w := range compiler.CheckSourceFile(v, pf.SF, pf.Namespace) {
+		for _, w := range compiler.CheckSourceFile(v, pf.SF, pf.Namespace, pf.Imports) {
 			r.add("name", pf.Path, w.Pos, w.Message)
 			named[w.Pos] = true
 		}

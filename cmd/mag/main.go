@@ -278,7 +278,10 @@ func run() (exitCode int) {
 		return 1
 	}
 	defer vmInst.Shutdown()
-	wireVM(vmInst, *verbose)
+	if err := wireVM(vmInst, *verbose); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		return 1
+	}
 
 	pipe := newPipeline(vmInst, *verbose)
 	imports := map[string][]string{}
@@ -517,9 +520,14 @@ func loadVM(customImagePath string, verbose bool) (*vm.VM, error) {
 	return vmInst, nil
 }
 
-func wireVM(vmInst *vm.VM, verbose bool) {
+func wireVM(vmInst *vm.VM, verbose bool) error {
 	vmInst.UseGoCompiler(compiler.Compile)
 	vmInst.SetIsolatedWorker(vm.IsolatedWorker)
+	if auditFile != "" {
+		if err := vmInst.SetAudit(auditFile); err != nil {
+			return fmt.Errorf("the audit log: %w", err)
+		}
+	}
 	for _, register := range projectWrapperRegistrars {
 		register(vmInst)
 	}
@@ -542,6 +550,7 @@ func wireVM(vmInst *vm.VM, verbose bool) {
 	if verbose {
 		fmt.Printf("Compiler: %s\n", vmInst.CompilerName())
 	}
+	return nil
 }
 
 func newPipeline(vmInst *vm.VM, verbose bool) *pipeline.Pipeline {

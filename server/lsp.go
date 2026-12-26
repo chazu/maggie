@@ -586,7 +586,7 @@ func (s *LspServer) analyzeSourceFileWarnings(sf *compiler.SourceFile) []compile
 		namespace = sf.Namespace.Name
 	}
 	result, err := s.worker.DoConcurrent(func(v *vm.VM) interface{} {
-		return compiler.CheckSourceFile(v, sf, namespace)
+		return compiler.CheckSourceFile(v, sf, namespace, sf.ImportPaths())
 	})
 	if err != nil {
 		return nil

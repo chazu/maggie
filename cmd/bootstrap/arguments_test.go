@@ -45,6 +45,7 @@ var receiverSamples = map[string]string{
 	"Class":               "Object",
 	"Cli::Command":        "(Cli::Command named: 'x')",
 	"DateTime":            "DateTime now",
+	"Directory":           "(File directory: '/tmp') value",
 	"ExternalProcess":     "(ExternalProcess command: 'true')",
 	"False":               "false",
 	"Exception":           "Error new",

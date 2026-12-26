@@ -45,6 +45,9 @@ const (
 
 	// Cli (cobra-backed CLI command wrapper)
 	cliCommandMarker uint32 = 58 << 24
+
+	// Directory
+	directoryMarker uint32 = 59 << 24
 )
 
 // markerMask extracts the marker byte from a symbol ID.

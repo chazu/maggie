@@ -34,6 +34,7 @@ func ToPascalCase(s string) string {
 // reservedNamespaces lists core VM class names that cannot be used as
 // the root segment of a dependency namespace.
 var reservedNamespaces = map[string]bool{
+	"Go":                     true, // what [go-wrap] makes
 	"Object":                 true,
 	"Class":                  true,
 	"Boolean":                true,

@@ -220,6 +220,9 @@ func (i *Interpreter) LookupGlobal(name string) (Value, bool) {
 			return val, true
 		}
 	}
+	if val, given, _ := i.rights().look(name); given {
+		return val, true
+	}
 	if i.vm != nil {
 		i.vm.globalsMu.RLock()
 		val, ok := i.globals[name]
@@ -473,6 +476,9 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 
 func (i *Interpreter) pushBlockFrame(bv *BlockValue, args []Value) {
 	block, homeFrame := bv.Block, bv.HomeFrame
+	if bv.gate != nil {
+		i.vm.mustHold(bv.gate, makeBlockValue(bv))
+	}
 	i.checkFrameOverflow()
 	i.checkKilled()
 
@@ -500,8 +506,9 @@ func (i *Interpreter) pushBlockFrame(bv *BlockValue, args []Value) {
 	f.HomeSerial = bv.HomeSerial
 	f.HomeSelf = bv.HomeSelf
 	f.HomeMethod = bv.HomeMethod // method containing nested blocks
-	f.limits = i.callerLimits()
-	if bv.limits != nil {
+	if bv.gate != nil {
+		f.limits = bv.limits
+	} else if f.limits = i.callerLimits(); bv.limits != nil {
 		f.limits = f.limits.and(bv.limits)
 	}
 
@@ -1629,6 +1636,10 @@ type BlockValue struct {
 	HomeMethod *CompiledMethod // that method
 
 	limits *restriction // that the block was made under, and keeps wherever it runs
+
+	// gate, if not nil, says that the block runs with its own rights, not limited
+	// by those of its caller.
+	gate *leash
 }
 
 func (i *Interpreter) createBlockValue(block *BlockMethod, captures []Value) Value {
