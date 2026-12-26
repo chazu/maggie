@@ -24,7 +24,6 @@ type restriction struct {
 	allowed bool             // whether names are the only visible ones, or the hidden ones
 	outer   *restriction     // applies as well
 	also    *restriction     // and so does this one
-	space   *codeSpace       // where its classes are, if it runs code from another node
 	globals map[string]Value // that the process has of its own when it starts
 }
 
@@ -47,11 +46,7 @@ func (r *restriction) and(other *restriction) *restriction {
 	case other.includes(r):
 		return other
 	}
-	space := r.space
-	if space == nil {
-		space = other.space
-	}
-	return &restriction{outer: r, also: other, space: space}
+	return &restriction{outer: r, also: other}
 }
 
 // rights answers the restriction on the code that runs now.
@@ -112,8 +107,8 @@ var sandboxGlobals = nameSet(`
 	Character Class Collection CompilationError CompiledMethod Compiler Context DateTime Dictionary Error
 	Exception ExceptionSet Failure False Float Fraction Future Halt IdentityDictionary IllegalResumeAttempt
 	Integer Interval Json JsonReader JsonWriter KeyNotFound LimitExceeded Magnitude MailboxMessage Message MessageNotUnderstood
-	Metaclass Mutex NotFound Notification Number Object OrderedCollection PermissionDenied Point PrimitiveError Process Proquint
-	Random ReadStream ReadWriteStream Regex RemoteChannel RemoteError RemoteProcess RestrictedGlobal Result Sandbox
+	Metaclass Mutex NoReply NotFound Notification Number Object OrderedCollection PermissionDenied Point PrimitiveError Process Proquint
+	Random ReadStream ReadWriteStream Regex RestrictedGlobal Result Sandbox
 	Semaphore SequenceableCollection Set Sha256 SmallInteger SortedCollection StackOverflow Stream String
 	SubclassResponsibility SubscriptOutOfBounds Success Symbol Toml Transcript True TypeError UndefinedObject
 	UndefinedVariable WaitGroup Warning WeakReference WriteStream WrongArgumentCount ZeroDivide`)
@@ -129,8 +124,7 @@ func nameSet(names string) map[string]bool {
 // restrict answers the rights for a process that the current one forks, with a
 // restriction of its own. It must be called by the forking process.
 func (vm *VM) restrict(names map[string]bool, allowed bool) *restriction {
-	outer := vm.currentRights()
-	return &restriction{names: names, allowed: allowed, outer: outer, space: outer.codeSpace()}
+	return &restriction{names: names, allowed: allowed, outer: vm.currentRights()}
 }
 
 // currentRights answers the restriction on the code that the current goroutine
@@ -178,9 +172,32 @@ func (vm *VM) refuseBorrowed(what string) {
 // requireGlobal signals RestrictedGlobal unless the code that runs may use a
 // global, for the sake of primitives that do the same as its messages do.
 func (vm *VM) requireGlobal(name, what string) {
-	if vm.currentInterpreter().IsGlobalHidden(name) {
+	if vm.currentRights().hides(name) {
 		vm.signalException(vm.RestrictedGlobalClass, vm.registry.NewStringValue(what+" needs "+name+", which is hidden from this process"))
 	}
+}
+
+// guarded makes a primitive of the class side of c refuse restricted code that
+// may not name c. An object that such code was given leads to its class, which
+// can do more than the object: start any program, say, and not only that one.
+func (c *Class) guarded(method Method) Method {
+	if sandboxGlobals[c.FullName()] {
+		return method
+	}
+	check := func(vm *VM, selector string) { vm.requireGlobal(c.FullName(), c.Name+" "+selector) }
+	switch m := method.(type) {
+	case *Method0:
+		return NewMethod0(m.name, func(vm *VM, recv Value) Value { check(vm, m.name); return m.fn(vm, recv) })
+	case *Method1:
+		return NewMethod1(m.name, func(vm *VM, recv, a Value) Value { check(vm, m.name); return m.fn(vm, recv, a) })
+	case *Method2:
+		return NewMethod2(m.name, func(vm *VM, recv, a, b Value) Value { check(vm, m.name); return m.fn(vm, recv, a, b) })
+	case *Method3:
+		return NewMethod3(m.name, func(vm *VM, recv, a, b, c Value) Value { check(vm, m.name); return m.fn(vm, recv, a, b, c) })
+	case *PrimitiveMethod:
+		return NewPrimitiveMethod(m.name, func(vm *VM, recv Value, args []Value) Value { check(vm, m.name); return m.fn(vm, recv, args) })
+	}
+	return method
 }
 
 // restrictionNames answers the names in a collection of Strings or Symbols. It

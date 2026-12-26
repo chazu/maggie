@@ -144,7 +144,7 @@ type VM struct {
 	RestrictedGlobalClass       *Class
 	LimitExceededClass          *Class
 	PermissionDeniedClass       *Class
-	RemoteErrorClass            *Class
+	NoReplyClass                *Class
 	CompilationErrorClass       *Class
 	NotFoundClass               *Class
 	KeyNotFoundClass            *Class
@@ -177,12 +177,7 @@ type VM struct {
 	// MailboxMessageClass is bootstrapped for mailbox message instances.
 	MailboxMessageClass *Class
 	FutureClass         *Class
-	NodeClass           *Class
-	RemoteProcessClass  *Class
-	RemoteChannelClass  *Class
 	dateTimeClass       *Class
-
-	nodes nodeRegistry
 
 	// registry holds all VM-local object registries (concurrency, exceptions,
 	// results, contexts, dictionaries, strings, gRPC, HTTP, cells, class vars, etc.).
@@ -442,7 +437,6 @@ func (vm *VM) bootstrap() {
 	vm.registerMailboxPrimitives()
 	vm.registerLinkMonitorPrimitives()
 	vm.registerFuturePrimitives()
-	vm.registerNodePrimitives()
 	vm.registerMutexPrimitives()
 	vm.registerWaitGroupPrimitives()
 	vm.registerSemaphorePrimitives()
@@ -929,12 +923,6 @@ func (vm *VM) classForHeap(v Value) *Class {
 		return vm.ProcessClass
 	case kindFuture:
 		return vm.FutureClass
-	case kindRemoteChannel:
-		return vm.RemoteChannelClass
-	case kindRemoteProcess:
-		return vm.RemoteProcessClass
-	case kindNode:
-		return vm.NodeClass
 	case kindWeakRef:
 		return vm.WeakReferenceClass
 	case kindExtension:
@@ -1310,7 +1298,6 @@ func (vm *VM) Shutdown() {
 	if sp := vm.SamplingProfiler(); sp != nil {
 		sp.Stop()
 	}
-	vm.closeNodes()
 }
 
 // StartSamplingProfiler creates and starts a wall-clock sampling profiler.

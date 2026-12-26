@@ -258,8 +258,6 @@ func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restricti
 		return
 	}
 	limits = limits.and(bv.limits)
-	space := limits.codeSpace()
-	space.started(v, proc)
 	go func() {
 		defer func() {
 			v.HandleForkedPanic(proc, recover())
@@ -268,7 +266,6 @@ func (v *VM) startProcess(proc *ProcessObject, bv *BlockValue, limits *restricti
 				onExit()
 			}
 			close(proc.exited)
-			space.ended(proc)
 			b.left(proc)
 		}()
 		if b != nil {
@@ -325,7 +322,6 @@ type ProcessObject struct {
 	myMonitors map[uint64]*MonitorRef // monitors where THIS process is the watcher
 	exitReason ExitReason             // set by FinishProcess
 	requests   map[*FutureObject]bool // that THIS process has not replied to
-	selected   map[*refState]bool     // channels of other nodes that THIS process used in a select
 
 	budget *budget // of the sandbox that it is in, or nil
 }
@@ -337,7 +333,7 @@ func (p *ProcessObject) Mailbox() *Mailbox { return p.mailbox }
 func (p *ProcessObject) IsDone() bool { return p.isDone() }
 
 // processToValue wraps a ProcessObject pointer in a heap Value traced by the
-// Go GC. Process identity for links/monitors/wire/name-registry purposes is
+// Go GC. Process identity for links/monitors/name-registry purposes is
 // the process's uint64 id, resolved through the live-process index.
 func processToValue(proc *ProcessObject) Value {
 	return makeHeap(kindProcess, unsafe.Pointer(proc))
@@ -702,9 +698,6 @@ func (vm *VM) registerLinkMonitorPrimitives() {
 		watched := v.getProcess(other)
 		if watcher == nil {
 			return Nil
-		}
-		if remote := remoteRefOf(other); remote != nil && other.hi == kindRemoteProcess {
-			return FromSmallInt(int64(v.monitorRemote(watcher, other, remote).ID))
 		}
 		if watched == nil {
 			return v.SignalTypeError("monitor:", 1, "a Process", other)

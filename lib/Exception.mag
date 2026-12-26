@@ -229,7 +229,9 @@ Exception subclass: Object
   method: pass [ <primitive> ]
 
   """
-  Signal another exception in place of this one.
+  Signal another exception in place of this one. That can be resumed only if
+  this one came from a `signal`: a message to a built-in class does not go on
+  after an error.
 
   ```test
   [[1 / 0] on: ZeroDivide do: [:e | e resignalAs: (Error new messageText: 'x')]] on: Error do: [:e | e messageText] >>> 'x'
@@ -487,13 +489,17 @@ The description says what it was, and which flag would allow it.
 PermissionDenied subclass: Error
 
 """
-Another node could not do what it was asked, or the connection to it was lost.
+A request made with `asyncSend:with:` will get no reply: the process that it went
+to has ended, or cannot take any more messages.
 
 ```test
-[([1 / 0] forkOn: Node loopback) await] on: Error do: [:e | 'no'] >>> 'no'
+busy := [Process sleep: 10000] fork.
+reply := busy asyncSend: #hello with: nil.
+busy terminate.
+[reply await] on: NoReply do: [:e | 'no'] >>> 'no'
 ```
 """
-RemoteError subclass: Error
+NoReply subclass: Error
 
 # --- Others ---
 

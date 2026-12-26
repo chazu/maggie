@@ -503,7 +503,7 @@ Object subclass: nil
   # --- Reflection ---
   """
   Answer the value of the instance variable at the given position, counting
-  from 1.
+  from 1. Restricted code cannot do so: it only gets what messages answer.
 
   ```test
   (#a -> 1) instVarAt: 2 >>> 1
@@ -512,7 +512,8 @@ Object subclass: nil
   method: instVarAt: index <Integer> [ <primitive> ]
 
   """
-  Store into the instance variable at the given position.
+  Store into the instance variable at the given position. Restricted code
+  cannot do so.
 
   ```test
   (#a -> 1) instVarAt: 2 put: 5; yourself >>> #a -> 5
@@ -733,7 +734,8 @@ Object subclass: nil
   """
   Exchange the receiver and another object: whatever refers to one of them refers to
   the other from now on. Works for objects whose class is defined by instance
-  variables, and for Arrays; signals an Error for others.
+  variables, and for Arrays; signals an Error for others. Restricted code cannot
+  do so.
 
   ```test
   a := 1 -> 'one'.

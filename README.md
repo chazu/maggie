@@ -33,9 +33,6 @@ sum println                                              "2870"
   process that Linux lets do nothing else, for code that means harm.
 - **Programs ask first.** They can use no files, network, other programs or
   environment variables unless you say so: `mag report.mag --allow-read=data`.
-- **It spans machines.** `[...] forkOn: node` runs a block on another machine,
-  with the classes it uses, in a sandbox there. Channels, messages and monitors
-  work across the connection.
 - **It works like any other language.** Source is text in git. One program, `mag`,
   runs, formats, checks, tests and documents it, serves editors, and builds
   executables that need nothing else installed. Examples in comments are tests.
@@ -76,9 +73,6 @@ mag greet.mag -- Ann Bob
   language
 - [`examples/jobqueue`](examples/jobqueue): an HTTP service that evaluates jobs in
   sandboxes, with a supervised pool of workers, retries and time limits
-- [`examples/code-on-demand`](examples/code-on-demand) and
-  [`distributed-counter`](examples/distributed-counter): a computation on several
-  nodes, and a service that others use
 - [`examples/project`](examples/project), [`testing`](examples/testing),
   [`multi-target`](examples/multi-target), [`cli`](examples/cli) and
   [`gowrap`](examples/gowrap): how to lay out a project, test it, build several
@@ -96,7 +90,6 @@ entry point, dependencies and tests; the guide's chapter on projects has it all.
 | `mag check` | check formatting, names, types, effects, examples and tests; `--json` for programs |
 | `mag fmt` | format |
 | `mag build` | make an executable |
-| `mag node :7400` | run blocks for other machines |
 | `mag api OrderedCollection` | list the messages of a class |
 | `mag lsp` | serve an [editor](docs/lsp.md); [`emacs/`](emacs) has a mode |
 
@@ -111,8 +104,7 @@ is missing, and `-A` allows everything.
 ## State
 
 The language and its library are what version 1.0 is to be: from here on, bugs get
-fixed and nothing else changes. Running on several machines, chapter 15 of the
-guide, is new and has yet to prove itself in use, so it may still change.
+fixed and nothing else changes.
 
 ## Work on Maggie
 

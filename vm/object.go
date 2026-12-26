@@ -104,8 +104,7 @@ type Class struct {
 	ClassVars   []string // Class variable names (shared across all instances)
 	DocString   string   // documentation from """ ... """ (empty if none)
 
-	// Library is set for the classes that every node has because they come with
-	// Maggie. Those of a program travel with its code: see node_code.go.
+	// Library is set for the classes that come with Maggie.
 	Library bool
 
 	// Metaclass is the lazily-created metaclass for this class.

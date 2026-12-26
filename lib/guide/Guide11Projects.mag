@@ -470,9 +470,9 @@ Guide11Projects subclass: Object
 
   - Links do not lead out of a directory: it is the place where a file really is
     that counts.
-  - `write` for a directory does not include a `maggie.toml` in it, so that a
-    program cannot give itself permissions. Neither `read` nor `write` includes
-    `.maggie`, which has the key of the node. Name these to allow them.
+  - `write` for a directory does not include a `maggie.toml` or a `.maggie` in
+    it, so that a program can neither give itself permissions nor change its
+    dependencies. Name them to allow that.
   - Another program can do all that you can, so `run` can amount to everything.
     Allow only programs that do one thing.
   - Go packages from `[go-wrap]` do as they like. Nobody asks them.
@@ -889,7 +889,6 @@ Guide11Projects subclass: Object
     loading, connecting the project to its runtime behavior
 
   For namespace and import syntax within source files, see the Modules
-  chapter. For programs that run on several machines, see the Distribution
   chapter.
   """
   method: s13_summary [

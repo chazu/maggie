@@ -103,9 +103,8 @@ func (vm *VM) evaluateIsolated(source string, limits sandboxLimits) Value {
 	if answer[0] == 0 {
 		return vm.newFailureResult(harmless(answer[1:]))
 	}
-	d := &decoder{vm: vm, b: []byte(answer[1:]), data: true}
-	var v Value
-	if err := d.run(func() { v = d.valueIn(nil) }); err != nil {
+	v, err := vm.decodeData([]byte(answer[1:]))
+	if err != nil {
 		return vm.newFailureResult("the isolated sandbox answered something unreadable")
 	}
 	return vm.newSuccessResult(v)
@@ -206,17 +205,10 @@ func (vm *VM) ServeIsolated() {
 		fail(vm.getStringLike(result.value))
 		return
 	}
-	e := &encoder{vm: vm, b: []byte{1}, numbers: newNumbers(), data: true}
-	if err := e.run(func() { e.value(result.value) }); err != nil {
+	data, err := vm.encodeData(result.value)
+	if err != nil {
 		fail(err.Error())
 		return
 	}
-	_, _ = answer.Write(e.b)
+	_, _ = answer.Write(append([]byte{1}, data...))
 }
-
-// dataClasses are those whose instances leave an isolated sandbox. They consist
-// of nothing but other values.
-var dataClasses = nameSet(`Array Association Bag ByteArray Dictionary Fraction IdentityDictionary Interval
-	OrderedCollection Point Set`)
-
-func isDataClass(c *Class) bool { return c != nil && c.Library && dataClasses[c.FullName()] }

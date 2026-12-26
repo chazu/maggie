@@ -14,7 +14,7 @@ pudl facts observe "<one-sentence description>" --kind <kind> --scope <repo:path
 
 Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 
-- **Guide:** `lib/guide/Guide*.mag` (collections, concurrency, modules, distribution, etc.), checked by `mag doctest`
+- **Guide:** `lib/guide/Guide*.mag` (collections, concurrency, modules, etc.), checked by `mag doctest`
 - **Lib source:** `lib/*.mag`; `mag api ClassName` lists a class's protocol
 - **What counts as correct:** Smalltalk-80, except where `docs/CONVENTIONS.md` rules otherwise. `test/st80/*.st80` is the conformance suite; add an entry for any language or core library behaviour you change
 
@@ -52,7 +52,7 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 
 ### Concurrency Quick Reference
 
-All primitives are fully implemented. See `lib/guide/Guide09Concurrency.mag` and `lib/guide/Guide15Distribution.mag` for details.
+All primitives are fully implemented. See `lib/guide/Guide09Concurrency.mag` for details.
 
 | Primitive | Key files |
 |-----------|-----------|
@@ -62,23 +62,6 @@ All primitives are fully implemented. See `lib/guide/Guide09Concurrency.mag` and
 | CancellationContext | `vm/cancellation.go` |
 | Future | `vm/future.go` |
 | Supervisor Trees | `lib/Supervisor.mag` |
-
-### Distribution
-
-Design in `docs/distribution.md`. All of it is in package `vm`:
-
-| What | File |
-|------|------|
-| Identity (`.maggie/node.key`), trust, TLS | `vm/node_identity.go`; `cmd/mag/node.go` reads `[[trust]]` |
-| Connections, frames, calls, loss | `vm/node.go` |
-| Values on the wire | `vm/node_wire.go` (fuzzed by `vm/node_fuzz_test.go`) |
-| Blocks and classes on the wire, the space they run in | `vm/node_code.go` |
-| References to processes and channels | `vm/node_refs.go` |
-| `Node`, `RemoteProcess`, `RemoteChannel`, `forkOn:`, `spawnOn:` | `vm/node_primitives.go`, `lib/` |
-
-- Raise `nodeProtocol` (`vm/node.go`) when frames, wire tags or the meaning of bytecode change: nodes run each other's bytecode
-- The goroutine that reads a connection must never wait: what it waited for could be behind it in the stream
-- `cmd/mag/node_test.go` tests between separate processes; `CHAOS_SECONDS=600 go test ./cmd/mag -run TestNodeChaos -v` is the soak
 
 ---
 

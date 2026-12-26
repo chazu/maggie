@@ -209,16 +209,19 @@ func (vm *VM) registerObjectPrimitives() {
 	})
 
 	c.AddMethod1(vm.Selectors, "become:", func(v *VM, recv Value, arg Value) Value {
+		v.refuseRestricted("become:")
 		objA, objB := v.becomeObjects("become:", recv, arg)
 		objA.Become(objB)
 		return recv
 	})
 
 	// ---------------------------------------------------------------------------
-	// Instance variable access primitives (for Inspector/reflection)
+	// Instance variable access primitives (for Inspector/reflection). Restricted
+	// code may do with an object only what its messages do.
 	// ---------------------------------------------------------------------------
 
 	slot := func(v *VM, selector string, recv, index Value) (*Object, int, bool) {
+		v.refuseRestricted(selector)
 		i, ok := v.index(selector, index)
 		if !ok {
 			return nil, 0, false
@@ -341,7 +344,7 @@ func (vm *VM) instantiate(cls *Class, selector string) Value {
 	switch {
 	case !kindOf(vm.CollectionClass, vm.ExceptionClass, vm.MagnitudeClass, vm.BooleanClass,
 		vm.UndefinedObjectClass, vm.ClassClass, vm.BlockClass, vm.CompiledMethodClass, vm.ContextClass,
-		vm.NodeClass, vm.RemoteProcessClass, vm.RemoteChannelClass, vm.FutureClass):
+		vm.FutureClass):
 	case kindOf(vm.OrderedCollectionClass):
 		return vm.newListValue(cls, nil)
 	case kindOf(vm.DictionaryClass):
@@ -355,7 +358,7 @@ func (vm *VM) instantiate(cls *Class, selector string) Value {
 		return vm.registry.NewStringValue("")
 	case kindOf(vm.StringClass, vm.SmallIntegerClass, vm.BigIntegerClass, vm.FloatClass, vm.CharacterClass,
 		vm.BooleanClass, vm.UndefinedObjectClass, vm.ClassClass, vm.BlockClass, vm.CompiledMethodClass, vm.ContextClass,
-		vm.NodeClass, vm.RemoteProcessClass, vm.RemoteChannelClass, vm.FutureClass, vm.dateTimeClass):
+		vm.FutureClass, vm.dateTimeClass):
 		return vm.SignalPrimitiveError(selector, "a "+cls.Name+" cannot be created this way")
 	}
 	return cls.NewInstance().ToValue()

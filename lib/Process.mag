@@ -203,10 +203,6 @@ Process subclass: Object
   is delivered to this process's mailbox with payload
   `#(refID processValue reasonSymbol resultValue)`.
 
-  This also takes a `RemoteProcess`. The reason is `#noconnection` then if the
-  connection to its node is lost, and `#noprocess` if the name that it was
-  looked up by is not registered there.
-
   ```example
   | worker <Process> ref <Integer> msg <MailboxMessage> |
   worker := [42] fork.

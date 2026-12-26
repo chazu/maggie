@@ -71,7 +71,7 @@ var receiverSamples = map[string]string{
 
 // notReceivers are the classes whose instances need a peer to exist. Tests of their
 // own look at their arguments.
-var notReceivers = []string{"Context", "HttpRequest", "Node", "RemoteChannel", "RemoteProcess", "SSEConnection", "UnixSocketConnection", "UnixSocketServer"}
+var notReceivers = []string{"Context", "HttpRequest", "SSEConnection", "UnixSocketConnection", "UnixSocketServer"}
 
 // TestConventions_WrongArgumentsSignal passes to each primitive, for one after the
 // other of the arguments that its declaration gives a type, something else. That is

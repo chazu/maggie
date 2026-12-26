@@ -1,6 +1,7 @@
 """
 One activation of a method or a block. thisContext answers the current
 one, and sender leads back through the methods that are waiting for it.
+Restricted code cannot get the values of variables from one.
 
 ```test
 [1 / 0] on: ZeroDivide do: [:e | e signalerContext class] >>> Context

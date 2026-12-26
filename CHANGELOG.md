@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.18.0 (2026-12-26) — One machine
+
+**Distribution is gone.** It had yet to prove itself, and every version from 1.0 on
+would have to keep it as it is. Commit `e6bca35` is the last that has it, should it
+come back. Removed are the classes `Node`, `RemoteProcess` and `RemoteChannel`,
+`forkOn:` and `spawnOn:`, `mag node` and `[[trust]]` in `maggie.toml`.
+
+`RemoteError` is now `NoReply`. A Future signals it if the process that was asked
+has ended or cannot take more messages.
+
+**Two holes in the sandbox are closed.** Update if you run code that you do not
+trust.
+- A handler that did `resignalAs:` with a Notification made a refused primitive go on.
+  So sandboxed code could change classes that the whole program uses, and read files.
+  An error from a primitive cannot be replaced by something that resumes it any more:
+  that signals `IllegalResumeAttempt`.
+- A handler that replaced exceptions for ever crashed the program.
+
+**An object given to restricted code is only what its messages do.** Such code cannot
+send `instVarAt:`, `instVarAt:put:` and `become:` any more, nor read the variables in
+a Context. And from an object it does not get to more than that through its class: the
+primitives of a class that it may not name, such as `ExternalProcess class>>run:`,
+refuse it.
+
+Programs that may write to a directory may still not write to a `.maggie` in it, but
+those that may read it may read that.
+
 ## 0.17.0 (2026-12-26) — Checks
 
 **`mag check`** looks for everything at once: formatting, undefined names, types,

@@ -215,7 +215,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	// nil, so sandboxed code fails at the access site rather than as a
 	// mysterious nil-DNU far from the cause.
 	vm.RestrictedGlobalClass = vm.createClass("RestrictedGlobal", vm.ErrorClass)
-	vm.RemoteErrorClass = vm.createClass("RemoteError", vm.ErrorClass)
+	vm.NoReplyClass = vm.createClass("NoReply", vm.ErrorClass)
 
 	// LimitExceeded - a sandbox went over one of its limits; see budget
 	vm.LimitExceededClass = vm.createClass("LimitExceeded", vm.ErrorClass)
@@ -273,7 +273,7 @@ func (vm *VM) bootstrapExceptionClasses() {
 	vm.globals["RestrictedGlobal"] = vm.classValue(vm.RestrictedGlobalClass)
 	vm.globals["LimitExceeded"] = vm.classValue(vm.LimitExceededClass)
 	vm.globals["PermissionDenied"] = vm.classValue(vm.PermissionDeniedClass)
-	vm.globals["RemoteError"] = vm.classValue(vm.RemoteErrorClass)
+	vm.globals["NoReply"] = vm.classValue(vm.NoReplyClass)
 	vm.globals["NotFound"] = vm.classValue(vm.NotFoundClass)
 	vm.globals["KeyNotFound"] = vm.classValue(vm.KeyNotFoundClass)
 	vm.globals["WrongArgumentCount"] = vm.classValue(vm.WrongArgumentCountClass)
@@ -499,30 +499,51 @@ func (vm *VM) registerExceptionBlockPrimitives() {
 // VM helper methods for exception handling
 // ---------------------------------------------------------------------------
 
-// signalException creates and signals an exception. It returns only if a
-// handler resumes it or its default action answers a value; errors other than
-// MessageNotUnderstood never return.
+// signalException creates and signals an exception. It returns only if that can
+// be resumed. Primitives rely on it: what signals an error does not go on, even
+// if a handler puts an exception that can be resumed in its place.
 func (vm *VM) signalException(exClass *Class, messageText Value) Value {
-	return vm.signalExceptionObject(vm.newException(exClass, messageText))
+	exVal, ex := vm.newException(exClass, messageText)
+	v := vm.signalExceptionObject(exVal, ex)
+	if vm.Send(exVal, "isResumable", nil) == True {
+		return v
+	}
+	exVal, ex = vm.newException(vm.IllegalResumeAttemptClass, vm.registry.NewStringValue(exClass.Name+" cannot be resumed"))
+	vm.signalExceptionObject(exVal, ex)
+	panic(SignaledException{Exception: exVal, Object: ex})
 }
 
 // signalExceptionObject signals an existing exception; see signalException.
 func (vm *VM) signalExceptionObject(exVal Value, ex *ExceptionObject) Value {
 	interp := vm.currentInterpreter()
-	if ex.CapturedFrames == nil {
-		ex.CapturedFrames = interp.CaptureTrace(MaxCapturedTraceDepth)
-	}
-	ex.signalFrame = interp.fp
+	interp.capture(ex)
 	return vm.findAndRunHandler(interp, exVal, ex, interp.exceptionHandlers)
 }
 
+// capture remembers where ex is signalled.
+func (i *Interpreter) capture(ex *ExceptionObject) {
+	if ex.CapturedFrames == nil {
+		ex.CapturedFrames = i.CaptureTrace(MaxCapturedTraceDepth)
+	}
+	ex.signalFrame = i.fp
+}
+
 // findAndRunHandler runs the first handler from h outwards that takes ex, or
-// the exception's default action if there is none.
+// the exception's default action if there is none. If the handler puts another
+// exception in its place, that is signalled in turn: in a loop, since a handler
+// may do so for ever.
 func (vm *VM) findAndRunHandler(interp *Interpreter, exVal Value, ex *ExceptionObject, h *ExceptionHandler) Value {
-	for ; h != nil; h = h.Prev {
-		if vm.handles(h, exVal, ex) {
-			return vm.runHandler(interp, h, exVal, ex)
+	for h != nil {
+		if !vm.handles(h, exVal, ex) {
+			h = h.Prev
+			continue
 		}
+		value, instead := vm.runHandler(interp, h, exVal, ex)
+		if instead == Nil {
+			return value
+		}
+		exVal, ex, h = instead, vm.registry.GetExceptionFromValue(instead), interp.exceptionHandlers
+		interp.capture(ex)
 	}
 	return vm.Send(exVal, "defaultAction", nil)
 }
@@ -536,8 +557,9 @@ func (vm *VM) handles(h *ExceptionHandler, exVal Value, ex *ExceptionObject) boo
 }
 
 // runHandler evaluates h's block for ex, on top of the signalling stack and
-// with only the handlers outside h in force. It returns if ex is resumed.
-func (vm *VM) runHandler(interp *Interpreter, h *ExceptionHandler, exVal Value, ex *ExceptionObject) Value {
+// with only the handlers outside h in force. It returns if ex is resumed, or if
+// another exception is to be signalled instead.
+func (vm *VM) runHandler(interp *Interpreter, h *ExceptionHandler, exVal Value, ex *ExceptionObject) (value, instead Value) {
 	savedHandlers, savedHandler := interp.exceptionHandlers, ex.handler
 	savedFP, savedSP := interp.fp, interp.sp
 	interp.exceptionHandlers, ex.handler = h.Prev, h
@@ -562,10 +584,8 @@ func (vm *VM) runHandler(interp *Interpreter, h *ExceptionHandler, exVal Value, 
 	}()
 
 	switch {
-	case back != nil && back.instead != Nil:
-		return vm.signalExceptionObject(back.instead, vm.registry.GetExceptionFromValue(back.instead))
 	case back != nil:
-		return back.value
+		return back.value, back.instead
 	case interp.unwinding:
 		exit.nonLocal, exit.value, exit.target = true, interp.unwindValue, interp.unwindTarget
 		interp.unwinding, interp.unwindValue = false, Nil

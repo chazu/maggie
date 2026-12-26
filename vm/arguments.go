@@ -81,7 +81,7 @@ func (vm *VM) blockArg(selector string, position int, v Value) *BlockValue {
 	return block
 }
 
-// channelArg answers a Channel of this node.
+// channelArg answers a Channel.
 func (vm *VM) channelArg(selector string, position int, v Value) *ChannelObject {
 	ch := vm.vmGetChannel(v)
 	if ch == nil {

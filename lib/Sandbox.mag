@@ -10,7 +10,8 @@ s := Sandbox new time: 1000; memory: 10000000.
 
 The code can compute, and print, and nothing else. It cannot name `File` or
 `HttpClient`, nor any class of your own program, unless you `allow:` that. What
-you give it as variables of a block it can use, so give it only what is harmless.
+you give it as variables of a block it can use, but only by sending messages: it
+does not get at the instance variables. So give it only what is harmless.
 
 Blocks that the code answers stay restricted, wherever you evaluate them later.
 They run at your expense, though: no limit applies to them any more.

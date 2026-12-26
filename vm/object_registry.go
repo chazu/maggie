@@ -190,13 +190,6 @@ func (or *ObjectRegistry) SetClassVar(c *Class, name string, value Value) {
 	or.classVars[c][name] = value
 }
 
-// dropClassVars forgets the class variables of a class that is no longer used.
-func (or *ObjectRegistry) dropClassVars(c *Class) {
-	or.classVarsMu.Lock()
-	defer or.classVarsMu.Unlock()
-	delete(or.classVars, c)
-}
-
 // GetClassVarStorage returns a snapshot of the class variable map for a
 // class, or nil if no class variables have been set. It is a copy: callers
 // (the image writer) iterate it without the lock while SetClassVar may be

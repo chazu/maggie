@@ -321,7 +321,6 @@ func (p *program) eachInstVarType(c *classInfo, visit func(name string, t Maggie
 // neededFor are library classes that a program has no instance of unless it uses
 // one of the given names. A message to an unknown object can not reach them.
 var neededFor = map[string][]string{
-	"RemoteChannel": {"Node"}, "RemoteProcess": {"Node"}, "Node": {"Node"},
 	"SocketConnection": {"UnixSocketClient", "UnixSocketServer"}, "UnixSocketServer": {"UnixSocketServer"},
 	"SSEConnection": {"HttpServer"}, "HttpServer": {"HttpServer"}, "HttpClient": {"HttpClient"},
 	"WaitGroup": {"WaitGroup"}, "Semaphore": {"Semaphore"}, "Mutex": {"Mutex"},

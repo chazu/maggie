@@ -27,7 +27,6 @@ type Manifest struct {
 	DevDependencies map[string]Dependency `toml:"dev-dependencies"`
 	Image           ImageConfig           `toml:"image"`
 	GoWrap          GoWrapConfig          `toml:"go-wrap"`
-	Trust           []TrustedNode         `toml:"trust"`
 	Test            TestConfig            `toml:"test"`
 	Scripts         ScriptsConfig         `toml:"scripts"`
 	Targets         []TargetConfig        `toml:"target"`
@@ -91,13 +90,6 @@ type GoWrapConfig struct {
 type GoWrapPackage struct {
 	Import  string   `toml:"import"`
 	Include []string `toml:"include"`
-}
-
-// TrustedNode is another node that may connect, and what it may do here.
-type TrustedNode struct {
-	Name string   `toml:"name"` // for the reader of the file
-	ID   string   `toml:"id"`   // what `mag node` prints over there
-	May  []string `toml:"may"`  // any of "message" and "spawn"
 }
 
 // TestConfig configures test execution.

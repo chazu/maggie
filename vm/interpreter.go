@@ -464,9 +464,6 @@ func (i *Interpreter) pushFrame(method *CompiledMethod, receiver Value, args []V
 	f.HomeSelf = Nil
 	f.HomeMethod = nil
 	f.limits = i.callerLimits()
-	if method.limits != nil {
-		f.limits = f.limits.and(method.limits)
-	}
 
 	// Profile method invocation
 	if i.Profiler != nil {

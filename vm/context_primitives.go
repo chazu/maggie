@@ -3,6 +3,9 @@ package vm
 // registerContextPrimitives registers primitive methods for the Context class.
 // Context represents an execution context (activation record) and provides
 // access to method/block, receiver, arguments, temporaries, and sender chain.
+//
+// Restricted code gets no values out of a Context: the variables of the methods
+// that it calls are none of its business, as little as those of its callers.
 func (vm *VM) registerContextPrimitives() {
 	c := vm.ContextClass
 
@@ -17,6 +20,7 @@ func (vm *VM) registerContextPrimitives() {
 
 	// receiver - returns self in this context
 	c.AddMethod0(vm.Selectors, "receiver", func(v *VM, recv Value) Value {
+		v.refuseRestricted("Context receiver")
 		ctx := v.registry.GetContextFromValue(recv)
 		if ctx == nil {
 			return Nil
@@ -57,6 +61,7 @@ func (vm *VM) registerContextPrimitives() {
 
 	// arguments - returns an Array of arguments
 	c.AddMethod0(vm.Selectors, "arguments", func(v *VM, recv Value) Value {
+		v.refuseRestricted("Context arguments")
 		ctx := v.registry.GetContextFromValue(recv)
 		if ctx == nil || ctx.Args == nil {
 			return v.NewArray(0)
@@ -67,6 +72,7 @@ func (vm *VM) registerContextPrimitives() {
 	// tempAt: - returns the temporary at the given 1-based index (arguments
 	// come first). A non-Integer or out-of-range index signals, like at:.
 	c.AddMethod1(vm.Selectors, "tempAt:", func(v *VM, recv Value, idx Value) Value {
+		v.refuseRestricted("Context tempAt:")
 		ctx := v.registry.GetContextFromValue(recv)
 		if ctx == nil {
 			return Nil
@@ -81,6 +87,7 @@ func (vm *VM) registerContextPrimitives() {
 	// tempAt:put: - stores a value in the temporary at the given 1-based index
 	// Note: This modifies the captured snapshot, not the live execution
 	c.AddMethod2(vm.Selectors, "tempAt:put:", func(v *VM, recv Value, idx Value, val Value) Value {
+		v.refuseRestricted("Context tempAt:put:")
 		ctx := v.registry.GetContextFromValue(recv)
 		if ctx == nil {
 			return Nil

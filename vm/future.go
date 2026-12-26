@@ -6,14 +6,12 @@ import (
 	"unsafe"
 )
 
-// FutureObject is the outcome of something under way: a request to a process,
-// or a block that runs on another node.
+// FutureObject is the outcome of a request to a process.
 type FutureObject struct {
 	heapHeader
 
-	vm     *VM
-	done   chan struct{} // closed when the outcome is known
-	onDone func()        // if not nil, is called then, by whoever brought the outcome
+	vm   *VM
+	done chan struct{} // closed when the outcome is known
 
 	mu       sync.Mutex
 	resolved bool
@@ -51,28 +49,13 @@ func (f *FutureObject) resolve(result, failure Value) bool {
 		p.mu.Unlock()
 	}
 	close(f.done)
-	if f.onDone != nil {
-		f.onDone()
-	}
 	return true
 }
 
-// fail resolves the Future with a RemoteError.
+// fail resolves the Future with a NoReply.
 func (f *FutureObject) fail(text string) bool {
-	v, _ := f.vm.newException(f.vm.RemoteErrorClass, f.vm.registry.NewStringValue(text))
+	v, _ := f.vm.newException(f.vm.NoReplyClass, f.vm.registry.NewStringValue(text))
 	return f.resolve(Nil, v)
-}
-
-// settle resolves the Future with the reply to a call.
-func (f *FutureObject) settle(status byte, v Value, err error) {
-	switch {
-	case err != nil:
-		f.fail(err.Error())
-	case status == replyException:
-		f.resolve(Nil, v)
-	default:
-		f.resolve(v, Nil)
-	}
 }
 
 // outcome answers the result, or signals the exception that there is instead.

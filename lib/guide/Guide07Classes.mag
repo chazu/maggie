@@ -848,7 +848,7 @@ Guide07Classes subclass: Object
   | Effect | What has it |
   | --- | --- |
   | `IO` | files, other programs, environment variables, printing |
-  | `Network` | hosts, sockets and nodes |
+  | `Network` | hosts and sockets |
   | `Process` | starting, waiting for or talking to processes; channels and locks |
   | `State` | globals, class variables, and changing the program itself |
   | `Pure` | none of these |

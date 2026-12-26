@@ -52,7 +52,7 @@ func reorderArgs(args []string) []string {
 	// Subcommands that handle their own flags
 	subcommands := map[string]bool{
 		"build": true, "deps": true, "fmt": true, "new": true,
-		"wrap": true, "node": true, "doc": true, "doctest": true,
+		"wrap": true, "doc": true, "doctest": true,
 		"help": true, "lsp": true, "test": true, "run": true,
 		"typecheck": true, "api": true, "check": true,
 	}
@@ -152,7 +152,6 @@ func run() (exitCode int) {
 		fmt.Fprintf(os.Stderr, "       %s wrap [packages...]                 (generate Go bindings)\n", p)
 		fmt.Fprintf(os.Stderr, "       %s build [--full] [-o output]           (compile custom binary)\n", p)
 		fmt.Fprintf(os.Stderr, "       %s help [ClassName|Class>>method]       (show help for classes/methods)\n", p)
-		fmt.Fprintf(os.Stderr, "       %s node [address]                       (run other nodes' code, or show the id)\n", p)
 		fmt.Fprintf(os.Stderr, "       %s doc [--output dir] [--title title]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s doctest [--verbose] [--class name]\n", p)
 		fmt.Fprintf(os.Stderr, "       %s run [-t target]                      (run the project entry point)\n", p)
@@ -216,7 +215,6 @@ func run() (exitCode int) {
 	var docMode string // "doc" or "doctest"
 	var docArgs []string
 	var helpArgs []string
-	var nodeArgs []string
 	var apiArgs []string
 	var apiRequested bool
 	var typecheckArgs []string
@@ -254,8 +252,6 @@ func run() (exitCode int) {
 		case "api":
 			apiArgs = args[1:]
 			apiRequested = true
-		case "node":
-			nodeArgs = args[1:len(args):len(args)]
 		case "doc":
 			docMode = "doc"
 			docArgs = args[1:]
@@ -320,9 +316,6 @@ func run() (exitCode int) {
 	if docMode != "" && len(paths) > 0 && (paths[0] == "doc" || paths[0] == "doctest") {
 		paths = nil // doc/doctest at start: no source paths
 	}
-	if nodeArgs != nil && len(paths) > 0 && paths[0] == "node" {
-		paths = nil // node at start: no source paths
-	}
 	if helpArgs != nil && len(paths) > 0 && paths[0] == "help" {
 		paths = nil // help at start: no source paths
 	}
@@ -347,7 +340,7 @@ func run() (exitCode int) {
 		if *verbose && totalMethods > 0 {
 			fmt.Printf("Compiled %d methods\n", totalMethods)
 		}
-	} else if docMode != "" || nodeArgs != nil || helpArgs != nil || apiRequested || *mainEntry != "" || *saveImagePath != "" {
+	} else if docMode != "" || helpArgs != nil || apiRequested || *mainEntry != "" || *saveImagePath != "" {
 		// No paths but doc/doctest/main/save-image requested: try loading from maggie.toml
 		if m, _ := manifest.FindAndLoad("."); m != nil {
 			loadedManifest = m
@@ -411,10 +404,6 @@ func run() (exitCode int) {
 	if helpArgs != nil {
 		handleHelpCommand(vmInst, helpArgs)
 		return 0
-	}
-
-	if nodeArgs != nil {
-		return handleNodeCommand(vmInst, nodeArgs)
 	}
 
 	// Handle api subcommand (compact machine-readable API index)
@@ -530,7 +519,6 @@ func loadVM(customImagePath string, verbose bool) (*vm.VM, error) {
 
 func wireVM(vmInst *vm.VM, verbose bool) {
 	vmInst.UseGoCompiler(compiler.Compile)
-	vmInst.ConfigureNodes(nodeConfig)
 	vmInst.SetIsolatedWorker(vm.IsolatedWorker)
 	for _, register := range projectWrapperRegistrars {
 		register(vmInst)

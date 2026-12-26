@@ -276,8 +276,8 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 		proc.monitors = nil
 	}
 
-	watching, requests, selected := proc.myMonitors, proc.requests, proc.selected
-	proc.myMonitors, proc.requests, proc.selected = nil, nil, nil
+	watching, requests := proc.myMonitors, proc.requests
+	proc.myMonitors, proc.requests = nil, nil
 
 	proc.mu.Unlock()
 
@@ -291,9 +291,6 @@ func (vm *VM) FinishProcess(proc *ProcessObject, reason ExitReason) {
 
 	if proc.mailbox != nil {
 		proc.mailbox.Close()
-	}
-	for channel := range selected {
-		channel.leave(proc)
 	}
 	close(proc.done)
 

@@ -16,8 +16,6 @@ type CompiledMethod struct {
 	docString     string // documentation from """ ... """ (empty if none)
 	fromTrait     bool   // installed by IncludeTrait (a later trait may replace it)
 
-	limits *restriction // on the method wherever it runs, if it came from another node
-
 	// Method signature
 	Arity    int // number of arguments (not including self)
 	NumTemps int // total temporaries (arguments + locals)

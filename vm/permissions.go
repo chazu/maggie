@@ -49,7 +49,6 @@ func (vm *VM) SetPermissions(p *Permissions) { vm.permissions.Store(p) }
 func (vm *VM) deny(kind, doing, name string) {
 	vm.signalException(vm.PermissionDeniedClass, vm.registry.NewStringValue(
 		"this program may not "+doing+" "+name+"; --allow-"+kind+"="+name+" would allow it"))
-	panic("PermissionDenied was resumed")
 }
 
 // ---------------------------------------------------------------------------
@@ -116,12 +115,12 @@ func (p *Permissions) allowsPath(kind, path string) bool {
 		if err != nil || rest == ".." || strings.HasPrefix(rest, "../") {
 			return false
 		}
-		// A directory does not include what says who may do what: a program
-		// could give itself more permissions, or take on this node's identity.
-		// To allow that, name it.
+		// A directory that may be written to does not include what says who may
+		// do what, nor the dependencies: a program could give itself more
+		// permissions, or change what runs next time. To allow that, name it.
 		names := strings.Split(rest, "/")
-		return !slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, ".maggie") }) &&
-			(kind == "read" || !strings.EqualFold(names[len(names)-1], "maggie.toml"))
+		return kind == "read" || !strings.EqualFold(names[len(names)-1], "maggie.toml") &&
+			!slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, ".maggie") })
 	})
 }
 

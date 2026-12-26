@@ -28,8 +28,7 @@ MailboxMessage subclass: Object
   instanceVars: sender <Process> selector <Symbol> payload
 
   """
-  The process that sent this message, a `RemoteProcess` if it is on another
-  node, or `nil` for a system message.
+  The process that sent this message, or `nil` for a system message.
   """
   method: sender ^<Process> [
       ^sender

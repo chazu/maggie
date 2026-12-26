@@ -223,7 +223,7 @@ func (c *Class) HasMethod(selectors *SelectorTable, name string) bool {
 // The selector will be interned in the given SelectorTable.
 func (c *Class) AddClassMethod(selectors *SelectorTable, name string, method Method) {
 	selectorID := selectors.Intern(name)
-	c.ClassVTable.AddMethod(selectorID, method)
+	c.ClassVTable.AddMethod(selectorID, c.guarded(method))
 }
 
 // AddClassMethod0 registers a zero-argument class-side method.

@@ -41,6 +41,8 @@ Warning new isResumable ==> true
 [[1/0] on: ZeroDivide do: [:e | 1/0]] on: ZeroDivide do: [:e | 5] ==> 5
 [[Error signal: 'a'] on: Error do: [:e | Error signal: 'b']] on: Error do: [:e | e messageText] ==> 'b'
 [[Error signal: 'a'] on: Error do: [:e | e resignalAs: Warning new]] on: Warning do: [:e | #w] ==> #w
+[(Error signal: 'a') -> 1] on: Error do: [:e | e resignalAs: Notification new] ==> nil->1
+[[1/0. 3] on: ZeroDivide do: [:e | e resignalAs: Notification new]] on: IllegalResumeAttempt do: [:e | #no] ==> #no
 "ensure: and ifCurtailed:"
 [3] ensure: [4] ==> 3
 | a | a := 1. [a := 2] ensure: [a := a + 10]. a ==> 12

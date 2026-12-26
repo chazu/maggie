@@ -159,7 +159,7 @@ func TestPermissions_Files(t *testing.T) {
 		"in/nothing/../../out": "",
 		"in/maggie.toml":       "",
 		"in/deep/Maggie.TOML":  "",
-		"in/.maggie/node.key":  "",
+		"in/.maggie/deps/x":    "",
 		"in/.maggie":           "",
 		"in/my.maggie":         "in/my.maggie",
 	} {
@@ -177,7 +177,7 @@ func TestPermissions_Files(t *testing.T) {
 		}
 	}
 
-	if !p.allowsPath("read", dir+"/in/maggie.toml") || p.allowsPath("read", dir+"/in/.maggie/node.key") || p.allowsPath("read", dir+"/out/one") {
+	if !p.allowsPath("read", dir+"/in/maggie.toml") || !p.allowsPath("read", dir+"/in/.maggie/deps/x") || p.allowsPath("read", dir+"/out/one") {
 		t.Error("reading")
 	}
 	p.Allow("write", "in/maggie.toml")

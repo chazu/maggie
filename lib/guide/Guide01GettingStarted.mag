@@ -137,7 +137,6 @@ Guide01GettingStarted subclass: Object
   - **Classes** -- defining your own types and traits
   - **Concurrency** -- channels, processes, synchronization
   - **Modules** -- namespaces and project structure
-  - **Distribution** -- processes, channels and blocks on other machines
   """
   method: s06_whatNext [
       ^nil

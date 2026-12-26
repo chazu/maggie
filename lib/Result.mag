@@ -1,7 +1,7 @@
 """
 What something that may fail answers: a `Success` with a value, or a `Failure`
-with an error, usually a String. Reading a file, parsing input and talking to
-another machine answer Results. Mistakes in the program signal an Error instead.
+with an error, usually a String. Reading a file, parsing input and asking a web
+server answer Results. Mistakes in the program signal an Error instead.
 
 ```test
 (Success with: 42) value >>> 42

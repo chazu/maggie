@@ -1,6 +1,5 @@
 """
-The outcome of something that is under way: a request made with
-`asyncSend:with:`, or a block that runs on another node (`forkOn:`).
+The reply to a request made with `asyncSend:with:`, which may be under way.
 
 ```test
 worker := [[| m | m := Process receive. m reply: m payload * 2] repeat] fork.
@@ -13,13 +12,13 @@ worker terminate
 Future subclass: Object
 
   """
-  Wait for the outcome and answer it, or signal it if it is an exception: the one
-  that ended the block, or a `RemoteError` if there is no reply.
+  Wait for the outcome and answer it, or signal it if it is an exception: a
+  `NoReply` if there will be no reply.
 
   ```test
   lazy := ['done'] fork.
   lazy wait.
-  [(lazy asyncSend: #hello with: nil) await] on: RemoteError do: [:e | e messageText] >>> 'the process has ended'
+  [(lazy asyncSend: #hello with: nil) await] on: NoReply do: [:e | e messageText] >>> 'the process has ended'
   ```
   """
   method: await ! <Process> [ <primitive> ]

@@ -24,7 +24,7 @@ func (i *Interpreter) signalRestrictedGlobal(name, accessKind string) {
 // name, as seen from the method running in frame (its class and superclasses),
 // or nil. The compiler emits a free name — class variable or global — as a
 // global access; class variables are resolved here, at run time, so every
-// compile path (pipeline, live coding, another node, trait methods cloned into
+// compile path (pipeline, live coding, trait methods cloned into
 // a host class) gets them without threading class context through each one.
 func frameClassVarOwner(frame *CallFrame, name string) *Class {
 	m := frame.Method

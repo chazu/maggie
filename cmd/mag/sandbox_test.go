@@ -19,7 +19,7 @@ import (
 // the network or other processes, and adds it to sandboxGlobals.
 func TestSandboxedClasses(t *testing.T) {
 	const want = "ChildSpec CliError Command Ed25519 EnvBinding ExternalProcess File Flag " +
-		"HttpClient HttpRequest HttpResponse HttpServer Identity Node Output " +
+		"HttpClient HttpRequest HttpResponse HttpServer Identity Output " +
 		"SSEConnection Signal SocketConnection Supervisor System UnixSocketClient UnixSocketServer"
 	vmInst := newTestVM(t)
 	method, err := vmInst.Compile(`doIt | inside |
@@ -79,7 +79,18 @@ func TestSandboxEscapes(t *testing.T) {
 		"dependents":              {"[3 addDependent: 4] forkSandboxed wait", "RestrictedGlobal"},
 		"dependents of ours":      {"[Point release] forkSandboxed wait", "RestrictedGlobal"},
 		"a sandbox in it":         {"[(Sandbox new allow: #('File')) evaluate: '3'] forkSandboxed wait", "File"},
-		"less restricted":         {"[([File] forkRestricted: #('Node')) wait] forkSandboxed wait", "RestrictedGlobal"},
+		"less restricted":         {"[([File] forkRestricted: #('System')) wait] forkSandboxed wait", "RestrictedGlobal"},
+		"going on regardless":     {"[[Integer compileAndInstall: 'method: isZero [ ^#zork ]'] on: Error do: [:e | e resignalAs: Notification new]. 3 isZero] forkSandboxed wait", "IllegalResumeAttempt"},
+		"for ever":                {"(Sandbox new time: 300; evaluate: '[1 / 0] on: Exception do: [:e | e resignalAs: Error new]')", "LimitExceeded"},
+		"reading regardless":      {"[[Toml decodeFile: 'secret.toml'] on: RestrictedGlobal do: [:e | e resignalAs: Warning new]] forkSandboxed wait", "IllegalResumeAttempt"},
+		"another File":            {"[Compiler setGlobal: #File to: 3. Toml decodeFile: 'secret.toml'] forkSandboxed wait", "RestrictedGlobal"},
+		"the class of an object":  {"| p | p := ExternalProcess command: 'true'. [p class run: 'touch' args: #('escaped')] forkSandboxed wait", "RestrictedGlobal"},
+		"a new one of its class":  {"| p | p := ExternalProcess command: 'true'. [(p class command: 'touch' args: #('escaped')) start] forkSandboxed wait", "RestrictedGlobal"},
+		"instance variables":      {"| s | s := Sandbox new. [s instVarAt: 1] forkSandboxed wait", "RestrictedGlobal"},
+		"setting them":            {"| s | s := 1/2. [s instVarAt: 1 put: 99] forkSandboxed wait", "RestrictedGlobal"},
+		"becoming something":      {"| s | s := Sandbox new. [s become: Object new] forkSandboxed wait", "RestrictedGlobal"},
+		"variables of a method":   {"[[Array new: -1] on: Error do: [:e | e signalerContext receiver]] forkSandboxed wait", "RestrictedGlobal"},
+		"and of its caller":       {"[[Array new: -1] on: Error do: [:e | e signalerContext tempAt: 1]] forkSandboxed wait", "RestrictedGlobal"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := evaluate(t, newTestVM(t), test.program); !strings.Contains(got, test.want) {
@@ -112,7 +123,6 @@ func TestSandboxedEffects(t *testing.T) {
 	harmless := []string{"Compiler class>>evaluate:", "Compiler class>>evaluate:in:", "Compiler class>>evaluate:withLocals:",
 		"Compiler class>>setGlobal:to:"}
 	prints := []string{"print", "println", "help", "help:"} // a sandbox limits how much
-	given := []string{"RemoteChannel", "RemoteProcess"}
 
 	v := newTestVM(t)
 	visible := strings.Fields(strings.Trim(evaluate(t, v, "([(Object allClasses collect: [:c | c name])] forkSandboxed wait) inject: '' into: [:a :b | a, ' ', b]"), "'"))
@@ -127,7 +137,7 @@ func TestSandboxedEffects(t *testing.T) {
 			t.Fatal(file)
 		}
 		for _, c := range sf.Classes {
-			if !slices.Contains(visible, c.Name) || slices.Contains(given, c.Name) {
+			if !slices.Contains(visible, c.Name) {
 				continue
 			}
 			for side, methods := range [][]*compiler.MethodDef{c.Methods, c.ClassMethods} {
@@ -150,9 +160,6 @@ func TestSandboxedEffects(t *testing.T) {
 					args := make([]string, len(m.Parameters))
 					for i := range args {
 						args[i] = "'x'"
-						if i < len(m.ParamTypes) && m.ParamTypes[i] != nil && m.ParamTypes[i].Name == "Node" || m.Parameters[i] == "node" {
-							args[i] = "Node loopback"
-						}
 					}
 					program := fmt.Sprintf("[%s perform: #%s withArguments: {%s}] forkSandboxed wait", receiver, m.Selector, strings.Join(args, ". "))
 					tried++
