@@ -1,0 +1,19 @@
+namespace: 'Site'
+
+Report subclass: Object
+  instanceVars: written problems mutex
+
+  "What a build did. The processes that make the pages share it."
+  method: initialize [
+      written := 0.
+      problems := OrderedCollection new.
+      mutex := Mutex new
+  ]
+
+  method: wrote: path [ mutex critical: [written := written + 1] ]
+
+  method: problem: aString [ mutex critical: [problems add: aString] ]
+
+  method: written [ ^mutex critical: [written] ]
+
+  method: problems [ ^mutex critical: [problems sorted] ]

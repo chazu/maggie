@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"slices"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -365,7 +366,7 @@ func (d *decoder) value() Value {
 			panic(errTruncated)
 		}
 		d.b = d.b[size:]
-		return FromSmallInt(n)
+		return d.vm.registry.NewIntegerValue(n)
 	case dataBigInteger:
 		negative := d.byte() != 0
 		i := new(big.Int).SetBytes([]byte(d.string()))
@@ -384,7 +385,11 @@ func (d *decoder) value() Value {
 		}
 		return FromFloat64(f)
 	case dataCharacter:
-		return FromCharacter(rune(min(d.uvarint(), 0x10FFFF)))
+		r := rune(min(d.uvarint(), 0x10FFFF))
+		if !utf8.ValidRune(r) {
+			r = utf8.RuneError
+		}
+		return FromCharacter(r)
 	case dataSymbol:
 		return d.vm.Symbols.SymbolValue(d.string())
 	case dataString:

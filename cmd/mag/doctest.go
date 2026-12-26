@@ -299,32 +299,38 @@ func isSmalltalkCommentOnly(s string) bool {
 
 // doctestStatements splits a block into its statements. Each starts on a line
 // of its own and goes on over the lines that are indented further, or that
-// close its brackets.
+// close its brackets or a string.
 func doctestStatements(content string) []string {
 	var out []string
 	first, depth := 0, 0
+	var quote byte // the one that is open where the line starts
 	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
-		if len(out) > 0 && (depth > 0 || indent > first) {
+		switch {
+		case quote != 0: // what is in a string counts as it is
+			trimmed = strings.TrimPrefix(line, strings.Repeat(" ", min(first, indent)))
 			out[len(out)-1] += "\n" + trimmed
-		} else {
+		case trimmed == "":
+			continue
+		case len(out) > 0 && (depth > 0 || indent > first):
+			out[len(out)-1] += "\n" + trimmed
+		default:
 			out = append(out, trimmed)
 			first, depth = indent, 0
 		}
-		depth += openBrackets(trimmed)
+		var n int
+		n, quote = openBrackets(trimmed, quote)
+		depth += n
 	}
 	return out
 }
 
 // openBrackets counts the brackets that a line opens, less those it closes,
-// outside strings, comments and characters.
-func openBrackets(line string) int {
+// outside strings, comments and characters. It starts within quotes if quote
+// is not 0, and answers what it ends in.
+func openBrackets(line string, quote byte) (int, byte) {
 	n := 0
-	var quote byte
 	for i := 0; i < len(line); i++ {
 		switch c := line[i]; {
 		case quote != 0:
@@ -341,7 +347,7 @@ func openBrackets(line string) int {
 			n--
 		}
 	}
-	return n
+	return n, quote
 }
 
 // parseDoctestAssertions extracts assertion lines (containing >>>) and setup

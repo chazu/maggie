@@ -1,0 +1,281 @@
+"""
+A text in Markdown: headings, paragraphs, lists, quotes, tables, code and rules,
+and in them emphasis, code, links and images.
+
+HTML in the text is no part of that and appears as it was typed, so that a text
+from anybody can be shown to anybody.
+
+```test
+(Document on: 'Some *very* `old` tricks') html >>> '<p>Some <em>very</em> <code>old</code> tricks</p>
+'
+(Document on: '# One
+## Two') headings >>> #(#(1 'One' 'one') #(2 'Two' 'two'))
+```
+"""
+Document subclass: Object
+  instanceVars: lines position out headings ids linkBlock
+
+  classMethod: on: aString <String> [ ^self new setLines: aString lines ]
+
+  method: setLines: aCollection [ lines := aCollection ]
+
+  "Change where links lead to: aBlock gets what the text says and answers that."
+  method: links: aBlock [ linkBlock := aBlock ]
+
+  method: html ^<String> [
+      headings := OrderedCollection new.
+      ids := Set new.
+      ^self blocks: lines
+  ]
+
+  "An Array of the level, text and id of each heading."
+  method: headings ^<Array> [
+      headings ifNil: [self html].
+      ^headings asArray
+  ]
+
+  # --- Blocks ---
+
+  "The HTML of some lines. A quote or an item of a list has lines of its own."
+  method: blocks: someLines [
+      | outerLines outerPosition outerOut |
+      outerLines := lines.
+      outerPosition := position.
+      outerOut := out.
+      lines := someLines.
+      position := 1.
+      out := WriteStream on: ''.
+      ^[
+        [self atEnd] whileFalse: [self block].
+        out contents
+      ] ensure: [
+        lines := outerLines.
+        position := outerPosition.
+        out := outerOut
+      ]
+  ]
+
+  method: block [
+      | line |
+      line := self line trimSeparators.
+      line isEmpty ifTrue: [^self advance].
+      (line beginsWith: '```') ifTrue: [^self code].
+      (self isHeading: line) ifTrue: [^self heading: line].
+      (self isRule: line) ifTrue: [
+        out << '<hr>'; nl.
+        ^self advance
+      ].
+      (line beginsWith: '>') ifTrue: [^self quote].
+      (self markerIn: self line) ifNotNil: [^self list].
+      self isTable ifTrue: [^self table].
+      self paragraph
+  ]
+
+  method: code [
+      | language fence |
+      fence := self indentOf: self line.
+      language := (self line trimSeparators copyFrom: 4) trimSeparators.
+      out << '<pre><code'.
+      language isEmpty ifFalse: [out << ' class="language-' << (self escape: language) << '"'].
+      out << '>'.
+      self advance.
+      [self atEnd or: [self line trimSeparators beginsWith: '```']] whileFalse: [
+        out << (self escape: (self line copyFrom: (fence min: (self indentOf: self line)) + 1)); nl.
+        self advance
+      ].
+      self advance.
+      out << '</code></pre>'; nl
+  ]
+
+  method: isHeading: line [ ^line matchesRegex: '^#{1,6} ' ]
+
+  method: heading: line [
+      | level text id |
+      level := (line indexOf: $ ) - 1.
+      text := (line copyFrom: level + 1) trimSeparators.
+      id := self idFor: text.
+      headings add: {level. text. id}.
+      out << '<h' << level << ' id="' << id << '">' << (self inline: text) << '</h' << level << '>'; nl.
+      self advance
+  ]
+
+  "An id that no other heading has."
+  method: idFor: text [
+      | words id n |
+      words := (text asLowercase collect: [:c | (c isLetter or: [c isDigit]) ifTrue: [c] ifFalse: [$ ]]) substrings.
+      id := words isEmpty ifTrue: ['section'] ifFalse: [words join: '-'].
+      n := 1.
+      [ids includes: id] whileTrue: [
+        n := n + 1.
+        id := (words join: '-'), '-', n printString
+      ].
+      ^ids add: id
+  ]
+
+  method: isRule: line [ ^line matchesRegex: '^(-{3,}|\*{3,}|_{3,})$' ]
+
+  method: quote [
+      | quoted |
+      quoted := OrderedCollection new.
+      [self atEnd or: [(self line trimSeparators beginsWith: '>') not]] whileFalse: [
+        | line |
+        line := self line trimSeparators copyFrom: 2.
+        quoted add: ((line beginsWith: ' ') ifTrue: [line copyFrom: 2] ifFalse: [line]).
+        self advance
+      ].
+      out << '<blockquote>'; nl; << (self blocks: quoted asArray) << '</blockquote>'; nl
+  ]
+
+  "The marker of an item, with the space around it: '- ' or '12. '. Nil if the
+  line starts none."
+  method: markerIn: line [
+      ^((Regex compile: '^\s*([-*+]|[0-9]+\.)\s+') value findIn: line)
+  ]
+
+  method: list [
+      | indent tag |
+      indent := self indentOf: self line.
+      tag := (self markerIn: self line) trimSeparators last = $. ifTrue: ['ol'] ifFalse: ['ul'].
+      out << '<' << tag << '>'; nl.
+      [self atEnd not and: [(self indentOf: self line) = indent and: [(self markerIn: self line) notNil]]]
+          whileTrue: [self item].
+      out << '</' << tag << '>'; nl
+  ]
+
+  "An item goes on as long as its lines are indented as its text is, or follow it
+  directly."
+  method: item [
+      | width itemLines loose html |
+      width := (self markerIn: self line) size.
+      itemLines := OrderedCollection with: (self line copyFrom: width + 1).
+      loose := false.
+      self advance.
+      [self itemGoesOn: width] whileTrue: [
+        self line trimSeparators isEmpty ifTrue: [loose := true].
+        itemLines add: (self line copyFrom: ((self indentOf: self line) min: width) + 1).
+        self advance
+      ].
+      html := self blocks: itemLines asArray.
+      loose ifFalse: [html := self withoutParagraph: html].
+      out << '<li>' << html trimSeparators << '</li>'; nl
+  ]
+
+  method: itemGoesOn: width [
+      | next |
+      self atEnd ifTrue: [^false].
+      self line trimSeparators isEmpty ifFalse: [
+        ^(self indentOf: self line) >= width or: [(self startsBlock: self line) not]
+      ].
+      next := position + 1.
+      [next <= lines size and: [(lines at: next) trimSeparators isEmpty]] whileTrue: [next := next + 1].
+      ^next <= lines size and: [(self indentOf: (lines at: next)) >= width]
+  ]
+
+  method: withoutParagraph: html [
+      | end |
+      (html beginsWith: '<p>') ifFalse: [^html].
+      end := html indexOfSubstring: '</p>'.
+      ^(html copyFrom: 4 to: end - 1), (html copyFrom: end + 4)
+  ]
+
+  method: isTable [
+      ^(self line includes: $|) and: [
+        position < lines size and: [(lines at: position + 1) trimSeparators matchesRegex: '^\|?(\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?$']
+      ]
+  ]
+
+  method: table [
+      | alignments |
+      alignments := (self cellsOf: (lines at: position + 1)) collect: [:cell |
+        (cell endsWith: ':')
+            ifTrue: [(cell beginsWith: ':') ifTrue: ['center'] ifFalse: ['right']]
+            ifFalse: ['']
+      ].
+      out << '<table>'; nl.
+      self row: 'th' alignments: alignments.
+      self advance.
+      [self atEnd or: [(self line includes: $|) not]] whileFalse: [self row: 'td' alignments: alignments].
+      out << '</table>'; nl
+  ]
+
+  method: row: tag alignments: alignments [
+      out << '<tr>'.
+      (self cellsOf: self line) keysAndValuesDo: [:i :cell |
+        | alignment |
+        alignment := alignments at: i ifAbsent: [''].
+        out << '<' << tag.
+        alignment isEmpty ifFalse: [out << ' style="text-align: ' << alignment << '"'].
+        out << '>' << (self inline: cell) << '</' << tag << '>'
+      ].
+      out << '</tr>'; nl.
+      self advance
+  ]
+
+  "A | in code, or after a backslash, does not end a cell."
+  method: cellsOf: line [
+      | cells cell inCode in |
+      cells := OrderedCollection new.
+      cell := WriteStream on: ''.
+      inCode := false.
+      in := line trimSeparators readStream.
+      in peekFor: $|.
+      [in atEnd] whileFalse: [
+        | c |
+        c := in next.
+        c = $` ifTrue: [inCode := inCode not].
+        (c = $\ and: [in peek = $|])
+            ifTrue: [cell nextPut: in next]
+            ifFalse: [
+              (c = $| and: [inCode not])
+                  ifTrue: [
+                    cells add: cell contents trimSeparators.
+                    cell := WriteStream on: ''
+                  ]
+                  ifFalse: [cell nextPut: c]
+            ]
+      ].
+      cell isEmpty ifFalse: [cells add: cell contents trimSeparators].
+      ^cells asArray
+  ]
+
+  method: paragraph [
+      | text |
+      text := OrderedCollection with: self line trimSeparators.
+      self advance.
+      [self atEnd or: [self startsBlock: self line]] whileFalse: [
+        text add: self line trimSeparators.
+        self advance
+      ].
+      out << '<p>' << (self inline: (text join: String lf)) << '</p>'; nl
+  ]
+
+  "Whether a line ends the paragraph before it."
+  method: startsBlock: aLine [
+      | line |
+      line := aLine trimSeparators.
+      ^line isEmpty or: [
+        (line beginsWith: '```') or: [
+          (line beginsWith: '>') or: [
+            (self isHeading: line) or: [(self isRule: line) or: [(self markerIn: aLine) notNil]]
+          ]
+        ]
+      ]
+  ]
+
+  method: atEnd [ ^position > lines size ]
+
+  method: line [ ^lines at: position ]
+
+  method: advance [ position := position + 1 ]
+
+  method: indentOf: line [
+      | n |
+      n := 0.
+      [n < line size and: [(line at: n + 1) = $ ]] whileTrue: [n := n + 1].
+      ^n
+  ]
+
+  # --- In a line ---
+  method: inline: text [ ^(Inline on: text links: linkBlock) html ]
+
+  method: escape: text [ ^Inline escape: text ]

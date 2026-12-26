@@ -1,0 +1,71 @@
+namespace: 'Site'
+
+Main subclass: Object
+
+  classMethod: start [
+      | root |
+      root := Cli::Command named: 'site' doc: 'Make a website out of Markdown files'.
+      root addSubcommand: self buildCommand.
+      root addSubcommand: self serveCommand.
+      root setArgs: System args.
+      ^[root execute] on: Cli::CliError do: [:e | 1]
+  ]
+
+  classMethod: buildCommand [
+      | command |
+      command := self command: 'build' doc: 'Write the pages, once'.
+      ^command run: [:args |
+        (self generatorFor: command)
+            onSuccess: [:generator | self report: generator build]
+            onFailure: [:reason | self fail: reason]
+      ]
+  ]
+
+  classMethod: serveCommand [
+      | command |
+      command := self command: 'serve' doc: 'Show the pages in a browser, and write them again when something changes'.
+      command flag: 'port' type: #int default: 8080 doc: 'Where to listen'.
+      ^command run: [:args |
+        (self generatorFor: command)
+            onSuccess: [:generator |
+              | server |
+              server := Server on: generator folder: (command flagValue: 'out') port: (command flagValue: 'port').
+              server start
+                  onSuccess: [:url |
+                    ('The site is at ', url) println.
+                    server watch: [:report | self report: report]
+                  ]
+                  onFailure: [:reason | self fail: reason]
+            ]
+            onFailure: [:reason | self fail: reason]
+      ]
+  ]
+
+  classMethod: command: name doc: aString [
+      | command |
+      command := Cli::Command named: name doc: aString.
+      command flag: 'from' type: #string default: 'content' doc: 'The folder with the Markdown files'.
+      command flag: 'out' type: #string default: 'public' doc: 'The folder for the site'.
+      ^command
+  ]
+
+  classMethod: generatorFor: command [
+      | out |
+      out := command flagValue: 'out'.
+      ^(File createDirectory: out) then: [:path |
+        (File directory: (command flagValue: 'from')) then: [:source |
+          (File directory: out) then: [:target | Success with: (Generator from: source readOnly to: target)]
+        ]
+      ]
+  ]
+
+  classMethod: report: aReport [
+      aReport problems do: [:each | each println].
+      (aReport written printString, ' files written, ', aReport problems size printString, ' problems') println.
+      ^aReport problems isEmpty ifTrue: [0] ifFalse: [1]
+  ]
+
+  classMethod: fail: reason [
+      reason println.
+      ^1
+  ]

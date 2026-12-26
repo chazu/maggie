@@ -1,0 +1,116 @@
+namespace: 'Site'
+
+"""
+`mag test` builds the pages in `content`, and pages that have something wrong, in a
+folder of its own.
+"""
+Tests subclass: Object
+  instanceVars: failures
+
+  classMethod: run [ ^self new run ]
+
+  method: run [
+      failures := 0.
+      self testMarkdown.
+      self withFolder: [:folder | self testContent: folder].
+      self withFolder: [:folder | self testProblems: folder].
+      self withFolder: [:folder | self testServer: folder].
+      failures = 0 ifTrue: ['All pages are fine.' println].
+      ^failures
+  ]
+
+  method: withFolder: aBlock [
+      | path |
+      path := 'public/test'.
+      File deleteAll: path.
+      File createDirectory: path.
+      ^[aBlock value: (File directory: path) value] ensure: [File deleteAll: path]
+  ]
+
+  method: expect: expected from: aBlock [
+      | got |
+      got := [aBlock value] on: Error do: [:e | e description].
+      got = expected ifFalse: [
+        failures := failures + 1.
+        ('expected ', expected printString, String lf, '     got ', got printString) println
+      ]
+  ]
+
+  method: testMarkdown [
+      {'' -> ''.
+        'a' -> '<p>a</p>'.
+        'a_b_c _d_ **e *f* g**' -> '<p>a_b_c <em>d</em> <strong>e <em>f</em> g</strong></p>'.
+        '2 * 3 * 4' -> '<p>2 * 3 * 4</p>'.
+        '**not closed' -> '<p>**not closed</p>'.
+        '`` a`b `` \*c\*' -> '<p><code>a`b</code> *c*</p>'.
+        '<b>' -> '<p>&lt;b&gt;</p>'.
+        '[a](b) [c] ![d](e.png)' -> '<p><a href="b">a</a> [c] <img src="e.png" alt="d"></p>'.
+        '[x](javascript:alert) [y]( JavaScript:alert) [z](data:text/html,x)'
+            -> '<p><a href="#">x</a> <a href="#">y</a> <a href="#">z</a></p>'.
+        '[x](a"onclick="b)' -> '<p><a href="a&quot;onclick=&quot;b">x</a></p>'.
+        '<https://example.com/?a&b>' -> '<p><a href="https://example.com/?a&amp;b">https://example.com/?a&amp;b</a></p>'} do: [:case |
+          self expect: case value from: [(Markdown::Document on: case key) html trimSeparators]
+        ].
+      self expect: #('a' 'a-2' 'section') from: [((Markdown::Document on: '# A
+# a
+# !') headings collect: [:each | each at: 3])].
+      self expect: '<ul>
+<li>a
+<ul>
+<li>b</li>
+</ul></li>
+<li><p>c</p>
+<p>d</p></li>
+</ul>
+' from: [(Markdown::Document on: '- a
+  - b
+- c
+
+  d') html]
+  ]
+
+  method: testContent: folder [
+      | report index |
+      report := (Generator from: (File directory: 'content') value readOnly to: folder) build.
+      self expect: #() from: [report problems asArray].
+      self expect: 4 from: [report written].
+      index := (folder readFileContents: 'index.html') value.
+      self expect: true from: [index includesSubstring: '<a href="notes/markdown.html#tables">'].
+      self expect: true from: [index includesSubstring: '<p>3 pages</p>'].
+      self expect: true from: [(index indexOfSubstring: '2026-12-24') < (index indexOfSubstring: '2026-12-20')].
+      self expect: true from: [
+        (folder readFileContents: 'notes/markdown.html') value includesSubstring: '&lt;script&gt;'
+      ]
+  ]
+
+  method: testProblems: folder [
+      | source |
+      folder createDirectory: 'in'; createDirectory: 'out'.
+      source := (folder directory: 'in') value.
+      source writeFileContents: 'a.md' contents: '[gone](gone.md)'; writeFileContents: 'template.html' contents: '{{ File }}'.
+      self
+          expect: #('a.md: there is no gone.md to link to' 'a.md: {{ File }}: RestrictedGlobal: access to restricted global ''File'' (read) from a restricted process')
+          from: [(Generator from: source to: (folder directory: 'out') value) build problems asArray]
+  ]
+
+  method: testServer: folder [
+      | server url builds |
+      server := Server on: (Generator from: (File directory: 'content') value readOnly to: folder) folder: 'public/test' port: 0.
+      url := server start value.
+      builds := 0.
+      [server watch: [:report | builds := builds + 1]] fork.
+      self expect: true from: [
+        | page |
+        page := ''.
+        100 timesRepeat: [
+          (page includesSubstring: 'EventSource') ifFalse: [
+            Process sleep: 20.
+            page := (HttpClient new get: url, 'notes/templates.html') onSuccess: [:r | r body] onFailure: [:e | '']
+          ]
+        ].
+        page includesSubstring: 'EventSource'
+      ].
+      Process sleep: 700.
+      self expect: 1 from: [builds].
+      server stop
+  ]

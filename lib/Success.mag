@@ -107,3 +107,22 @@ Success subclass: Result
   ```
   """
   method: printOn: aStream [ aStream nextPutAll: 'Success('; print: self value; nextPut: $) ]
+
+  """
+  Answer whether other is a Success with an equal value.
+
+  ```test
+  (Success with: 'a') = (Success with: 'a') >>> true
+  (Success with: 'a') = (Success with: 'b') >>> false
+  ```
+  """
+  method: = other <Object> ^<Boolean> [ ^self class == other class and: [self value = other value] ]
+
+  """
+  Equal Results have equal hashes.
+
+  ```test
+  (Success with: 'a') hash = (Success with: 'a') hash >>> true
+  ```
+  """
+  method: hash ^<Integer> [ ^self value hash ]

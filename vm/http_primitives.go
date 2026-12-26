@@ -246,6 +246,15 @@ func (c *SSEConnectionObject) send(evt sseEvent) bool {
 	}
 }
 
+// close ends the connection. What was sent before still goes out.
+func (c *SSEConnectionObject) close() {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if !c.closed.Swap(true) {
+		close(c.eventCh)
+	}
+}
+
 type sseEvent struct {
 	event string // SSE event type (optional)
 	data  string // SSE data payload
@@ -360,10 +369,16 @@ func (vm *VM) registerHttpPrimitives() {
 				done:    r.Context().Done(),
 			}
 
-			// Run the Maggie handler block on this request goroutine with its
-			// own registered interpreter (the VM's structures are safe for
-			// concurrent dispatch; only interpreter stacks are per-goroutine).
-			func() {
+			// The handler runs while its events are sent, as it may not end
+			// before the client goes, or send more than fits in eventCh.
+			go func() {
+				defer func() {
+					if rec := recover(); rec != nil {
+						text, _ := FormatUnhandledPanic(v, rec)
+						fmt.Fprintf(os.Stderr, "%s %s: %s\n", r.Method, r.URL.Path, text)
+						conn.close()
+					}
+				}()
 				interp := v.newRequestInterpreter()
 				v.registerInterpreter(interp)
 				defer v.unregisterInterpreter()
@@ -381,9 +396,9 @@ func (vm *VM) registerHttpPrimitives() {
 						return // channel closed via conn close
 					}
 					if evt.event != "" {
-						fmt.Fprintf(w, "event: %s\n", evt.event)
+						fmt.Fprintf(w, "event: %s\n", strings.NewReplacer("\n", " ", "\r", " ").Replace(evt.event))
 					}
-					for _, line := range strings.Split(evt.data, "\n") {
+					for _, line := range strings.Split(strings.ReplaceAll(evt.data, "\r", "\n"), "\n") {
 						fmt.Fprintf(w, "data: %s\n", line)
 					}
 					fmt.Fprint(w, "\n")
@@ -799,11 +814,7 @@ func (vm *VM) registerHttpPrimitives() {
 		if conn == nil {
 			return recv
 		}
-		conn.sendMu.Lock()
-		if !conn.closed.Swap(true) {
-			close(conn.eventCh)
-		}
-		conn.sendMu.Unlock()
+		conn.close()
 		return recv
 	})
 

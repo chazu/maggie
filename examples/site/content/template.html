@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{{ page at: #title }}</title>
+<link rel="stylesheet" href="{{ root }}style.css">
+<nav><a href="{{ root }}index.html">Home</a></nav>
+<main>
+{{{ content }}}
+</main>
+<footer>
+  <h2>Latest</h2>
+  <ul>
+  {{{ (((pages reject: [:p | (p at: #date) isEmpty]) asOrderedCollection asArray)
+        collect: [:p | '<li><a href="', root, (p at: #url), '">', (p at: #title), '</a> ', (p at: #date), '</li>']) join: '' }}}
+  </ul>
+  <p>{{ pages size }} pages</p>
+</footer>
+</html>

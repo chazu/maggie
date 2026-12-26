@@ -154,6 +154,7 @@ func (vm *VM) registerSequencePrimitives() {
 	// primJoin: answers a String of the elements' display strings.
 	c.AddMethod1(s, "primJoin:", func(v *VM, recv, separator Value) Value {
 		var sb strings.Builder
+		used := tally{vm: v}
 		sep := v.getStringLike(separator)
 		for i, e := range v.collectionElements("join:", recv) {
 			if i > 0 {
@@ -162,7 +163,9 @@ func (vm *VM) registerSequencePrimitives() {
 			if !IsStringValue(e) && !e.IsSymbol() && !IsCharacterValue(e) {
 				e = v.Send(e, "displayString", nil)
 			}
-			sb.WriteString(v.getStringLike(e))
+			text := v.getStringLike(e)
+			used.add(len(sep) + len(text))
+			sb.WriteString(text)
 		}
 		return v.registry.NewStringValue(sb.String())
 	})

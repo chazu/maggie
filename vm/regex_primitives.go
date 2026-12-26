@@ -3,6 +3,10 @@ package vm
 import (
 	"reflect"
 	"regexp"
+	"regexp/syntax"
+	"strings"
+	"sync"
+	"unsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -47,12 +51,14 @@ func (vm *VM) registerRegexClassMethods(regexClass *Class) {
 		}
 		pattern := v.stringArg("compile:", 1, patternVal)
 
+		size := v.reserveRegex(pattern)
 		re, err := regexp.Compile(pattern)
 		if err != nil {
 			return v.newFailureResult("Regex compile error: " + err.Error())
 		}
 
 		obj := &RegexObject{re: re, pattern: pattern}
+		allocated(unsafe.Pointer(obj), size)
 		val, regErr := v.RegisterGoObject(obj)
 		if regErr != nil {
 			return v.newFailureResult("Cannot register Regex: " + regErr.Error())
@@ -113,6 +119,7 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 			return v.NewArrayWithElements(nil)
 		}
 		s := v.stringArg("findAllIn:", 1, strVal)
+		v.reserveMatches(ro.re, s, pieceOfMatch)
 		matches := ro.re.FindAllString(s, -1)
 		if matches == nil {
 			return v.NewArrayWithElements(nil)
@@ -132,8 +139,9 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 		}
 		s := v.stringArg("replaceIn:with:", 1, strVal)
 		repl := v.stringArg("replaceIn:with:", 2, replVal)
-		result := ro.re.ReplaceAllString(s, repl)
-		return v.registry.NewStringValue(result)
+		each := strings.Count(repl, "$")
+		v.reserveMatches(ro.re, s, func(match string) int { return len(repl) + each*len(match) })
+		return v.registry.NewStringValue(ro.re.ReplaceAllString(s, repl))
 	})
 
 	// split: string — split string by pattern, returns Array of strings
@@ -143,6 +151,7 @@ func (vm *VM) registerRegexInstanceMethods(regexClass *Class) {
 			return v.NewArrayWithElements(nil)
 		}
 		s := v.stringArg("split:", 1, strVal)
+		v.reserveMatches(ro.re, s, pieceOfMatch)
 		parts := ro.re.Split(s, -1)
 		values := make([]Value, len(parts))
 		for i, p := range parts {
@@ -183,7 +192,7 @@ func (vm *VM) registerStringRegexMethods() {
 
 	// matchesRegex: pattern — test if string matches a regex pattern string
 	c.AddMethod1(vm.Selectors, "matchesRegex:", func(v *VM, recv Value, pattern Value) Value {
-		re, err := regexp.Compile(v.stringArg("matchesRegex:", 1, pattern))
+		re, err := v.regex(v.stringArg("matchesRegex:", 1, pattern))
 		if err != nil {
 			return v.SignalPrimitiveError("matchesRegex:", err.Error())
 		}
@@ -191,15 +200,91 @@ func (vm *VM) registerStringRegexMethods() {
 	})
 
 	c.AddMethod1(vm.Selectors, "splitRegex:", func(v *VM, recv Value, pattern Value) Value {
-		re, err := regexp.Compile(v.stringArg("splitRegex:", 1, pattern))
+		re, err := v.regex(v.stringArg("splitRegex:", 1, pattern))
 		if err != nil {
 			return v.SignalPrimitiveError("splitRegex:", err.Error())
 		}
-		parts := re.Split(v.getStringLike(recv), -1)
+		text := v.getStringLike(recv)
+		v.reserveMatches(re, text, pieceOfMatch)
+		parts := re.Split(text, -1)
 		values := make([]Value, len(parts))
 		for i, part := range parts {
 			values[i] = v.registry.NewStringValue(part)
 		}
 		return v.NewArrayWithElements(values)
 	})
+}
+
+// maxKeptRegexes and maxKeptPattern limit what regex keeps.
+const maxKeptRegexes, maxKeptPattern = 200, 200
+
+// regexCache has the patterns that Strings were matched with, compiled.
+type regexCache struct {
+	mu   sync.Mutex
+	kept map[string]*regexp.Regexp
+}
+
+// regex compiles a pattern, or answers what it became the last time.
+func (vm *VM) regex(pattern string) (*regexp.Regexp, error) {
+	c := &vm.regexes
+	c.mu.Lock()
+	re := c.kept[pattern]
+	c.mu.Unlock()
+	if re != nil {
+		return re, nil
+	}
+	vm.reserveRegex(pattern)
+	re, err := regexp.Compile(pattern)
+	// a{1000} takes much more memory than it looks.
+	if err == nil && len(pattern) <= maxKeptPattern && !strings.Contains(pattern, "{") {
+		c.mu.Lock()
+		if c.kept == nil || len(c.kept) >= maxKeptRegexes {
+			c.kept = map[string]*regexp.Regexp{}
+		}
+		c.kept[pattern] = re
+		c.mu.Unlock()
+	}
+	return re, err
+}
+
+// reserveRegex makes sure that a sandbox has room for a pattern when it is compiled,
+// and answers how much that takes. Without a sandbox it answers 0.
+func (vm *VM) reserveRegex(pattern string) int {
+	if vm.currentBudget() == nil {
+		return 0
+	}
+	vm.reserve(200 * int64(len(pattern)))
+	parsed, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return 0
+	}
+	program, err := syntax.Compile(parsed.Simplify())
+	if err != nil {
+		return 0
+	}
+	size := 0
+	for i := range program.Inst {
+		size += int(unsafe.Sizeof(program.Inst[i])) + 4*len(program.Inst[i].Rune)
+	}
+	vm.reserve(int64(size))
+	return size
+}
+
+// reserveMatches makes sure that a sandbox has room for what is made of the matches
+// of re in s. Function cost says how much each takes.
+func (vm *VM) reserveMatches(re *regexp.Regexp, s string, cost func(match string) int) {
+	if vm.currentBudget() == nil {
+		return
+	}
+	used := tally{vm: vm}
+	re.ReplaceAllStringFunc(s, func(match string) string {
+		used.add(cost(match))
+		return ""
+	})
+	vm.reserve(used.bytes)
+}
+
+// pieceOfMatch is for a String and its place in an Array and in Go's list.
+func pieceOfMatch(string) int {
+	return int(unsafe.Sizeof(StringObject{})+unsafe.Sizeof(Value{})) + 40
 }

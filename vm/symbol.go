@@ -44,6 +44,7 @@ func (st *SymbolTable) Intern(name string) uint32 {
 	id := uint32(len(st.byID))
 	st.byName[name] = id
 	st.byID = append(st.byID, name)
+	interned(name)
 	return id
 }
 

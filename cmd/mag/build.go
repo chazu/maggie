@@ -244,10 +244,24 @@ func buildTarget(m *manifest.Manifest, target *manifest.ResolvedTarget, verbose 
 		}
 	}
 
-	maggieDir := detectMaggieDir()
 	permissions := map[string][]string{}
 	for kind, names := range m.Permissions {
 		permissions[kind] = names
+	}
+	if len(allGoWrapPkgs) == 0 {
+		image, err := os.ReadFile(imagePath)
+		if err != nil {
+			return err
+		}
+		return attachProgram(target.Output, attachment{
+			Entry: target.Entry, Namespace: m.Project.Namespace, Permissions: permissions, Full: target.Full,
+		}, image)
+	}
+
+	// Go packages have to be compiled into it.
+	maggieDir := detectMaggieDir()
+	if _, err := os.Stat(filepath.Join(maggieDir, "go.mod")); err != nil {
+		return fmt.Errorf("a program with Go packages takes Go and the source of Maggie to build: put that in a folder, and its name in MAGGIE_DIR")
 	}
 
 	if target.Full {

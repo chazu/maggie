@@ -1,0 +1,59 @@
+namespace: 'Site'
+
+"""
+A text with expressions in it. What `{{ 3 + 4 }}` answers appears as text, in which
+no character means anything in HTML; what `{{{ content }}}` does, as it is.
+
+Themes come from anywhere, so the expressions run in a sandbox. They see the names
+that `fill:` gets, and what computes.
+
+```test
+t := Template on: '<b>{{ name }}</b>{{{ name }}}'.
+(t fill: #{#name -> '<i>'}) value >>> '<b>&lt;i&gt;</b><i>'
+(Template on: '{{ File }}') fill: Dictionary new >>> (Failure with: '{{ File }}: RestrictedGlobal: access to restricted global ''File'' (read) from a restricted process')
+```
+"""
+Template subclass: Object
+  instanceVars: parts
+
+  classMethod: on: aString [ ^self new parse: aString ]
+
+  "Parts are Strings, and Associations from an expression to whether it is raw."
+  method: parse: aString [
+      | rest start end raw close |
+      parts := OrderedCollection new.
+      rest := aString.
+      [
+        start := rest indexOfSubstring: '{{'.
+        start > 0
+      ] whileTrue: [
+        raw := (rest copyFrom: start) beginsWith: '{{{'.
+        close := raw ifTrue: ['}}}'] ifFalse: ['}}'].
+        end := (rest copyFrom: start) indexOfSubstring: close.
+        end = 0 ifTrue: [^self error: 'there is no ', close, ' after {{'].
+        parts add: (rest copyFrom: 1 to: start - 1).
+        parts add: (rest copyFrom: start + close size to: start + end - 2) trimSeparators -> raw.
+        rest := rest copyFrom: start + end + close size - 1
+      ].
+      parts add: rest
+  ]
+
+  "Answer a Success with the text, or a Failure that says which expression failed."
+  method: fill: names [
+      | sandbox out |
+      sandbox := Sandbox new time: 5000.
+      names keysAndValuesDo: [:name :value | sandbox give: value as: name].
+      out := WriteStream on: ''.
+      parts do: [:part |
+        part isString ifTrue: [out << part] ifFalse: [
+          (sandbox evaluate: part key)
+              onSuccess: [:value |
+                | text |
+                text := value displayString.
+                out << (part value ifTrue: [text] ifFalse: [Markdown::Inline escape: text])
+              ]
+              onFailure: [:reason | ^Failure with: '{{ ', part key, ' }}: ', reason]
+        ]
+      ].
+      ^Success with: out contents
+  ]

@@ -123,12 +123,12 @@ HttpServer subclass: Object
 
   """
   Send events to clients as they happen. The block gets an SSEConnection and the
-  HttpRequest for each client that connects. The connection stays open after the
-  block has ended, until either side closes it.
+  HttpRequest for each client that connects, and runs in a process of its own. The
+  connection stays open after the block has ended, until either side closes it.
 
   ```example
   server sseRoute: '/clock' handler: [:connection :request |
-      [[connection send: DateTime now printString] whileTrue: [Process sleep: 1000]] fork
+      [connection send: DateTime now printString] whileTrue: [Process sleep: 1000]
   ]
   ```
   """

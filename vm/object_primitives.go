@@ -3,6 +3,7 @@ package vm
 import (
 	"fmt"
 	"strings"
+	"unsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -205,7 +206,7 @@ func (vm *VM) registerObjectPrimitives() {
 		return v.shallowCopy(recv)
 	})
 	c.AddMethod0(vm.Selectors, "deepCopy", func(v *VM, recv Value) Value {
-		return v.deepCopy(recv, map[Value]Value{})
+		return v.deepCopy(recv)
 	})
 
 	c.AddMethod1(vm.Selectors, "become:", func(v *VM, recv Value, arg Value) Value {
@@ -395,37 +396,68 @@ func (vm *VM) shallowCopy(v Value) Value {
 }
 
 // deepCopy copies v and everything it refers to. Objects reachable by more
-// than one path, or from themselves, are copied once, as copies records.
-func (vm *VM) deepCopy(v Value, copies map[Value]Value) Value {
-	if cp, ok := copies[v]; ok {
+// than one path, or from themselves, are copied once. It keeps the objects that it
+// is in the middle of in a list, as Go's stack has a limit that nothing can catch.
+func (vm *VM) deepCopy(v Value) Value {
+	type copying struct {
+		copy  Value
+		parts []Value // copied so far up to next
+		slots int     // how many of the parts are instance variables
+		next  int
+	}
+	copies := map[Value]Value{}
+	var todo []*copying
+	used := tally{vm: vm}
+	copyOf := func(v Value) Value {
+		if cp, ok := copies[v]; ok {
+			return cp
+		}
+		cp := vm.shallowCopy(v)
+		copies[v] = cp
+		if cp == v {
+			return v
+		}
+		c := &copying{copy: cp}
+		if obj := instanceVars(cp); obj != nil {
+			c.parts = obj.AllSlots()
+			c.slots = len(c.parts)
+		}
+		if isListValue(cp) {
+			c.parts = append(c.parts, (*ListObject)(cp.ptr).Snapshot()...)
+		} else if IsDictionaryValue(cp) {
+			for _, e := range (*DictionaryObject)(cp.ptr).Entries() {
+				c.parts = append(c.parts, e.Key, e.Value)
+			}
+		}
+		used.add(256 + len(c.parts)*int(unsafe.Sizeof(Value{})))
+		todo = append(todo, c)
 		return cp
 	}
-	cp := vm.shallowCopy(v)
-	copies[v] = cp
-	if cp == v {
-		return v
-	}
-	if obj := instanceVars(cp); obj != nil {
-		for i, x := range obj.AllSlots() {
-			obj.SetSlot(i, vm.deepCopy(x, copies))
+	result := copyOf(v)
+	for len(todo) > 0 {
+		c := todo[len(todo)-1]
+		if c.next < len(c.parts) {
+			c.parts[c.next] = copyOf(c.parts[c.next])
+			c.next++
+			continue
+		}
+		todo = todo[:len(todo)-1]
+		for i, x := range c.parts[:c.slots] {
+			instanceVars(c.copy).SetSlot(i, x)
+		}
+		// By now the keys of a Dictionary are complete, so that they have the
+		// right hash.
+		if parts := c.parts[c.slots:]; isListValue(c.copy) {
+			(*ListObject)(c.copy.ptr).Replace(parts)
+		} else if IsDictionaryValue(c.copy) {
+			d := (*DictionaryObject)(c.copy.ptr)
+			d.Clear()
+			for i := 0; i < len(parts); i += 2 {
+				d.SetKey(vm, parts[i], parts[i+1])
+			}
 		}
 	}
-	if isListValue(cp) {
-		l := (*ListObject)(cp.ptr)
-		elems := l.Snapshot()
-		for i, x := range elems {
-			elems[i] = vm.deepCopy(x, copies)
-		}
-		l.Replace(elems)
-	} else if IsDictionaryValue(cp) {
-		d := (*DictionaryObject)(cp.ptr)
-		entries := d.Entries()
-		d.Clear()
-		for _, e := range entries {
-			d.SetKey(vm, vm.deepCopy(e.Key, copies), vm.deepCopy(e.Value, copies))
-		}
-	}
-	return cp
+	return result
 }
 
 // perform sends selector (a Symbol or String) to recv with args, first

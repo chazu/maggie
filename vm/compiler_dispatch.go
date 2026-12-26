@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"unsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -44,6 +45,9 @@ type GoCompilerBackend struct {
 func NewGoCompilerBackend(vm *VM, compileFunc CompileFunc) *GoCompilerBackend {
 	return &GoCompilerBackend{vm: vm, compileFunc: compileFunc}
 }
+
+// compiling is about how many bytes of memory it takes to compile one byte of source.
+const compiling = 100
 
 // Compile compiles a method source string using the Go compiler.
 func (g *GoCompilerBackend) Compile(source string, class *Class) (*CompiledMethod, error) {
@@ -126,7 +130,8 @@ func (vm *VM) Compile(source string, class *Class) (*CompiledMethod, error) {
 	if vm.compilerBackend == nil {
 		return nil, nil
 	}
-	return vm.compilerBackend.Compile(source, class)
+	vm.reserve(compiling * int64(len(source)))
+	return compiled(vm.compilerBackend.Compile(source, class))
 }
 
 // CompileExpression compiles an expression using the current backend.
@@ -134,5 +139,14 @@ func (vm *VM) CompileExpression(source string) (*CompiledMethod, error) {
 	if vm.compilerBackend == nil {
 		return nil, nil
 	}
-	return vm.compilerBackend.CompileExpression(source)
+	vm.reserve(compiling * int64(len(source)))
+	return compiled(vm.compilerBackend.CompileExpression(source))
+}
+
+// compiled counts what a new method takes.
+func compiled(m *CompiledMethod, err error) (*CompiledMethod, error) {
+	if m != nil {
+		allocated(unsafe.Pointer(m), 4096+16*len(m.Source))
+	}
+	return m, err
 }

@@ -106,3 +106,22 @@ Failure subclass: Result
   ```
   """
   method: printOn: aStream [ aStream nextPutAll: 'Failure('; print: self error; nextPut: $) ]
+
+  """
+  Answer whether other is a Failure with an equal reason.
+
+  ```test
+  (Failure with: 'a') = (Failure with: 'a') >>> true
+  (Failure with: 'a') = (Failure with: 'b') >>> false
+  ```
+  """
+  method: = other <Object> ^<Boolean> [ ^self class == other class and: [self error = other error] ]
+
+  """
+  Equal Results have equal hashes.
+
+  ```test
+  (Failure with: 'a') hash = (Failure with: 'a') hash >>> true
+  ```
+  """
+  method: hash ^<Integer> [ ^self error hash ]

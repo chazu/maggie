@@ -191,3 +191,8 @@ OrderedCollection withAll: nil ==> !Error
 #('b' 'a') sorted ==> #('a' 'b')
 #(1 $a) sorted ==> !Error
 #(1 2) sorted: [:a :b | nil] ==> !Error
+#(1 2 1 2) indexOf: 1 startingAt: 2 ==> 3
+#(1 2 1 2) indexOf: 1 startingAt: 4 ==> 0
+| a | a := OrderedCollection new. a add: a. (a deepCopy at: 1) == a ==> false
+| a b | a := {1}. b := {a. a} deepCopy. (b at: 1) == (b at: 2) ==> true
+| d | d := Dictionary new. d at: {1. {2}} put: 3. d deepCopy at: {1. {2}} ==> 3

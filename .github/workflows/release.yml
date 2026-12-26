@@ -1,0 +1,26 @@
+name: Release
+
+# Runs only for a tag such as v1.0.0, so it takes no minutes in between:
+#   git tag v1.0.0 && git push origin v1.0.0
+# It leaves a draft, for you to look at and publish.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make check
+      - run: ./scripts/release.sh "$GITHUB_REF_NAME"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS --draft --title "Maggie $GITHUB_REF_NAME" --notes-file dist/NOTES.md

@@ -27,6 +27,9 @@ Maggie is a Smalltalk-family language VM written in Go. For full API docs:
 - **Permissions** — programs may use nothing outside themselves without `--allow-read=…` flags (or `write`, `net`, `run`, `env`; `-A` for all) or `[permissions]` in `maggie.toml`. A primitive asks first, with `mayRead` etc. (`vm/permissions.go`), which signals `PermissionDenied`; `TestPermissionsAreAsked` checks. `mag doctest -A lib/`
 - **Handles and gates** — `File directory:` (`vm/directory.go`), `HttpClient>>only:` and `Block>>asGate` stand for one part of the world; `Sandbox>>give:as:` hands them over, `revoke` takes them back. `TestHandles` attacks them
 - **Dependencies** — may name what a sandbox can and what `uses = […]` in `maggie.toml` allows: `Pipeline.checkNames` at load, `requireModule` (`vm/module.go`) in primitives. A primitive that gets at an object's insides calls `refuseReflection`. `TestDependencyAuthority`
+- **Memory limits** — a primitive that can make much more than it is given calls `vm.reserve` first, or a `tally` as it goes (`vm/budget.go`); it must not recurse in Go over Maggie objects without a limit
+- **Protocol** — `docs/protocol.txt` lists what stays from 1.0 on (`docs/COMPATIBILITY.md`); `KEEP=1 go test ./cmd/mag -run TestProtocolIsKept` adds what is new
+- **`mag build`** — attaches the image to a copy of `mag` (`cmd/mag/attached.go`); only programs with Go packages go through `gowrap/build.go`
 - **Audit log** — `--audit=FILE`; every `may*` function and refusal calls `record` (`vm/audit.go`)
 - **Isolated sandboxes** — `Sandbox>>evaluateIsolated:` starts this binary again as a worker, which locks itself down with seccomp before it reads the code (`vm/isolated.go`, `vm/isolated_linux.go`); only data comes back
 - **Tail-call optimization** — compiler auto-detects `^self selector: args` in tail position → `OpTailSend`

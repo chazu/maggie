@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/big"
 	"strings"
+	"unsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -88,7 +89,7 @@ func (vm *VM) registerJSONPrimitives() {
 
 	// Json encode: anObject -> String
 	jsonClass.AddClassMethod1(vm.Selectors, "primEncode:", func(v *VM, recv Value, obj Value) Value {
-		goVal, err := v.valueToGoJSON(obj, 0)
+		goVal, err := v.valueToGoJSON(obj, 0, &tally{vm: v})
 		if err != nil {
 			return v.SignalPrimitiveError("encode:", err.Error())
 		}
@@ -101,7 +102,7 @@ func (vm *VM) registerJSONPrimitives() {
 
 	// Json encodePretty: anObject -> String
 	jsonClass.AddClassMethod1(vm.Selectors, "primEncodePretty:", func(v *VM, recv Value, obj Value) Value {
-		goVal, err := v.valueToGoJSON(obj, 0)
+		goVal, err := v.valueToGoJSON(obj, 0, &tally{vm: v})
 		if err != nil {
 			return v.SignalPrimitiveError("encodePretty:", err.Error())
 		}
@@ -115,6 +116,7 @@ func (vm *VM) registerJSONPrimitives() {
 	// Json decode: aString -> Object
 	jsonClass.AddClassMethod1(vm.Selectors, "primDecode:", func(v *VM, recv Value, strVal Value) Value {
 		content := v.stringArg("decode:", 1, strVal)
+		v.reserveParsed(content)
 
 		// Use json.Decoder with UseNumber to preserve integer precision
 		dec := json.NewDecoder(strings.NewReader(content))
@@ -140,6 +142,7 @@ func (vm *VM) registerJSONPrimitives() {
 	// JsonReader new: aString -> JsonReader
 	jsonReaderClass.AddClassMethod1(vm.Selectors, "primNew:", func(v *VM, recv Value, strVal Value) Value {
 		content := v.stringArg("new:", 1, strVal)
+		v.reserveParsed(content)
 		dec := json.NewDecoder(strings.NewReader(content))
 		dec.UseNumber()
 		reader := &JsonReaderObject{decoder: dec, source: content}
@@ -212,10 +215,12 @@ func (vm *VM) registerJSONPrimitives() {
 		if writer == nil {
 			return recv
 		}
-		goVal, err := v.valueToGoJSON(obj, 0)
+		goVal, err := v.valueToGoJSON(obj, 0, &tally{vm: v})
 		if err != nil {
 			return v.SignalPrimitiveError("write:", err.Error())
 		}
+		before := writer.buf.Cap()
+		defer func() { allocated(unsafe.Pointer(writer), writer.buf.Cap()-before) }()
 		if err := writer.enc.Encode(goVal); err != nil {
 			return v.SignalPrimitiveError("write:", err.Error())
 		}
@@ -264,10 +269,11 @@ const maxJSONDepth = 256
 // json.Marshal. Values with no JSON representation (and Dictionary keys that
 // are not strings, symbols or integers) are an error rather than a silent
 // null or a dump of internal slots.
-func (vm *VM) valueToGoJSON(v Value, depth int) (interface{}, error) {
+func (vm *VM) valueToGoJSON(v Value, depth int, used *tally) (interface{}, error) {
 	if depth > maxJSONDepth {
 		return nil, fmt.Errorf("nesting deeper than %d (cyclic structure?)", maxJSONDepth)
 	}
+	used.add(64 + 2*depth) // with the spaces before it, if any
 	switch {
 	case v == Nil:
 		return nil, nil
@@ -280,7 +286,9 @@ func (vm *VM) valueToGoJSON(v Value, depth int) (interface{}, error) {
 	case v.IsFloat():
 		return v.Float64(), nil
 	case IsStringValue(v):
-		return vm.registry.GetStringContent(v), nil
+		text := vm.registry.GetStringContent(v)
+		used.add(2 * len(text))
+		return text, nil
 	case v.IsSymbol():
 		return vm.Symbols.Name(v.SymbolID()), nil
 	case IsBigIntValue(v):
@@ -306,28 +314,42 @@ func (vm *VM) valueToGoJSON(v Value, depth int) (interface{}, error) {
 			default:
 				return nil, fmt.Errorf("cannot encode a %s as an object key", vm.jsonClassName(e.Key))
 			}
-			val, err := vm.valueToGoJSON(e.Value, depth+1)
+			val, err := vm.valueToGoJSON(e.Value, depth+1, used)
 			if err != nil {
 				return nil, err
 			}
+			used.add(2 * len(keyStr))
 			m[keyStr] = val
 		}
 		return m, nil
 	case isListValue(v):
-		return vm.jsonArray((*ListObject)(v.ptr).Snapshot(), depth)
+		return vm.jsonArray((*ListObject)(v.ptr).Snapshot(), depth, used)
 	case v.IsObject():
 		if obj := ObjectFromValue(v); obj != nil && vm.ArrayClass != nil && obj.VTablePtr() == vm.ArrayClass.VTable {
-			return vm.jsonArray(obj.AllSlots(), depth)
+			return vm.jsonArray(obj.AllSlots(), depth, used)
 		}
 	}
 	return nil, fmt.Errorf("cannot encode a %s", vm.jsonClassName(v))
 }
 
+// reserveParsed makes sure that there is room for what a JSON or TOML text stands
+// for, which can take much more memory than the text.
+func (vm *VM) reserveParsed(text string) {
+	parts := 0
+	for i := range len(text) {
+		switch text[i] {
+		case ',', '[', '{', '=', '\n':
+			parts++
+		}
+	}
+	vm.reserve(int64(len(text)) + 128*int64(parts))
+}
+
 // jsonArray converts a sequence of elements for valueToGoJSON.
-func (vm *VM) jsonArray(elems []Value, depth int) (interface{}, error) {
+func (vm *VM) jsonArray(elems []Value, depth int, used *tally) (interface{}, error) {
 	arr := make([]interface{}, len(elems))
 	for i, e := range elems {
-		val, err := vm.valueToGoJSON(e, depth+1)
+		val, err := vm.valueToGoJSON(e, depth+1, used)
 		if err != nil {
 			return nil, err
 		}

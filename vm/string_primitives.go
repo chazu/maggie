@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
+	"unsafe"
 )
 
 // ---------------------------------------------------------------------------
@@ -167,6 +168,20 @@ func (vm *VM) registerStringPrimitives() {
 		content := v.getStringLike(recv)
 		return FromSmallInt(characterIndex(content, strings.Index(content, sub)))
 	})
+	c.AddMethod2(s, "indexOfSubstring:startingAt:", func(v *VM, recv, arg, start Value) Value {
+		const selector = "indexOfSubstring:startingAt:"
+		sub, from := v.stringArg(selector, 1, arg), v.positiveArg(selector, 2, start)-1
+		text := v.stringReceiver(recv)
+		if sub == "" || int64(from) >= int64(text.Len()) {
+			return FromSmallInt(0)
+		}
+		rest := text.Slice(int(from), text.Len())
+		found := characterIndex(rest, strings.Index(rest, sub))
+		if found == 0 {
+			return FromSmallInt(0)
+		}
+		return FromSmallInt(found + int64(from))
+	})
 	test := func(selector string, holds func(s, arg string) bool) {
 		c.AddMethod1(s, selector, func(v *VM, recv, arg Value) Value {
 			return FromBool(holds(v.getStringLike(recv), v.stringArg(selector, 1, arg)))
@@ -212,7 +227,9 @@ func (vm *VM) registerStringPrimitives() {
 		if from == "" {
 			return recv
 		}
-		return str(v, strings.ReplaceAll(v.getStringLike(recv), from, to))
+		text := v.getStringLike(recv)
+		v.reserve(int64(len(text)) + int64(strings.Count(text, from))*int64(len(to)))
+		return str(v, strings.ReplaceAll(text, from, to))
 	})
 
 	pieces := func(selector string, split func(s, separator string) []string) {
@@ -221,7 +238,9 @@ func (vm *VM) registerStringPrimitives() {
 			if separator == "" {
 				return v.SignalTypeError(selector, 1, "a Character or a String that is not empty", arg)
 			}
-			parts := split(v.getStringLike(recv), separator)
+			text := v.getStringLike(recv)
+			v.reservePieces(strings.Count(text, separator) + 1)
+			parts := split(text, separator)
 			elems := make([]Value, len(parts))
 			for i, p := range parts {
 				elems[i] = str(v, p)
@@ -238,6 +257,7 @@ func (vm *VM) registerStringPrimitives() {
 
 	c.AddMethod0(s, "lines", func(v *VM, recv Value) Value {
 		content := v.getStringLike(recv)
+		v.reservePieces(strings.Count(content, "\n") + 1)
 		var elems []Value
 		for line := range strings.Lines(content) {
 			elems = append(elems, str(v, strings.TrimRight(line, "\r\n")))
@@ -250,6 +270,7 @@ func (vm *VM) registerStringPrimitives() {
 	})
 	c.AddMethod0(s, "asArray", func(v *VM, recv Value) Value {
 		content := v.getStringLike(recv)
+		v.reserve(int64(len(content)) * int64(unsafe.Sizeof(Value{})))
 		elems := make([]Value, 0, len(content))
 		for _, r := range content {
 			elems = append(elems, FromCharacter(r))
@@ -281,6 +302,11 @@ func (vm *VM) registerStringPrimitives() {
 		v.printTo(os.Stdout, v.getStringLike(recv)+"\n")
 		return recv
 	})
+}
+
+// reservePieces makes sure that there is room for n Strings in an Array.
+func (vm *VM) reservePieces(n int) {
+	vm.reserve(int64(n) * int64(unsafe.Sizeof(Value{})+unsafe.Sizeof(StringObject{})))
 }
 
 // registerStringParsing defines the as... conversions, which signal on text

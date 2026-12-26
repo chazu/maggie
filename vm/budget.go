@@ -292,6 +292,33 @@ func (vm *VM) reserve(bytes int64) {
 	}
 }
 
+// tally adds up what a primitive that makes something large needs, while it makes
+// it. It ends the sandbox that runs, if any, when that is too much, and the process
+// when it has been terminated.
+type tally struct {
+	vm          *VM
+	bytes, next int64
+}
+
+func (t *tally) add(bytes int) {
+	if t.bytes += int64(bytes); t.bytes >= t.next {
+		t.next = t.bytes + 1<<20
+		t.vm.abortIfKilled()
+		t.vm.reserve(t.bytes)
+	}
+}
+
+// interned charges the current sandbox, if any, for a name in a table that nothing
+// is ever taken out of, not even when the sandbox ends. Hence it costs more there.
+func interned(name string) {
+	if budgets.Load() == 0 {
+		return
+	}
+	if owner, ok := budgetOf.Load(getGoroutineID()); ok {
+		owner.(*budget).count(16 * int64(len(name)+64))
+	}
+}
+
 // sizeOf estimates the memory of a new object, without what it refers to.
 // Lists and dictionaries report their storage when they allocate it.
 func sizeOf(kind heapKind, p unsafe.Pointer) int {
@@ -311,7 +338,7 @@ func sizeOf(kind heapKind, p unsafe.Pointer) int {
 		return int(unsafe.Sizeof(*b)) + word*len(b.Captures)
 	case kindChannel:
 		c := (*ChannelObject)(p)
-		return int(unsafe.Sizeof(*c)) + word*cap(c.ch)
+		return int(unsafe.Sizeof(*c)) + 256 + word*cap(c.ch) // with Go's two channels
 	case kindException:
 		return 512
 	}

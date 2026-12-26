@@ -21,6 +21,7 @@ import (
 	"github.com/chazu/maggie/manifest"
 	"github.com/chazu/maggie/pipeline"
 	"github.com/chazu/maggie/server"
+	"github.com/chazu/maggie/version"
 	"github.com/chazu/maggie/vm"
 )
 
@@ -54,7 +55,7 @@ func reorderArgs(args []string) []string {
 		"build": true, "deps": true, "fmt": true, "new": true,
 		"wrap": true, "doc": true, "doctest": true,
 		"help": true, "lsp": true, "test": true, "run": true,
-		"typecheck": true, "api": true, "check": true,
+		"typecheck": true, "api": true, "check": true, "version": true,
 	}
 	// Known top-level flags that take a value argument
 	valueFlags := map[string]bool{
@@ -88,6 +89,11 @@ func reorderArgs(args []string) []string {
 }
 
 func main() {
+	program, err := takeAttached()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
+	}
 	if os.Args[0] == vm.IsolatedWorkerName {
 		vmInst, err := loadVM("", false)
 		if err == nil {
@@ -101,6 +107,9 @@ func main() {
 	// little memory and makes them up to a third faster.
 	if os.Getenv("GOGC") == "" {
 		debug.SetGCPercent(200)
+	}
+	if program != nil && !program.Full {
+		os.Exit(runAttached(program))
 	}
 	os.Exit(run())
 }
@@ -138,6 +147,7 @@ func run() (exitCode int) {
 	servePort := flag.Int("port", 4567, "Language server port (used with --serve)")
 	serveHost := flag.String("host", "127.0.0.1", "Language server bind address (used with --serve); eval is unauthenticated, so bind beyond loopback (e.g. 0.0.0.0 in a container) only on a trusted network")
 	lspMode := flag.Bool("lsp", false, "Start LSP server on stdio")
+	versionFlag := flag.Bool("version", false, "Print the version")
 	profileMode := flag.Bool("profile", false, "Enable wall-clock sampling profiler")
 	profileRate := flag.Int("profile-rate", 1000, "Sampling rate in Hz (default 1000)")
 	profileOutput := flag.String("profile-output", "profile.folded", "Profile output file")
@@ -212,6 +222,10 @@ func run() (exitCode int) {
 
 	// Handle subcommands
 	args = flag.Args()
+	if *versionFlag || len(args) > 0 && args[0] == "version" {
+		fmt.Println("mag", version.Version)
+		return
+	}
 	var docMode string // "doc" or "doctest"
 	var docArgs []string
 	var helpArgs []string

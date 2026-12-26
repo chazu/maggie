@@ -1,0 +1,64 @@
+namespace: 'Site'
+
+"""
+Shows a site while somebody works on it. The browser loads a page again when it
+was written again.
+"""
+Server subclass: Object
+  instanceVars: generator http clients mutex
+
+  classMethod: on: aGenerator folder: aPath port: aPort [ ^self new setGenerator: aGenerator folder: aPath port: aPort ]
+
+  method: setGenerator: aGenerator folder: aPath port: aPort [
+      generator := aGenerator.
+      generator footer: '<script>new EventSource("/changes").onmessage = () => location.reload()</script>'.
+      clients := Set new.
+      mutex := Mutex new.
+      http := HttpServer new: aPort.
+      http sseRoute: '/changes' handler: [:connection :request | self keep: connection].
+      http serveStatic: '/' from: aPath
+  ]
+
+  "Answer a Result with the address."
+  method: start [
+      ^http listen then: [:ignored |
+        [http start] fork.
+        Success with: 'http://localhost:', http port printString, '/'
+      ]
+  ]
+
+  method: stop [ http stop ]
+
+  method: keep: connection [
+      mutex critical: [clients add: connection].
+      [[connection isOpen] whileTrue: [Process sleep: 1000]]
+          ensure: [mutex critical: [clients remove: connection ifAbsent: [nil]]]
+  ]
+
+  "Build now, and whenever a file has changed. aBlock gets each Report."
+  method: watch: aBlock [
+      | last |
+      [true] whileTrue: [
+        | now |
+        now := self state.
+        now = last ifFalse: [
+          last := now.
+          aBlock value: generator build.
+          self tellClients
+        ].
+        Process sleep: 300
+      ]
+  ]
+
+  "Something that is different after a change."
+  method: state [
+      | state source |
+      source := generator source.
+      state := Dictionary new.
+      (generator filesIn: '') do: [:path |
+        state at: path put: (source modificationTime: path)
+      ].
+      ^state
+  ]
+
+  method: tellClients [ (mutex critical: [clients asArray]) do: [:each | each send: 'changed'] ]

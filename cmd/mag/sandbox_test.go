@@ -192,6 +192,25 @@ func TestSandboxLimits(t *testing.T) {
 		"a string":            {"memory: 5000000", "| s | s := 'x'. [true] whileTrue: [s := s, s]", "5000000 bytes of memory"},
 		"a chain of blocks":   {"memory: 5000000", "| b | b := []. [true] whileTrue: [| c | c := b. b := [c]]", "5000000 bytes of memory"},
 		"a mailbox":           {"memory: 5000000", "| p | p := [Process sleep: 100000] fork. [true] whileTrue: [p send: (Array new: 10000)]", "5000000 bytes of memory"},
+		"replacing":           {"memory: 5000000", "| s | s := String new: 1000000. s copyReplaceAll: ' ' with: s", "5000000 bytes of memory"},
+		"replacing a Regex":   {"memory: 5000000", "| s | s := String new: 1000000. (Regex compile: ' ') value replaceIn: s with: s", "5000000 bytes of memory"},
+		"its groups":          {"memory: 5000000", "(Regex compile: '.*') value replaceIn: (String new: 1000000) with: (String new: 1000000 withAll: $$)", "5000000 bytes of memory"},
+		"splitting":           {"memory: 5000000", "(String new: 1000000) split: ' '", "5000000 bytes of memory"},
+		"splitting by Regex":  {"memory: 5000000", "(String new: 1000000) splitRegex: ' '", "5000000 bytes of memory"},
+		"all matches":         {"memory: 5000000", "(Regex compile: ' ') value findAllIn: (String new: 1000000)", "5000000 bytes of memory"},
+		"many patterns":       {"memory: 5000000", "| c | c := OrderedCollection new. [true] whileTrue: [c add: (Regex compile: 'a{1000}')]", "5000000 bytes of memory"},
+		"lines":               {"memory: 5000000", "(String new: 1000000 withAll: Character cr) lines", "5000000 bytes of memory"},
+		"characters":          {"memory: 5000000", "(String new: 1000000) asArray", "5000000 bytes of memory"},
+		"joining":             {"memory: 5000000", "(Array new: 100000) join: (String new: 1000000)", "5000000 bytes of memory"},
+		"writing JSON":        {"memory: 5000000", "| a | a := 1. 60 timesRepeat: [a := {a. a}]. Json encode: a", "5000000 bytes of memory"},
+		"a JsonWriter":        {"memory: 5000000", "| w | w := JsonWriter new. [true] whileTrue: [w write: 'some text']", "5000000 bytes of memory"},
+		"reading JSON":        {"memory: 5000000", "Json decode: '[', (String new: 1000000 withAll: $,)", "5000000 bytes of memory"},
+		"writing TOML":        {"memory: 5000000", "| a | a := 1. 60 timesRepeat: [a := {a. a}]. Toml encode: #{'a' -> a}", "5000000 bytes of memory"},
+		"copying":             {"memory: 5000000", "| a | a := 0. 20000 timesRepeat: [a := {a}]. a deepCopy", "5000000 bytes of memory"},
+		"compiling":           {"memory: 5000000", "Compiler evaluate: (String new: 1000000)", "5000000 bytes of memory"},
+		"methods":             {"memory: 5000000", "| c | c := OrderedCollection new. [true] whileTrue: [c add: (Compiler evaluate: '[:x | x]')]", "5000000 bytes of memory"},
+		"globals":             {"memory: 5000000", "| i | i := 0. [true] whileTrue: [i := i + 1. Compiler setGlobal: 'X', i printString to: 1]", "5000000 bytes of memory"},
+		"symbols":             {"memory: 5000000", "| i | i := 0. [true] whileTrue: [i := i + 1. i printString asSymbol]", "5000000 bytes of memory"},
 		"in a child of it":    {"memory: 5000000", "[| c | c := OrderedCollection new. [true] whileTrue: [c add: (Array new: 10000)]] fork wait", "5000000 bytes of memory"},
 		"a sandbox in it":     {"memory: 5000000", "(Sandbox new memory: 5000000000) evaluate: '| c | c := OrderedCollection new. [true] whileTrue: [c add: (Array new: 10000)]'", "5000000 bytes of memory"},
 		"processes":           {"processes: 10", "| b | b := nil. b := [[b value] fork. [b value] fork. Process sleep: 100000]. b value", "10 processes"},
@@ -255,7 +274,7 @@ func TestSandboxNesting(t *testing.T) {
 		"| s | s := '['. 21 timesRepeat: [s := s, s]. (Toml decode: 'a = ', s) isFailure ifTrue: [Error signal: 'nested too deeply']",
 		"| s | s := '['. 21 timesRepeat: [s := s, s]. (Json decode: s) isFailure ifTrue: [Error signal: 'nested too deeply']",
 	} {
-		got := evaluate(t, newTestVM(t), "["+source+"] forkSandboxed wait")
+		got := evaluate(t, newTestVM(t), "((Sandbox new memory: 2000000000; time: 60000) evaluate: '"+strings.ReplaceAll(source, "'", "''")+"') error")
 		if !strings.Contains(got, "nested too deeply") && !strings.Contains(got, "CompilationError") {
 			t.Errorf("%s\nanswers %.200s", source, got)
 		}
@@ -361,5 +380,15 @@ func TestEffectsOfPrimitives(t *testing.T) {
 	}
 	if tried < 150 || declared < 50 {
 		t.Errorf("tried only %d messages, and passed over %d that declare an effect", tried, declared)
+	}
+}
+
+// A deep structure does not use up Go's stack, which nothing could catch.
+func TestDeepCopyOfDeepObjects(t *testing.T) {
+	for _, step := range []string{"{a}", "1 -> a", "(OrderedCollection new add: a; yourself)", "#{#k -> a}", "1 / 3 -> a"} {
+		source := "| a n | a := 0. 300000 timesRepeat: [a := " + step + "]. a := a deepCopy. 7"
+		if got := evaluate(t, newTestVM(t), "((Sandbox new memory: 2000000000; time: 60000) evaluate: '"+source+"') value"); got != "7" {
+			t.Errorf("%s\nanswers %s", source, got)
+		}
 	}
 }

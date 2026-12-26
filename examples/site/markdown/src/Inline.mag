@@ -1,0 +1,179 @@
+"""
+What there is within a paragraph, a heading or a cell.
+"""
+Inline subclass: Object
+  instanceVars: text position out linkBlock
+
+  classMethod: on: aString links: aBlock [ ^self new setText: aString links: aBlock ]
+
+  """
+  ```test
+  Inline escape: '<a & "b">' >>> '&lt;a &amp; &quot;b&quot;&gt;'
+  ```
+  """
+  classMethod: escape: aString [
+      ^(((aString copyReplaceAll: '&' with: '&amp;')
+          copyReplaceAll: '<' with: '&lt;')
+          copyReplaceAll: '>' with: '&gt;')
+          copyReplaceAll: '"' with: '&quot;'
+  ]
+
+  method: setText: aString links: aBlock [
+      text := aString.
+      linkBlock := aBlock
+  ]
+
+  method: html [
+      out := WriteStream on: ''.
+      position := 1.
+      [position <= text size] whileTrue: [self element].
+      ^out contents
+  ]
+
+  method: element [
+      | c |
+      c := text at: position.
+      c = $\ ifTrue: [^self escaped].
+      c = $` ifTrue: [^self code].
+      (c = $* or: [c = $_]) ifTrue: [^self emphasis: c].
+      c = $[ ifTrue: [^self link].
+      (c = $! and: [(text at: position + 1 ifAbsent: [nil]) = $[]) ifTrue: [^self image].
+      (c = $< and: [self automaticLink]) ifTrue: [^self].
+      self plainText
+  ]
+
+  "Everything up to the next character that could mean something."
+  method: plainText [
+      | end |
+      end := position + 1.
+      [end <= text size and: [('\`*_[!<' includes: (text at: end)) not]] whileTrue: [end := end + 1].
+      out << (self class escape: (text copyFrom: position to: end - 1)).
+      position := end
+  ]
+
+  method: plain: c [
+      out << (self class escape: c asString).
+      position := position + 1
+  ]
+
+  method: escaped [
+      | next |
+      next := text at: position + 1 ifAbsent: [nil].
+      (next notNil and: ['\`*_{}[]()#+-.!|<>' includes: next]) ifFalse: [^self plain: $\].
+      position := position + 1.
+      self plain: next
+  ]
+
+  "Code ends at as many backquotes as it started with."
+  method: code [
+      | ticks end code |
+      ticks := '`'.
+      [(text at: position + ticks size ifAbsent: [nil]) = $`] whileTrue: [ticks := ticks, '`'].
+      end := self find: ticks from: position + ticks size.
+      end = 0 ifTrue: [
+        out << ticks.
+        position := position + ticks size.
+        ^self
+      ].
+      code := text copyFrom: position + ticks size to: end - 1.
+      out << '<code>' << (self class escape: (ticks size > 1 ifTrue: [code trimSeparators] ifFalse: [code])) << '</code>'.
+      position := end + ticks size
+  ]
+
+  method: emphasis: c [
+      | marker tag end |
+      marker := (text at: position + 1 ifAbsent: [nil]) = c ifTrue: [String new: 2 withAll: c] ifFalse: [c asString].
+      tag := marker size = 2 ifTrue: ['strong'] ifFalse: ['em'].
+      end := (self canOpen: marker) ifTrue: [self closing: marker] ifFalse: [0].
+      end = 0 ifTrue: [
+        out << marker.
+        position := position + marker size.
+        ^self
+      ].
+      out << '<' << tag << '>' << (self inline: (text copyFrom: position + marker size to: end - 1)) << '</' << tag << '>'.
+      position := end + marker size
+  ]
+
+  "Not in the middle of a word for _, and not before a space."
+  method: canOpen: marker [
+      | next |
+      next := text at: position + marker size ifAbsent: [$ ].
+      ^next isSeparator not and: [
+        marker first = $* or: [position = 1 or: [(self isInWord: (text at: position - 1)) not]]
+      ]
+  ]
+
+  method: closing: marker [
+      | end after |
+      end := position + marker size.
+      [
+        end := self find: marker from: end + 1.
+        end > 0
+      ] whileTrue: [
+        after := text at: end + marker size ifAbsent: [$ ].
+        ((text at: end - 1) isSeparator not and: [
+          after ~= marker first and: [marker first = $* or: [(self isInWord: after) not]]
+        ]) ifTrue: [^end]
+      ].
+      ^0
+  ]
+
+  method: isInWord: c [ ^c isLetter or: [c isDigit] ]
+
+  method: link [
+      | parts |
+      parts := self linkPartsFrom: position.
+      parts ifNil: [^self plain: $[].
+      out << '<a href="' << (self target: (parts at: 2)) << '">' << (self inline: (parts at: 1)) << '</a>'.
+      position := parts at: 3
+  ]
+
+  method: image [
+      | parts |
+      parts := self linkPartsFrom: position + 1.
+      parts ifNil: [^self plain: $!].
+      out << '<img src="' << (self target: (parts at: 2)) << '" alt="' << (self class escape: (parts at: 1)) << '">'.
+      position := parts at: 3
+  ]
+
+  "The text and the target of [text](target), and the position after it, or nil."
+  method: linkPartsFrom: start [
+      | depth end close |
+      depth := 0.
+      end := start.
+      [
+        end > text size ifTrue: [^nil].
+        (text at: end) = $[ ifTrue: [depth := depth + 1].
+        (text at: end) = $] ifTrue: [depth := depth - 1].
+        depth = 0
+      ] whileFalse: [end := end + 1].
+      (text at: end + 1 ifAbsent: [nil]) = $( ifFalse: [^nil].
+      close := self find: ')' from: end + 2.
+      close = 0 ifTrue: [^nil].
+      ^{text copyFrom: start + 1 to: end - 1. text copyFrom: end + 2 to: close - 1. close + 1}
+  ]
+
+  "<https://example.com>"
+  method: automaticLink [
+      | end target |
+      end := self find: '>' from: position.
+      end = 0 ifTrue: [^false].
+      target := text copyFrom: position + 1 to: end - 1.
+      (target matchesRegex: '^https?://\S+$') ifFalse: [^false].
+      out << '<a href="' << (self target: target) << '">' << (self class escape: target) << '</a>'.
+      position := end + 1.
+      ^true
+  ]
+
+  "What a link leads to, unless that would run a script."
+  method: target: aString [
+      | target |
+      target := aString trimSeparators.
+      linkBlock ifNotNil: [target := linkBlock value: target].
+      ((target matchesRegex: '^[^/?#]*:') and: [(target matchesRegex: '^(?i)(https?|mailto):') not]) ifTrue: [^'#'].
+      ^self class escape: target
+  ]
+
+  method: inline: aString [ ^(self class on: aString links: linkBlock) html ]
+
+  method: find: aString from: start [ ^text indexOfSubstring: aString startingAt: start ]

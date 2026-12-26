@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.20.0 (2026-12-26) — Ready to promise
+
+**Code in a sandbox could crash the program around it.** We attacked the sandbox
+ourselves, and found that in all versions since 0.15.0
+- `deepCopy` of a deeply nested object used up Go's stack, which nothing can catch;
+- one message could make something much larger than the limit before anyone looked:
+  `copyReplaceAll:with:`, `join:`, `split:`, `lines`, `asArray`, the messages of `Regex`,
+  `Json`, `Toml` and `Compiler`. They now count what they need as they go;
+- symbols, compiled code, patterns, global variables and what a JsonWriter holds did not count
+  as memory at all.
+
+Code in `evaluateIsolated:` could only end its own process that way.
+
+**What is promised** is written down: [SECURITY](SECURITY.md) for the sandbox and
+permissions, [COMPATIBILITY](docs/COMPATIBILITY.md) for what stays from 1.0 on. A
+test keeps the classes and messages in `docs/protocol.txt`.
+
+**[`examples/site`](examples/site)** is a program of some size: it makes a website out of
+Markdown files, serves it, and makes it again when they change. Writing it led to
+- `indexOf:startingAt:` and `indexOfSubstring:startingAt:`;
+- faster comparison of Characters, and of Strings with patterns, which are not compiled
+  again each time;
+- examples in comments that hold a String of several lines;
+- Results that are equal if what they hold is. Before, `(Success with: 3) = (Success with: 3)`
+  was false;
+- `HttpServer>>sseRoute:handler:` runs its block in a process of its own. A block that
+  never ended used to send nothing, and an error in it printed Go's stack.
+
+**`mag build` takes no time and nothing but `mag`.** It used to need Go and the source of
+Maggie, and now only does for programs with Go packages. The programs it makes report
+errors like `mag` does, and an Integer that `entry` answers is their exit code. They no longer
+open a port for Go's profiler when `MAG_PPROF` is set.
+
+`mag version` and `mag --version` print the version. Pushing a tag builds `mag` for
+Linux and macOS.
+
 ## 0.19.0 (2026-12-26) — Handing over
 
 **Give code one thing, and not everything of a kind.**

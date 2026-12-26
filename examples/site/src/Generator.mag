@@ -1,0 +1,98 @@
+namespace: 'Site'
+
+"""
+Makes a site out of a folder: a page for each Markdown file, in the layout of
+`template.html`, and a copy of every other file.
+
+It gets two directories, and has nothing else of the disk.
+"""
+Generator subclass: Object
+  instanceVars: source target footer
+
+  classMethod: from: aDirectory to: anotherDirectory [ ^self new setFrom: aDirectory to: anotherDirectory ]
+
+  method: setFrom: aDirectory to: anotherDirectory [
+      source := aDirectory.
+      target := anotherDirectory.
+      footer := ''
+  ]
+
+  method: source [ ^source ]
+
+  "HTML to put at the end of each page."
+  method: footer: aString [ footer := aString ]
+
+  "Write everything, and answer a Report."
+  method: build [
+      | report paths pages template |
+      report := Report new.
+      paths := self filesIn: ''.
+      template := self template: report.
+
+      "Each page takes a while, and none needs another."
+      pages := (paths select: [:path | path endsWith: '.md'])
+          collect: [:path | [Page path: path text: (source readFileContents: path) value] fork].
+      pages := (pages collect: [:process | process wait]) sorted: [:a :b | a date = b date ifTrue: [a path < b path] ifFalse: [a date > b date]].
+      self checkLinksOf: pages files: paths report: report.
+      (pages collect: [:page | [self render: page pages: pages template: template report: report] fork])
+          do: [:process | process wait].
+
+      paths do: [:path |
+        ((path endsWith: '.md') or: [path = 'template.html']) ifFalse: [self copy: path report: report]
+      ].
+      ^report
+  ]
+
+  method: template: report [
+      ^Template on: ((source isFile: 'template.html')
+          ifTrue: [(source readFileContents: 'template.html') value]
+          ifFalse: ['<!doctype html><title>{{ page at: #title }}</title>{{{ content }}}'])
+  ]
+
+  "The paths of all files in a folder and those within it, but for hidden ones."
+  method: filesIn: folder [
+      | paths |
+      paths := OrderedCollection new.
+      (source listDirectory: (folder isEmpty ifTrue: ['.'] ifFalse: [folder])) value do: [:name |
+        | path |
+        path := folder isEmpty ifTrue: [name] ifFalse: [folder, '/', name].
+        (name beginsWith: '.') ifFalse: [
+          (source isDirectory: path) ifTrue: [paths addAll: (self filesIn: path)] ifFalse: [paths add: path]
+        ]
+      ].
+      ^paths
+  ]
+
+  method: render: page pages: pages template: template report: report [
+      | names |
+      names := Dictionary new.
+      names at: #content put: page html; at: #page put: page asDictionary; at: #pages put: (pages collect: [:each | each asDictionary]); at: #root put: page root.
+      (template fill: names)
+          onSuccess: [:html | self write: page target contents: html, footer report: report]
+          onFailure: [:reason | report problem: page path, ': ', reason]
+  ]
+
+  method: write: path contents: aString report: report [
+      | folder |
+      folder := target dirname: path.
+      folder = '.' ifFalse: [target createDirectory: folder].
+      (target writeFileContents: path contents: aString)
+          onSuccess: [:ignored | report wrote: path]
+          onFailure: [:reason | report problem: path, ': ', reason]
+  ]
+
+  method: copy: path report: report [
+      (source readFileContents: path)
+          onSuccess: [:contents | self write: path contents: contents report: report]
+          onFailure: [:reason | report problem: path, ': ', reason]
+  ]
+
+  method: checkLinksOf: pages files: paths report: report [
+      | targets |
+      targets := paths asSet.
+      pages do: [:page |
+        page links do: [:link |
+          (targets includes: link) ifFalse: [report problem: page path, ': there is no ', link, ' to link to']
+        ]
+      ]
+  ]

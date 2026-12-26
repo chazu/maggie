@@ -86,3 +86,6 @@ Character cr asInteger ==> 13
 Character space ==> $ 
 Character value: 65 ==> $A
 $a isCharacter ==> true
+'banana' indexOfSubstring: 'an' startingAt: 3 ==> 4
+'banana' indexOfSubstring: 'an' startingAt: 5 ==> 0
+'banana' indexOf: $a startingAt: 3 ==> 4

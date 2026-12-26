@@ -47,6 +47,7 @@ func (st *SelectorTable) Intern(name string) int {
 	id := len(st.byID)
 	st.byName[name] = id
 	st.byID = append(st.byID, name)
+	interned(name)
 	return id
 }
 

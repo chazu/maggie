@@ -244,6 +244,11 @@ func (i *Interpreter) SetGlobal(name string, val Value) {
 		if i.localWrites == nil {
 			i.localWrites = make(map[string]Value)
 		}
+		if i.proc != nil && i.proc.budget != nil {
+			if _, ok := i.localWrites[name]; !ok {
+				i.proc.budget.count(128 + int64(len(name)))
+			}
+		}
 		i.localWrites[name] = val
 	} else {
 		if i.vm != nil {
@@ -1906,7 +1911,7 @@ func (i *Interpreter) primitiveEQ(a, b Value) Value {
 		return FromBool(a.Float64() == b.Float64()) // NaN is not equal to itself
 	case IsStringValue(a):
 		return FromBool(a == b || IsStringValue(b) && i.vm.registry.CompareStrings(a, b))
-	case a.IsSymbol() || a == Nil || a == True || a == False:
+	case a.IsSymbol() || a == Nil || a == True || a == False || IsCharacterValue(a):
 		return FromBool(a == b)
 	}
 	return i.sendBinaryFallback(a, b, i.selectorEQ)

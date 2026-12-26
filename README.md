@@ -41,9 +41,12 @@ sum println                                              "2870"
   runs, formats, checks, tests and documents it, serves editors, and builds
   executables that need nothing else installed. Examples in comments are tests.
 
+[SECURITY](SECURITY.md) says what the sandbox and the permissions promise and what they
+do not, and [COMPATIBILITY](docs/COMPATIBILITY.md) what stays as it is from 1.0 on.
+
 ## Start
 
-You need Go 1.26 or later.
+On Linux or macOS, with Go 1.26 or later:
 
 ```bash
 git clone https://github.com/chazu/maggie && cd maggie
@@ -77,6 +80,8 @@ mag greet.mag -- Ann Bob
   language
 - [`examples/jobqueue`](examples/jobqueue): an HTTP service that evaluates jobs in
   sandboxes, with a supervised pool of workers, retries and time limits
+- [`examples/site`](examples/site): makes a website out of Markdown files, and gives
+  each part no more than it needs
 - [`examples/project`](examples/project), [`testing`](examples/testing),
   [`multi-target`](examples/multi-target), [`cli`](examples/cli) and
   [`gowrap`](examples/gowrap): how to lay out a project, test it, build several

@@ -1,0 +1,24 @@
+[project]
+name = "site"
+namespace = "Site"
+version = "1.0.0"
+description = "Makes a website out of Markdown files"
+
+[source]
+dirs = ["src"]
+entry = "Site::Main.start"
+
+[test]
+dirs = ["test"]
+entry = "Site::Tests.run"
+timeout = 60000
+
+# It gets no File: it is handed text, and answers text.
+[dependencies]
+markdown = { path = "markdown" }
+
+# For other folders, use --allow-read=… and --allow-write=….
+[permissions]
+read = ["content", "public"]
+write = ["public"]
+net = ["localhost", ":8080", ":0"]

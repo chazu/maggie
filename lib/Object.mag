@@ -36,9 +36,7 @@ Object subclass: nil
   nil == nil >>> true
   ```
   """
-  method: == other <Object> ^<Boolean> [
-      ^self primIdentical: other
-  ]
+  method: == other <Object> ^<Boolean> [ <primitive> ]
 
   """
   Return true if the receiver and other are NOT the same object.
@@ -64,9 +62,7 @@ Object subclass: nil
   'hello' = 'hello' >>> true
   ```
   """
-  method: = other <Object> ^<Boolean> [
-      ^self == other
-  ]
+  method: = other <Object> ^<Boolean> [ <primitive> ]
 
   """
   Return true if the receiver and other are NOT equal.

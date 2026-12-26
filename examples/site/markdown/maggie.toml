@@ -1,0 +1,5 @@
+[project]
+name = "markdown"
+namespace = "Markdown"
+version = "1.0.0"
+description = "Turns Markdown into HTML, and nothing else"

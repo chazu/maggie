@@ -1,0 +1,1318 @@
+Array
+Array class>>new:
+Array class>>new:withAll:
+Array class>>withAll:
+Array>>asArray
+Array>>asByteArray
+Array>>asString
+Array>>at:
+Array>>at:put:
+Array>>collect:
+Array>>do:
+Array>>isArray
+Array>>printOn:
+Array>>size
+Array>>sort
+Array>>sort:
+Array>>species
+Association
+Association class>>key:value:
+Association>>=
+Association>>hash
+Association>>key
+Association>>printOn:
+Association>>setKey:value:
+Association>>value
+Association>>value:
+Bag
+Bag class>>new
+Bag>>=
+Bag>>add:
+Bag>>add:withOccurrences:
+Bag>>asSet
+Bag>>counts
+Bag>>do:
+Bag>>hash
+Bag>>includes:
+Bag>>occurrencesOf:
+Bag>>postCopy
+Bag>>remove:ifAbsent:
+Bag>>setCounts:
+Bag>>size
+BigInteger
+BigInteger>>*
+BigInteger>>+
+BigInteger>>-
+BigInteger>>/
+BigInteger>>//
+BigInteger>><
+BigInteger>><=
+BigInteger>>=
+BigInteger>>>
+BigInteger>>>=
+BigInteger>>\\
+BigInteger>>hash
+BigInteger>>quo:
+BigInteger>>rem:
+Block
+Block>>asGate
+Block>>cull:
+Block>>cull:cull:
+Block>>ensure:
+Block>>fork
+Block>>forkRestricted:
+Block>>forkSandboxed
+Block>>forkSandboxedWith:
+Block>>forkWith:
+Block>>forkWithContext:
+Block>>ifCurtailed:
+Block>>isBlock
+Block>>numArgs
+Block>>on:do:
+Block>>repeat
+Block>>revoke
+Block>>value
+Block>>value:
+Block>>value:value:
+Block>>value:value:value:
+Block>>value:value:value:value:
+Block>>valueWithArguments:
+Block>>whileFalse
+Block>>whileFalse:
+Block>>whileTrue
+Block>>whileTrue:
+BlockCannotReturn
+Boolean
+Boolean>>&
+Boolean>>and:
+Boolean>>ifFalse:
+Boolean>>ifFalse:ifTrue:
+Boolean>>ifTrue:
+Boolean>>ifTrue:ifFalse:
+Boolean>>not
+Boolean>>or:
+Boolean>>printOn:
+Boolean>>|
+ByteArray
+ByteArray class>>new:
+ByteArray class>>withAll:
+ByteArray>>asByteArray
+ByteArray>>asHex
+ByteArray>>asString
+ByteArray>>at:
+ByteArray>>at:put:
+ByteArray>>collect:
+ByteArray>>do:
+ByteArray>>printOn:
+ByteArray>>size
+CancellationContext
+CancellationContext class>>background
+CancellationContext class>>withCancel
+CancellationContext class>>withTimeout:
+CancellationContext>>cancel
+CancellationContext>>deadline
+CancellationContext>>do:
+CancellationContext>>doneChannel
+CancellationContext>>hasDeadline
+CancellationContext>>ifCancelled:
+CancellationContext>>isCancelled
+CancellationContext>>parent
+CancellationContext>>remainingTime
+CancellationContext>>wait
+CancellationContext>>withCancel
+CancellationContext>>withTimeout:
+Channel
+Channel class>>new
+Channel class>>new:
+Channel class>>select:
+Channel class>>select:ifNone:
+Channel>>capacity
+Channel>>close
+Channel>>isClosed
+Channel>>isEmpty
+Channel>>onReceive:
+Channel>>onSend:do:
+Channel>>printOn:
+Channel>>receive
+Channel>>receiveIfClosed:
+Channel>>send:
+Channel>>size
+Channel>>tryReceive
+Channel>>tryReceiveIfEmpty:
+Channel>>trySend:
+Character
+Character class>>cr
+Character class>>lf
+Character class>>space
+Character class>>tab
+Character class>>value:
+Character>><
+Character>><=
+Character>>>
+Character>>>=
+Character>>asCharacter
+Character>>asInteger
+Character>>asLowercase
+Character>>asString
+Character>>asSymbol
+Character>>asUppercase
+Character>>digitValue
+Character>>displayString
+Character>>isAlphaNumeric
+Character>>isCharacter
+Character>>isDigit
+Character>>isLetter
+Character>>isLowercase
+Character>>isSeparator
+Character>>isUppercase
+Character>>isVowel
+Character>>printOn:
+Character>>printString
+Character>>value
+ChildSpec
+ChildSpec class>>id:start:
+ChildSpec class>>id:start:restart:
+ChildSpec class>>id:start:restart:shutdown:
+ChildSpec>>id
+ChildSpec>>printOn:
+ChildSpec>>restart
+ChildSpec>>restartsAfter:
+ChildSpec>>setId:start:restart:shutdown:
+ChildSpec>>shutdown
+ChildSpec>>startBlock
+Class
+Cli::CliError
+Cli::Command
+Cli::Command class>>named:
+Cli::Command class>>named:doc:
+Cli::Command class>>named:doc:run:
+Cli::Command>>addSubcommand:
+Cli::Command>>applyEnvBindings:
+Cli::Command>>envBinding:
+Cli::Command>>execute
+Cli::Command>>flag:
+Cli::Command>>flag:type:default:doc:
+Cli::Command>>flagTypeOf:
+Cli::Command>>flagValue:
+Cli::Command>>longDoc:
+Cli::Command>>run:
+Cli::Command>>setArgs:
+Cli::Command>>setOutput:
+Cli::Command>>shortDoc:
+Cli::EnvBinding
+Cli::EnvBinding class>>applyBindingsFor:to:
+Cli::EnvBinding class>>bindingsFor:
+Cli::EnvBinding class>>coerce:type:
+Cli::EnvBinding class>>envName:setter:type:
+Cli::EnvBinding class>>envName:setter:type:default:
+Cli::EnvBinding class>>envName:setter:type:default:required:
+Cli::EnvBinding class>>initialize
+Cli::EnvBinding class>>register:for:
+Cli::EnvBinding>>applyRawValue:to:
+Cli::EnvBinding>>applyTo:
+Cli::EnvBinding>>default
+Cli::EnvBinding>>envName
+Cli::EnvBinding>>printOn:
+Cli::EnvBinding>>required
+Cli::EnvBinding>>setterSelector
+Cli::EnvBinding>>type
+Cli::Flag
+Cli::Flag class>>name:type:default:doc:
+Cli::Flag class>>name:type:default:doc:required:
+Cli::Flag>>=
+Cli::Flag>>default
+Cli::Flag>>doc
+Cli::Flag>>hash
+Cli::Flag>>name
+Cli::Flag>>printOn:
+Cli::Flag>>required
+Cli::Flag>>type
+Cli::Output
+Cli::Output class>>dictText:
+Cli::Output class>>dictText:keys:
+Cli::Output class>>error:
+Cli::Output class>>format
+Cli::Output class>>format:
+Cli::Output class>>formatValue:
+Cli::Output class>>initialize
+Cli::Output class>>isJson
+Cli::Output class>>json:
+Cli::Output class>>pad:to:
+Cli::Output class>>result:
+Cli::Output class>>resultOrError:
+Cli::Output class>>table:headers:keys:
+Cli::Output class>>text:
+Cli::Output>>printJson:
+Cli::Output>>printTable:columns:
+Collection
+Collection class>>with:
+Collection class>>with:with:
+Collection class>>with:with:with:
+Collection class>>with:with:with:with:
+Collection class>>withAll:
+Collection>>add:
+Collection>>addAll:
+Collection>>allSatisfy:
+Collection>>anyOne
+Collection>>anySatisfy:
+Collection>>asArray
+Collection>>asBag
+Collection>>asOrderedCollection
+Collection>>asSet
+Collection>>asSortedCollection
+Collection>>asSortedCollection:
+Collection>>collect:
+Collection>>count:
+Collection>>detect:
+Collection>>detect:ifNone:
+Collection>>detectMax:
+Collection>>detectMin:
+Collection>>do:
+Collection>>do:separatedBy:
+Collection>>groupedBy:
+Collection>>includes:
+Collection>>includesAll:
+Collection>>includesAny:
+Collection>>inject:into:
+Collection>>isCollection
+Collection>>isEmpty
+Collection>>isEmptyOrNil
+Collection>>max
+Collection>>min
+Collection>>notEmpty
+Collection>>occurrencesOf:
+Collection>>printElementsOn:
+Collection>>printOn:
+Collection>>reject:
+Collection>>remove:
+Collection>>remove:ifAbsent:
+Collection>>removeAll:
+Collection>>removeAllSuchThat:
+Collection>>select:
+Collection>>size
+Collection>>sorted
+Collection>>sorted:
+Collection>>sum
+Collection>>sum:
+CompilationError
+CompiledMethod
+Compiler
+Compiler class>>evaluate:
+Compiler class>>evaluate:in:
+Compiler class>>evaluate:withLocals:
+Compiler class>>fileIn:
+Compiler class>>fileInAll:
+Compiler class>>fileOut:to:
+Compiler class>>fileOutNamespace:to:
+Compiler class>>getGlobal:
+Compiler class>>getGlobal:ifAbsent:
+Compiler class>>isProfiling
+Compiler class>>saveImage:
+Compiler class>>setGlobal:to:
+Compiler class>>startProfiling
+Compiler class>>startProfiling:
+Compiler class>>stopProfiling
+Context
+Context>>arguments
+Context>>home
+Context>>isBlockContext
+Context>>method
+Context>>numArgs
+Context>>numTemps
+Context>>pc
+Context>>printOn:
+Context>>printString
+Context>>receiver
+Context>>selector
+Context>>sender
+Context>>tempAt:
+Context>>tempAt:put:
+DateTime
+DateTime class>>fromEpoch:
+DateTime class>>now
+DateTime class>>parse:format:
+DateTime>><
+DateTime>>=
+DateTime>>addDays:
+DateTime>>addHours:
+DateTime>>addMinutes:
+DateTime>>addSeconds:
+DateTime>>day
+DateTime>>differenceFrom:
+DateTime>>epochMillis
+DateTime>>epochSeconds
+DateTime>>format:
+DateTime>>hash
+DateTime>>hour
+DateTime>>minute
+DateTime>>month
+DateTime>>printOn:
+DateTime>>printString
+DateTime>>second
+DateTime>>year
+Dictionary
+Dictionary class>>keys:values:
+Dictionary>>=
+Dictionary>>add:
+Dictionary>>addAll:
+Dictionary>>associations
+Dictionary>>associationsDo:
+Dictionary>>at:
+Dictionary>>at:ifAbsent:
+Dictionary>>at:ifAbsentPut:
+Dictionary>>at:ifPresent:
+Dictionary>>at:ifPresent:ifAbsent:
+Dictionary>>at:put:
+Dictionary>>collect:
+Dictionary>>do:
+Dictionary>>hash
+Dictionary>>includesKey:
+Dictionary>>keyAtValue:
+Dictionary>>keyAtValue:ifAbsent:
+Dictionary>>keys
+Dictionary>>keysAndValuesDo:
+Dictionary>>keysDo:
+Dictionary>>printElementsOn:
+Dictionary>>removeAll
+Dictionary>>removeKey:
+Dictionary>>removeKey:ifAbsent:
+Dictionary>>select:
+Dictionary>>size
+Dictionary>>values
+Dictionary>>valuesDo:
+Directory
+Directory>>appendToFile:contents:
+Directory>>basename:
+Directory>>copy:to:
+Directory>>createDirectory:
+Directory>>delete:
+Directory>>deleteAll:
+Directory>>directory:
+Directory>>dirname:
+Directory>>exists:
+Directory>>extension:
+Directory>>glob:in:
+Directory>>isDirectory:
+Directory>>isFile:
+Directory>>join:with:
+Directory>>listDirectory:
+Directory>>modificationTime:
+Directory>>readFileContents:
+Directory>>readFrom:offset:
+Directory>>readOnly
+Directory>>rename:to:
+Directory>>revoke
+Directory>>size:
+Directory>>writeFileContents:contents:
+Directory>>writeFileContents:contents:mode:
+Ed25519
+Ed25519 class>>generate
+Ed25519 class>>generateFromSeed:
+Ed25519 class>>sign:key:
+Ed25519 class>>verify:data:pub:
+Error
+Exception
+Exception class>>,
+Exception class>>handles:
+Exception class>>signal
+Exception class>>signal:
+Exception>>defaultAction
+Exception>>description
+Exception>>isResumable
+Exception>>messageText
+Exception>>messageText:
+Exception>>outer
+Exception>>pass
+Exception>>printStackTrace
+Exception>>resignalAs:
+Exception>>resume
+Exception>>resume:
+Exception>>retry
+Exception>>retryUsing:
+Exception>>return
+Exception>>return:
+Exception>>selector
+Exception>>signal
+Exception>>signal:
+Exception>>signalerContext
+Exception>>stackTrace
+Exception>>tag
+Exception>>tag:
+ExceptionSet
+ExceptionSet class>>withAll:
+ExceptionSet>>,
+ExceptionSet>>handles:
+ExceptionSet>>setClasses:
+ExternalProcess
+ExternalProcess class>>command:
+ExternalProcess class>>command:args:
+ExternalProcess class>>run:args:
+ExternalProcess>>args:
+ExternalProcess>>command
+ExternalProcess>>dir:
+ExternalProcess>>env:
+ExternalProcess>>exitCode
+ExternalProcess>>isDone
+ExternalProcess>>isSuccess
+ExternalProcess>>kill
+ExternalProcess>>printOn:
+ExternalProcess>>run
+ExternalProcess>>runWithTimeout:
+ExternalProcess>>start
+ExternalProcess>>stderr
+ExternalProcess>>stdout
+ExternalProcess>>wait
+Failure
+Failure class>>with:
+Failure>>=
+Failure>>error
+Failure>>hash
+Failure>>ifFailure:
+Failure>>ifSuccess:
+Failure>>isFailure
+Failure>>isSuccess
+Failure>>map:
+Failure>>onSuccess:onFailure:
+Failure>>printOn:
+Failure>>then:
+Failure>>value
+False
+False>>&
+False>>and:
+False>>eqv:
+False>>ifFalse:
+False>>ifFalse:ifTrue:
+False>>ifTrue:
+False>>ifTrue:ifFalse:
+False>>not
+False>>or:
+False>>xor:
+False>>|
+File
+File class>>absolutePath:
+File class>>appendToFile:contents:
+File class>>basename:
+File class>>copy:to:
+File class>>createDirectory:
+File class>>delete:
+File class>>deleteAll:
+File class>>directory:
+File class>>dirname:
+File class>>exists:
+File class>>extension:
+File class>>glob:in:
+File class>>homeDirectory
+File class>>isDirectory:
+File class>>isFile:
+File class>>join:with:
+File class>>listDirectory:
+File class>>modificationTime:
+File class>>readFileContents:
+File class>>readFrom:offset:
+File class>>rename:to:
+File class>>size:
+File class>>tempFile
+File class>>tempFileWithPrefix:
+File class>>workingDirectory
+File class>>writeFileContents:contents:
+File class>>writeFileContents:contents:mode:
+Float
+Float class>>e
+Float class>>infinity
+Float class>>nan
+Float class>>pi
+Float>>*
+Float>>+
+Float>>-
+Float>>/
+Float>>//
+Float>><
+Float>><=
+Float>>=
+Float>>>
+Float>>>=
+Float>>\\
+Float>>asFloat
+Float>>asFraction
+Float>>ceiling
+Float>>floor
+Float>>hash
+Float>>isFloat
+Float>>isInfinite
+Float>>isNaN
+Float>>negated
+Float>>printShowingDecimalPlaces:
+Float>>printString
+Float>>quo:
+Float>>rem:
+Float>>rounded
+Float>>truncated
+Fraction
+Fraction class>>numerator:denominator:
+Fraction>>*
+Fraction>>+
+Fraction>>-
+Fraction>>/
+Fraction>>//
+Fraction>><
+Fraction>>=
+Fraction>>\\
+Fraction>>adaptToNumber:andSend:
+Fraction>>asFloat
+Fraction>>asFraction
+Fraction>>denominator
+Fraction>>hash
+Fraction>>isFraction
+Fraction>>numerator
+Fraction>>printOn:
+Fraction>>quo:
+Fraction>>raisedToInteger:
+Fraction>>rem:
+Future
+Future>>await
+Future>>await:ifTimeout:
+Future>>isResolved
+Future>>printOn:
+Halt
+HttpClient
+HttpClient class>>new
+HttpClient>>delete:
+HttpClient>>get:
+HttpClient>>only:
+HttpClient>>post:body:
+HttpClient>>post:body:contentType:
+HttpClient>>put:body:
+HttpClient>>request:url:body:headers:
+HttpClient>>revoke
+HttpClient>>timeout:
+HttpRequest
+HttpRequest>>body
+HttpRequest>>header:
+HttpRequest>>host
+HttpRequest>>method
+HttpRequest>>path
+HttpRequest>>queryParam:
+HttpResponse
+HttpResponse class>>new:body:
+HttpResponse>>body
+HttpResponse>>contentType:
+HttpResponse>>header:
+HttpResponse>>header:value:
+HttpResponse>>status
+HttpServer
+HttpServer class>>new:
+HttpServer>>isRunning
+HttpServer>>listen
+HttpServer>>port
+HttpServer>>route:method:handler:
+HttpServer>>serveStatic:from:
+HttpServer>>sseRoute:handler:
+HttpServer>>start
+HttpServer>>stop
+Identity
+Identity class>>fromPrivHex:
+Identity class>>fromPrivKey:
+Identity class>>generate
+Identity class>>verify:data:pub:
+Identity>>printOn:
+Identity>>privHex
+Identity>>privateKey
+Identity>>proquint
+Identity>>pubHex
+Identity>>publicKey
+Identity>>sign:
+IdentityDictionary
+IllegalResumeAttempt
+Integer
+Integer>><<
+Integer>>>>
+Integer>>asCharacter
+Integer>>asFloat
+Integer>>asFraction
+Integer>>asInteger
+Integer>>bitAnd:
+Integer>>bitCount
+Integer>>bitInvert
+Integer>>bitOr:
+Integer>>bitShift:
+Integer>>bitXor:
+Integer>>ceiling
+Integer>>denominator
+Integer>>even
+Integer>>factorial
+Integer>>floor
+Integer>>gcd:
+Integer>>highBit
+Integer>>isInteger
+Integer>>isPrime
+Integer>>lcm:
+Integer>>numerator
+Integer>>odd
+Integer>>printPaddedWith:to:
+Integer>>printString
+Integer>>printString:
+Integer>>radix:
+Integer>>raisedToInteger:
+Integer>>rounded
+Integer>>sqrtFloor
+Integer>>timesRepeat:
+Integer>>truncated
+Interval
+Interval class>>from:to:by:
+Interval>>asArray
+Interval>>at:
+Interval>>do:
+Interval>>increment
+Interval>>printOn:
+Interval>>setFrom:to:by:
+Interval>>size
+Interval>>species
+Json
+Json class>>decode:
+Json class>>encode:
+Json class>>encodePretty:
+JsonReader
+JsonReader class>>new:
+JsonReader>>hasMore
+JsonReader>>next
+JsonWriter
+JsonWriter class>>new
+JsonWriter class>>newPretty
+JsonWriter>>contents
+JsonWriter>>reset
+JsonWriter>>write:
+KeyNotFound
+LimitExceeded
+Magnitude
+Magnitude>><=
+Magnitude>>>
+Magnitude>>>=
+Magnitude>>between:and:
+Magnitude>>max:
+Magnitude>>min:
+MailboxMessage
+MailboxMessage>>isRequest
+MailboxMessage>>payload
+MailboxMessage>>printOn:
+MailboxMessage>>reply:
+MailboxMessage>>selector
+MailboxMessage>>sender
+Message
+Message>>arguments
+Message>>numArgs
+Message>>printOn:
+Message>>selector
+Message>>sendTo:
+MessageNotUnderstood
+MessageNotUnderstood>>message
+MessageNotUnderstood>>receiver
+Metaclass
+Mutex
+Mutex class>>new
+Mutex>>critical:
+Mutex>>ifAvailable:
+Mutex>>isLocked
+Mutex>>lock
+Mutex>>printOn:
+Mutex>>tryLock
+Mutex>>unlock
+NoReply
+NotFound
+Notification
+Notification>>defaultAction
+Number
+Number>>*
+Number>>**
+Number>>+
+Number>>-
+Number>>/
+Number>>//
+Number>><
+Number>>@
+Number>>\\
+Number>>abs
+Number>>arcCos
+Number>>arcSin
+Number>>arcTan
+Number>>arcTan2:
+Number>>asInteger
+Number>>asNumber
+Number>>asPoint
+Number>>ceiling
+Number>>cos
+Number>>exp
+Number>>floor
+Number>>fractionPart
+Number>>isNumber
+Number>>isZero
+Number>>ln
+Number>>log
+Number>>log:
+Number>>negated
+Number>>negative
+Number>>positive
+Number>>printOn:
+Number>>quo:
+Number>>raisedTo:
+Number>>raisedToInteger:
+Number>>reciprocal
+Number>>rem:
+Number>>roundTo:
+Number>>rounded
+Number>>sign
+Number>>sin
+Number>>sqrt
+Number>>squared
+Number>>strictlyPositive
+Number>>tan
+Number>>to:
+Number>>to:by:
+Number>>to:by:do:
+Number>>to:do:
+Number>>truncateTo:
+Number>>truncated
+Object
+Object class>>allClasses
+Object class>>allInstVarNames
+Object class>>basicNew
+Object class>>canUnderstand:
+Object class>>class
+Object class>>classMethodSourceFor:
+Object class>>compileAndInstall:
+Object class>>compileAndInstallClassMethod:
+Object class>>docString
+Object class>>help
+Object class>>help:
+Object class>>includesSelector:
+Object class>>inheritsFrom:
+Object class>>instVarNames
+Object class>>methodDocFor:
+Object class>>methodSourceFor:
+Object class>>name
+Object class>>new
+Object class>>printOn:
+Object class>>printString
+Object class>>selectors
+Object class>>superclass
+Object>>->
+Object>>=
+Object>>==
+Object>>addDependent:
+Object>>asString
+Object>>become:
+Object>>changed
+Object>>changed:
+Object>>class
+Object>>copy
+Object>>deepCopy
+Object>>dependents
+Object>>displayOn:
+Object>>displayString
+Object>>docString
+Object>>doesNotUnderstand:
+Object>>error:
+Object>>halt
+Object>>hash
+Object>>help
+Object>>identityHash
+Object>>ifNil:
+Object>>ifNil:ifNotNil:
+Object>>ifNotNil:
+Object>>instVarAt:
+Object>>instVarAt:put:
+Object>>isArray
+Object>>isBlock
+Object>>isCharacter
+Object>>isCollection
+Object>>isEmptyOrNil
+Object>>isFloat
+Object>>isFraction
+Object>>isInteger
+Object>>isKindOf:
+Object>>isMemberOf:
+Object>>isNil
+Object>>isNumber
+Object>>isString
+Object>>isSymbol
+Object>>notNil
+Object>>perform:
+Object>>perform:with:
+Object>>perform:with:with:
+Object>>perform:withArguments:
+Object>>postCopy
+Object>>print
+Object>>printOn:
+Object>>printString
+Object>>println
+Object>>release
+Object>>removeDependent:
+Object>>respondsTo:
+Object>>shallowCopy
+Object>>shouldNotImplement
+Object>>subclassResponsibility
+Object>>update:
+Object>>yourself
+Object>>~=
+Object>>~~
+OrderedCollection
+OrderedCollection class>>new:
+OrderedCollection>>add:
+OrderedCollection>>add:beforeIndex:
+OrderedCollection>>addAll:
+OrderedCollection>>addFirst:
+OrderedCollection>>addLast:
+OrderedCollection>>asArray
+OrderedCollection>>asOrderedCollection
+OrderedCollection>>at:
+OrderedCollection>>at:put:
+OrderedCollection>>do:
+OrderedCollection>>remove:ifAbsent:
+OrderedCollection>>removeAll
+OrderedCollection>>removeAllSuchThat:
+OrderedCollection>>removeAt:
+OrderedCollection>>removeFirst
+OrderedCollection>>removeLast
+OrderedCollection>>size
+OrderedCollection>>sort
+OrderedCollection>>sort:
+PermissionDenied
+Point
+Point class>>x:y:
+Point>>*
+Point>>+
+Point>>-
+Point>>/
+Point>>=
+Point>>adaptToNumber:andSend:
+Point>>asPoint
+Point>>dist:
+Point>>hash
+Point>>printOn:
+Point>>setX:y:
+Point>>x
+Point>>y
+PrimitiveError
+Process
+Process class>>current
+Process class>>named:
+Process class>>receive
+Process class>>receive:
+Process class>>sleep:
+Process class>>tryReceive
+Process class>>yield
+Process>>asyncSend:with:
+Process>>demonitor:
+Process>>exitReason
+Process>>isAlive
+Process>>isTerminated
+Process>>link:
+Process>>monitor:
+Process>>printOn:
+Process>>registerAs:
+Process>>send:
+Process>>send:with:
+Process>>terminate
+Process>>trapExit
+Process>>trapExit:
+Process>>unlink:
+Process>>unregister
+Process>>wait
+Process>>wait:ifTimeout:
+Proquint
+Proquint class>>decode64:
+Proquint class>>decode:
+Proquint class>>encode64:
+Proquint class>>encode:
+Random
+Random class>>new
+Random class>>new:
+Random class>>next
+Random class>>nextBetween:and:
+Random class>>nextInt:
+Random>>next
+Random>>nextBetween:and:
+Random>>nextInt:
+Random>>printOn:
+ReadStream
+ReadStream class>>on:
+ReadStream>>atEnd
+ReadStream>>contents
+ReadStream>>next
+ReadStream>>next:
+ReadStream>>peek
+ReadStream>>position
+ReadStream>>position:
+ReadStream>>reset
+ReadStream>>setCollection:
+ReadStream>>species
+ReadStream>>upToEnd
+ReadWriteStream
+ReadWriteStream>>atEnd
+ReadWriteStream>>next
+ReadWriteStream>>peek
+ReadWriteStream>>reset
+ReadWriteStream>>setKind:
+Regex
+Regex class>>compile:
+Regex>>findAllIn:
+Regex>>findIn:
+Regex>>matches:
+Regex>>pattern
+Regex>>printOn:
+Regex>>printString
+Regex>>replaceIn:with:
+Regex>>split:
+RestrictedGlobal
+Result
+Result>>isFailure
+Result>>isSuccess
+SSEConnection
+SSEConnection>>close
+SSEConnection>>isOpen
+SSEConnection>>send:
+SSEConnection>>send:event:
+Sandbox
+Sandbox>>allow:
+Sandbox>>check:
+Sandbox>>evaluate:
+Sandbox>>evaluateIsolated:
+Sandbox>>fork:
+Sandbox>>give:as:
+Sandbox>>initialize
+Sandbox>>memory:
+Sandbox>>output:
+Sandbox>>printOn:
+Sandbox>>processes:
+Sandbox>>time:
+Semaphore
+Semaphore class>>new
+Semaphore class>>new:
+Semaphore>>acquire
+Semaphore>>available
+Semaphore>>capacity
+Semaphore>>critical:
+Semaphore>>hasAvailablePermits
+Semaphore>>ifAvailable:
+Semaphore>>isFull
+Semaphore>>printOn:
+Semaphore>>release
+Semaphore>>tryAcquire
+SequenceableCollection
+SequenceableCollection class>>streamContents:
+SequenceableCollection>>,
+SequenceableCollection>>=
+SequenceableCollection>>allButFirst
+SequenceableCollection>>allButFirst:
+SequenceableCollection>>allButLast
+SequenceableCollection>>allButLast:
+SequenceableCollection>>at:
+SequenceableCollection>>at:ifAbsent:
+SequenceableCollection>>at:put:
+SequenceableCollection>>beginsWith:
+SequenceableCollection>>collect:
+SequenceableCollection>>collectWithIndex:
+SequenceableCollection>>copyFrom:
+SequenceableCollection>>copyFrom:to:
+SequenceableCollection>>copyReplaceAll:with:
+SequenceableCollection>>copyWith:
+SequenceableCollection>>copyWithout:
+SequenceableCollection>>do:
+SequenceableCollection>>doWithIndex:
+SequenceableCollection>>endsWith:
+SequenceableCollection>>first
+SequenceableCollection>>first:
+SequenceableCollection>>hash
+SequenceableCollection>>includes:
+SequenceableCollection>>indexOf:
+SequenceableCollection>>indexOf:ifAbsent:
+SequenceableCollection>>indexOf:startingAt:
+SequenceableCollection>>join:
+SequenceableCollection>>keysAndValuesDo:
+SequenceableCollection>>last
+SequenceableCollection>>last:
+SequenceableCollection>>readStream
+SequenceableCollection>>reverseDo:
+SequenceableCollection>>reversed
+SequenceableCollection>>select:
+SequenceableCollection>>size
+SequenceableCollection>>sorted
+SequenceableCollection>>sorted:
+SequenceableCollection>>species
+SequenceableCollection>>swap:with:
+SequenceableCollection>>with:collect:
+SequenceableCollection>>with:do:
+Set
+Set class>>new
+Set>>=
+Set>>add:
+Set>>collect:
+Set>>difference:
+Set>>do:
+Set>>hash
+Set>>includes:
+Set>>intersection:
+Set>>postCopy
+Set>>remove:ifAbsent:
+Set>>removeAll
+Set>>select:
+Set>>setElements:
+Set>>size
+Set>>union:
+Sha256
+Sha256 class>>hash:
+Sha256 class>>hashBytes:
+Signal
+Signal class>>trap:toChannel:
+SmallInteger
+SmallInteger class>>maxVal
+SmallInteger class>>minVal
+SmallInteger>>*
+SmallInteger>>+
+SmallInteger>>-
+SmallInteger>>/
+SmallInteger>>//
+SmallInteger>><
+SmallInteger>><=
+SmallInteger>>=
+SmallInteger>>>
+SmallInteger>>>=
+SmallInteger>>\\
+SmallInteger>>hash
+SmallInteger>>quo:
+SmallInteger>>rem:
+SocketConnection
+SocketConnection>>close
+SocketConnection>>isClosed
+SocketConnection>>receive
+SocketConnection>>receive:
+SocketConnection>>receiveLine
+SocketConnection>>send:
+SocketConnection>>sendLine:
+SortedCollection
+SortedCollection class>>sortBlock:
+SortedCollection>>add:
+SortedCollection>>add:beforeIndex:
+SortedCollection>>addAll:
+SortedCollection>>addFirst:
+SortedCollection>>addLast:
+SortedCollection>>asOrderedCollection
+SortedCollection>>at:put:
+SortedCollection>>select:
+SortedCollection>>setSortBlock:
+SortedCollection>>sort:
+SortedCollection>>sortBlock
+SortedCollection>>species
+StackOverflow
+Stream
+Stream>>atEnd
+Stream>>do:
+Stream>>next
+Stream>>next:
+Stream>>nextLine
+Stream>>peek
+Stream>>peekFor:
+Stream>>skip:
+Stream>>skipSeparators
+Stream>>species
+Stream>>upTo:
+Stream>>upToEnd
+String
+String class>>cr
+String class>>lf
+String class>>new:
+String class>>new:withAll:
+String class>>tab
+String class>>withAll:
+String>>,
+String>><
+String>><=
+String>>=
+String>>>
+String>>>=
+String>>asArray
+String>>asByteArray
+String>>asFloat
+String>>asHex
+String>>asInteger
+String>>asLowercase
+String>>asNumber
+String>>asString
+String>>asSymbol
+String>>asUppercase
+String>>at:
+String>>beginsWith:
+String>>between:and:
+String>>bindWith:
+String>>bindWith:with:
+String>>bindWithArguments:
+String>>capitalized
+String>>copyFrom:to:
+String>>copyReplaceAll:with:
+String>>displayString
+String>>do:
+String>>endsWith:
+String>>fromHex
+String>>hash
+String>>includesSubstring:
+String>>indexOf:
+String>>indexOfSubstring:
+String>>indexOfSubstring:startingAt:
+String>>isAllDigits
+String>>isAllLetters
+String>>isString
+String>>join:
+String>>lines
+String>>matchesRegex:
+String>>max:
+String>>min:
+String>>padLeft:with:
+String>>padRight:with:
+String>>parseFloat
+String>>parseInteger
+String>>parseNumber
+String>>print
+String>>printOn:
+String>>printString
+String>>println
+String>>reversed
+String>>size
+String>>species
+String>>split:
+String>>splitRegex:
+String>>substrings
+String>>substrings:
+String>>trimSeparators
+SubclassResponsibility
+SubscriptOutOfBounds
+Success
+Success class>>with:
+Success>>=
+Success>>error
+Success>>hash
+Success>>ifFailure:
+Success>>ifSuccess:
+Success>>isFailure
+Success>>isSuccess
+Success>>map:
+Success>>onSuccess:onFailure:
+Success>>printOn:
+Success>>then:
+Success>>value
+Supervisor
+Supervisor class>>new:children:
+Supervisor class>>new:children:maxRestarts:maxSeconds:
+Supervisor>>childAt:
+Supervisor>>childSpecs
+Supervisor>>isRunning
+Supervisor>>printOn:
+Supervisor>>process
+Supervisor>>run
+Supervisor>>runningChildren
+Supervisor>>setStrategy:children:maxRestarts:maxSeconds:
+Supervisor>>start
+Supervisor>>startChild:
+Supervisor>>stop
+Supervisor>>strategy
+Supervisor>>terminateChild:
+Symbol
+Symbol>>=
+Symbol>>asSymbol
+Symbol>>isSymbol
+Symbol>>numArgs
+Symbol>>printString
+System
+System class>>args
+System class>>env:
+System class>>env:ifAbsent:
+System class>>executable
+System class>>exit:
+System class>>hostname
+System class>>pid
+Toml
+Toml class>>decode:
+Toml class>>decodeFile:
+Toml class>>encode:
+Transcript
+Transcript class>><<
+Transcript class>>cr
+Transcript class>>display:
+Transcript class>>nextPut:
+Transcript class>>nextPutAll:
+Transcript class>>print:
+Transcript class>>show:
+Transcript class>>showln:
+Transcript class>>space
+Transcript class>>tab
+True
+True>>&
+True>>and:
+True>>eqv:
+True>>ifFalse:
+True>>ifFalse:ifTrue:
+True>>ifTrue:
+True>>ifTrue:ifFalse:
+True>>not
+True>>or:
+True>>xor:
+True>>|
+TypeError
+UndefinedObject
+UndefinedObject>>ifNil:
+UndefinedObject>>ifNil:ifNotNil:
+UndefinedObject>>ifNotNil:
+UndefinedObject>>isEmptyOrNil
+UndefinedObject>>isNil
+UndefinedObject>>notNil
+UndefinedObject>>printOn:
+UndefinedVariable
+UnixSocketClient
+UnixSocketClient class>>connectTo:
+UnixSocketServer
+UnixSocketServer class>>listenAt:
+UnixSocketServer class>>listenAt:mode:
+UnixSocketServer>>accept
+UnixSocketServer>>acceptToChannel:
+UnixSocketServer>>close
+UnixSocketServer>>isClosed
+UnixSocketServer>>isRunning
+UnixSocketServer>>path
+WaitGroup
+WaitGroup class>>new
+WaitGroup>>add
+WaitGroup>>add:
+WaitGroup>>count
+WaitGroup>>done
+WaitGroup>>forkAll:
+WaitGroup>>forkAllCollect:
+WaitGroup>>printOn:
+WaitGroup>>wait
+WaitGroup>>wrap:
+Warning
+Warning>>defaultAction
+WeakReference
+WeakReference class>>on:
+WeakReference>>clear
+WeakReference>>get
+WeakReference>>isAlive
+WeakReference>>onFinalize:
+WeakReference>>printOn:
+WeakReference>>printString
+WriteStream
+WriteStream class>>on:
+WriteStream class>>with:
+WriteStream>><<
+WriteStream>>contents
+WriteStream>>cr
+WriteStream>>display:
+WriteStream>>isEmpty
+WriteStream>>nextPut:
+WriteStream>>nextPutAll:
+WriteStream>>nl
+WriteStream>>print:
+WriteStream>>setKind:
+WriteStream>>size
+WriteStream>>space
+WriteStream>>species
+WriteStream>>tab
+WrongArgumentCount
+ZeroDivide

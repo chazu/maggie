@@ -24,6 +24,7 @@ func (vm *VM) registerTomlPrimitives() {
 		if nestedDeeply(source) {
 			return v.newFailureResult("toml: nested too deeply")
 		}
+		v.reserveParsed(source)
 		var data map[string]interface{}
 		if _, err := toml.Decode(source, &data); err != nil {
 			return v.newFailureResult(err.Error())
@@ -46,7 +47,7 @@ func (vm *VM) registerTomlPrimitives() {
 		if !IsDictionaryValue(dict) {
 			return v.SignalTypeError("encode:", 1, "a Dictionary", dict)
 		}
-		data, err := v.maggieValueToGoValue(dict, 0)
+		data, err := v.maggieValueToGoValue(dict, 0, &tally{vm: v})
 		if err != nil {
 			return v.SignalPrimitiveError("encode:", err.Error())
 		}
@@ -126,10 +127,11 @@ func (vm *VM) goValueToMaggieValue(v interface{}) Value {
 
 // maggieValueToGoValue converts a value to one that the TOML encoder takes. TOML has
 // no null, and its keys are strings.
-func (vm *VM) maggieValueToGoValue(v Value, depth int) (interface{}, error) {
+func (vm *VM) maggieValueToGoValue(v Value, depth int, used *tally) (interface{}, error) {
 	if depth > maxJSONDepth {
 		return nil, fmt.Errorf("nesting deeper than %d (cyclic structure?)", maxJSONDepth)
 	}
+	used.add(64)
 	switch {
 	case v == True, v == False:
 		return v == True, nil
@@ -138,7 +140,9 @@ func (vm *VM) maggieValueToGoValue(v Value, depth int) (interface{}, error) {
 	case v.IsFloat():
 		return v.Float64(), nil
 	case isTextValue(v):
-		return vm.getStringLike(v), nil
+		text := vm.getStringLike(v)
+		used.add(2 * len(text))
+		return text, nil
 	case IsBigIntValue(v):
 		if n := vm.registry.GetBigInt(v).Value; n.IsInt64() {
 			return n.Int64(), nil
@@ -150,10 +154,12 @@ func (vm *VM) maggieValueToGoValue(v Value, depth int) (interface{}, error) {
 			if !isTextValue(e.Key) {
 				return nil, fmt.Errorf("a key must be a String or a Symbol, not %s", withArticle(vm.valueTypeName(e.Key)))
 			}
-			value, err := vm.maggieValueToGoValue(e.Value, depth+1)
+			value, err := vm.maggieValueToGoValue(e.Value, depth+1, used)
 			if err != nil {
 				return nil, err
 			}
+			// A table inside others is written with all of their names.
+			used.add(len(vm.getStringLike(e.Key)) * (depth + 2))
 			result[vm.getStringLike(e.Key)] = value
 		}
 		return result, nil
@@ -161,7 +167,7 @@ func (vm *VM) maggieValueToGoValue(v Value, depth int) (interface{}, error) {
 		elements := vm.getArrayValue(v)
 		result := make([]interface{}, len(elements))
 		for i, element := range elements {
-			value, err := vm.maggieValueToGoValue(element, depth+1)
+			value, err := vm.maggieValueToGoValue(element, depth+1, used)
 			if err != nil {
 				return nil, err
 			}

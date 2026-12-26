@@ -176,6 +176,17 @@ String subclass: SequenceableCollection
   method: indexOfSubstring: aString <String> ^<Integer> [ <primitive> ]
 
   """
+  Answer the position of the first occurrence of a string that begins at start or
+  later, or 0.
+
+  ```test
+  'hello hello' indexOfSubstring: 'llo' startingAt: 4 >>> 9
+  'hello hello' indexOfSubstring: 'llo' startingAt: 10 >>> 0
+  ```
+  """
+  method: indexOfSubstring: aString <String> startingAt: start <Integer> ^<Integer> [ <primitive> ]
+
+  """
   Answer whether a string occurs in the receiver.
 
   ```test

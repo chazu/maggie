@@ -1,0 +1,103 @@
+namespace: 'Site'
+
+"""
+A Markdown file. It may start with lines such as `title: News`, between two lines
+of `---`.
+
+```test
+p := Page path: 'notes/a.md' text: '---
+date: 2026-01-02
+---
+# Hello
+
+[Home](../index.md#top)'.
+p title >>> 'Hello'
+p date >>> '2026-01-02'
+p target >>> 'notes/a.html'
+p root >>> '../'
+p links >>> #('index.md')
+(p html includesSubstring: '<a href="../index.html#top">Home</a>') >>> true
+```
+"""
+Page subclass: Object
+  instanceVars: path fields document html links
+
+  classMethod: path: aString text: text [ ^self new setPath: aString text: text ]
+
+  method: setPath: aString text: text [
+      | lines end |
+      path := aString.
+      fields := Dictionary new.
+      links := OrderedCollection new.
+      lines := text lines.
+      (lines notEmpty and: [lines first = '---']) ifTrue: [
+        end := (lines copyFrom: 2) indexOf: '---'.
+        end = 0 ifFalse: [
+          (lines copyFrom: 2 to: end) do: [:line | self readField: line].
+          lines := lines copyFrom: end + 2
+        ]
+      ].
+      document := Markdown::Document on: (lines join: String lf).
+      document links: [:target | self resolve: target].
+      html := document html
+  ]
+
+  method: readField: line [
+      | colon |
+      colon := line indexOf: $:.
+      colon > 1 ifTrue: [
+        fields at: (line copyFrom: 1 to: colon - 1) trimSeparators asSymbol
+            put: (line copyFrom: colon + 1) trimSeparators
+      ]
+  ]
+
+  method: path [ ^path ]
+
+  method: html [ ^html ]
+
+  method: target [ ^(path copyFrom: 1 to: path size - 3), '.html' ]
+
+  method: date [ ^fields at: #date ifAbsent: [''] ]
+
+  method: title [
+      ^fields at: #title ifAbsent: [
+        document headings isEmpty ifTrue: [self target] ifFalse: [document headings first at: 2]
+      ]
+  ]
+
+  "The way from here to the top of the site."
+  method: root [ ^String streamContents: [:s | path do: [:c | c = $/ ifTrue: [s << '../']]] ]
+
+  "The paths of the files that the page links to."
+  method: links [ ^links asArray ]
+
+  method: asDictionary [
+      | copy |
+      copy := Dictionary new.
+      copy addAll: fields.
+      copy at: #title put: self title; at: #url put: self target; at: #date put: self date.
+      ^copy
+  ]
+
+  "A link to a Markdown file leads to the page that it becomes."
+  method: resolve: aString [
+      | end file |
+      (aString matchesRegex: '^([a-zA-Z][a-zA-Z0-9+.-]*:|//|/|#|$)') ifTrue: [^aString].
+      end := aString indexOf: $#.
+      file := end = 0 ifTrue: [aString] ifFalse: [aString copyFrom: 1 to: end - 1].
+      links add: (self normalize: file).
+      ^(file endsWith: '.md')
+          ifTrue: [(file copyFrom: 1 to: file size - 3), '.html', (end = 0 ifTrue: [''] ifFalse: [aString copyFrom: end])]
+          ifFalse: [aString]
+  ]
+
+  "A path from the page as one from the top of the site."
+  method: normalize: aPath [
+      | parts |
+      parts := OrderedCollection new.
+      parts addAll: ((path split: '/') allButLast).
+      (aPath split: '/') do: [:part |
+        part = '..' ifTrue: [parts isEmpty ifFalse: [parts removeLast]] ifFalse: [part = '.' ifFalse: [parts add: part]]
+      ].
+      ^parts join: '/'
+  ]

@@ -36,5 +36,7 @@ go.work
 # Generated API docs (mag doc)
 /docs/api/
 /site/
+# What scripts/release.sh builds
+/dist/
 # Per-project state created by mag
 .maggie/

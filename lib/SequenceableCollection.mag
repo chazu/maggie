@@ -133,6 +133,20 @@ SequenceableCollection subclass: Collection
   method: indexOf: anObject ^<Integer> [ ^self primIndexOf: anObject ]
 
   """
+  Answer the position of the first element that equals anObject, from start on, or
+  0.
+
+  ```test
+  #(5 6 5 7) indexOf: 5 startingAt: 2 >>> 3
+  #(5 6 5 7) indexOf: 6 startingAt: 3 >>> 0
+  ```
+  """
+  method: indexOf: anObject startingAt: start <Integer> ^<Integer> [
+      start to: self size do: [:i | (self at: i) = anObject ifTrue: [^i]].
+      ^0
+  ]
+
+  """
   Answer the position of the first element that equals anObject, or the value
   of block.
 
