@@ -405,11 +405,6 @@ Directory>>revoke
 Directory>>size:
 Directory>>writeFileContents:contents:
 Directory>>writeFileContents:contents:mode:
-Ed25519
-Ed25519 class>>generate
-Ed25519 class>>generateFromSeed:
-Ed25519 class>>sign:key:
-Ed25519 class>>verify:data:pub:
 Error
 Exception
 Exception class>>,
@@ -609,18 +604,6 @@ HttpServer>>serveStatic:from:
 HttpServer>>sseRoute:handler:
 HttpServer>>start
 HttpServer>>stop
-Identity
-Identity class>>fromPrivHex:
-Identity class>>fromPrivKey:
-Identity class>>generate
-Identity class>>verify:data:pub:
-Identity>>printOn:
-Identity>>privHex
-Identity>>privateKey
-Identity>>proquint
-Identity>>pubHex
-Identity>>publicKey
-Identity>>sign:
 IdentityDictionary
 IllegalResumeAttempt
 Integer

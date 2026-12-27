@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.0 (2026-12-27) — No elliptic curves
+
+`Ed25519` and `Identity` are gone. A quantum computer could forge their signatures, and
+from 1.0 on they would have to stay. If the library gets signatures again, they will be
+post-quantum ones. Until then a program that needs some can wrap a Go package. `Sha256`
+and `Proquint` stay.
+
 ## 0.20.0 (2026-12-26) — Ready to promise
 
 **Code in a sandbox could crash the program around it.** We attacked the sandbox

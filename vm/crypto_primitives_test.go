@@ -1,7 +1,6 @@
 package vm
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"testing"
@@ -36,64 +35,6 @@ func TestSha256HashKnownAnswers(t *testing.T) {
 	got := string(vm.bytesOf(raw))
 	if got != string(sum[:]) {
 		t.Fatalf("hashBytes mismatch")
-	}
-}
-
-func TestEd25519GenerateSignVerify(t *testing.T) {
-	vm := NewVM()
-	for i := 0; i < 10; i++ {
-		pair := sendClass(t, vm, "Ed25519", "generate")
-		dict := vm.registry.GetDictionaryObject(pair)
-		if dict == nil {
-			t.Fatalf("generate did not return dictionary")
-		}
-		priv, _ := dict.GetKey(vm, vm.Symbols.SymbolValue("priv"))
-		pub, _ := dict.GetKey(vm, vm.Symbols.SymbolValue("pub"))
-		privBytes := vm.bytesOf(priv)
-		pubBytes := vm.bytesOf(pub)
-		if len(privBytes) != ed25519.SeedSize {
-			t.Fatalf("priv size = %d", len(privBytes))
-		}
-		if len(pubBytes) != ed25519.PublicKeySize {
-			t.Fatalf("pub size = %d", len(pubBytes))
-		}
-
-		msg := vm.registry.NewStringValue("hello world")
-		sig := sendClass(t, vm, "Ed25519", "sign:key:", msg, priv)
-		sigBytes := vm.bytesOf(sig)
-		if len(sigBytes) != ed25519.SignatureSize {
-			t.Fatalf("sig size = %d", len(sigBytes))
-		}
-
-		ok := sendClass(t, vm, "Ed25519", "verify:data:pub:", sig, msg, pub)
-		if ok != True {
-			t.Fatalf("verify returned false for valid signature")
-		}
-
-		bad := sendClass(t, vm, "Ed25519", "verify:data:pub:", sig, vm.registry.NewStringValue("tampered"), pub)
-		if bad != False {
-			t.Fatalf("verify returned true for tampered data")
-		}
-	}
-}
-
-func TestEd25519GenerateFromSeedDeterministic(t *testing.T) {
-	vm := NewVM()
-	seed := make([]byte, ed25519.SeedSize)
-	for i := range seed {
-		seed[i] = byte(i)
-	}
-	seedVal := vm.newByteArray(seed)
-
-	pair := sendClass(t, vm, "Ed25519", "generateFromSeed:", seedVal)
-	dict := vm.registry.GetDictionaryObject(pair)
-	if dict == nil {
-		t.Fatalf("no dict")
-	}
-	pubVal, _ := dict.GetKey(vm, vm.Symbols.SymbolValue("pub"))
-	expectedPub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
-	if string(vm.bytesOf(pubVal)) != string(expectedPub) {
-		t.Fatalf("deterministic pubkey mismatch")
 	}
 }
 
